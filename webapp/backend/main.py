@@ -1631,6 +1631,16 @@ def serve_frontend_index():
     return FileResponse(index_path)
 
 
+@app.get("/favicon.svg")
+def serve_favicon():
+    favicon_path = FRONTEND_DIST_PATH / "favicon.svg"
+
+    if not favicon_path.exists():
+        raise HTTPException(status_code=404, detail="Favicon not found")
+
+    return FileResponse(favicon_path, media_type="image/svg+xml")
+
+
 @app.get("/{full_path:path}")
 def serve_frontend_route(full_path: str):
     if full_path.startswith("api/"):
