@@ -44,6 +44,7 @@ def sync_bankroll_from_settled_bets():
     print(f"Synced current bankroll to ${settings['current_bankroll']:.2f} from settled bet P/L.")
 
 scripts_to_run = [
+    "scripts/create_import_logs_table.py",
     "scripts/import_statcast_yesterday.py",
     "scripts/rebuild_derived_tables.py",
 ]

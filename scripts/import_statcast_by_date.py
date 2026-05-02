@@ -13,6 +13,21 @@ sys.path.append(str(project_root))
 from backend.db import engine
 
 
+CREATE_IMPORT_LOGS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS import_logs (
+    id SERIAL PRIMARY KEY,
+    source_name TEXT NOT NULL,
+    target_table TEXT NOT NULL,
+    start_date DATE,
+    end_date DATE,
+    rows_imported INTEGER,
+    status TEXT NOT NULL,
+    error_message TEXT,
+    imported_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
 def clean_columns(df):
     """
     Standardizes column names before saving to the database.
@@ -35,6 +50,7 @@ def log_import(engine, source_name, target_table, start_date, end_date, rows_imp
     Writes one row to the import_logs table.
     """
     with engine.begin() as conn:
+        conn.execute(text(CREATE_IMPORT_LOGS_TABLE_SQL))
         conn.execute(
             text("""
                 INSERT INTO import_logs (
