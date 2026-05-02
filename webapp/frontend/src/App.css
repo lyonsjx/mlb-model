@@ -633,6 +633,53 @@ h3 {
   gap: 14px;
 }
 
+.pick-workflow-card {
+  display: grid;
+  gap: 8px;
+}
+
+.pick-workflow-row {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.book-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.book-chip {
+  min-height: 34px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-mid);
+  background: #ffffff;
+  color: #475467;
+  padding: 7px 10px;
+  font-size: 0.82rem;
+  font-weight: 740;
+  cursor: pointer;
+}
+
+.book-chip.is-selected {
+  border-color: var(--accent);
+  background: var(--blue-bg);
+  color: var(--accent);
+}
+
+.checkbox-control {
+  justify-content: end;
+}
+
+.checkbox-control input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+}
+
 @keyframes shimmer {
   0% {
     transform: translateX(-100%);

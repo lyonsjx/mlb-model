@@ -7,7 +7,9 @@ import {
   CalendarDays,
   LayoutDashboard,
   ReceiptText,
+  Settings,
   ShieldCheck,
+  TrendingUp,
   WalletCards,
 } from 'lucide-react'
 import type { PageKey } from '../types/dashboard'
@@ -21,10 +23,12 @@ export default function Sidebar({
 }) {
   const navItems: Array<{ key: PageKey; label: string; icon: ReactNode }> = [
     { key: 'overview', label: 'Overview', icon: <LayoutDashboard size={18} /> },
+    { key: 'performance', label: 'Performance', icon: <TrendingUp size={18} /> },
     { key: 'recommended-picks', label: 'Recommended Picks', icon: <Activity size={18} /> },
     { key: 'todays-games', label: "Today's Games", icon: <CalendarDays size={18} /> },
     { key: 'bankroll', label: 'Bankroll', icon: <WalletCards size={18} /> },
     { key: 'bet-tracking', label: 'Bet Tracking', icon: <ReceiptText size={18} /> },
+    { key: 'settings', label: 'Settings', icon: <Settings size={18} /> },
     { key: 'reports', label: 'Reports', icon: <BookOpen size={18} /> },
     { key: 'pipeline-status', label: 'Pipeline Status', icon: <ShieldCheck size={18} /> },
   ]

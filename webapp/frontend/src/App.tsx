@@ -8,11 +8,13 @@ import AutomationStatusPanel from './components/AutomationStatusPanel'
 import LineupWatchPanel from './components/LineupWatchPanel'
 import LoginPage from './components/LoginPage'
 import OverviewPage from './pages/OverviewPage'
+import PerformancePage from './pages/PerformancePage'
 import RecommendedPicksPage from './pages/RecommendedPicksPage'
 import TodaysGamesPage from './pages/TodaysGamesPage'
 import BetTrackingPage from './pages/BetTrackingPage'
 import BankrollPage from './pages/BankrollPage'
 import ReportsPage from './pages/ReportsPage'
+import SettingsPage from './pages/SettingsPage'
 import { apiFetch } from './lib/api'
 import type {
   AuthStatus,
@@ -25,9 +27,11 @@ import type {
   LineupWatchPayload,
   OverviewPayload,
   PageKey,
+  PerformancePayload,
   PickRow,
   PipelineJob,
   PipelineStatus,
+  PreferencesPayload,
 } from './types/dashboard'
 import './App.css'
 
@@ -61,6 +65,8 @@ function App() {
   const [deployment, setDeployment] = useState<DeploymentPayload | null>(null)
   const [pipelineJobs, setPipelineJobs] = useState<PipelineJob[]>([])
   const [fileStatus, setFileStatus] = useState<FileStatusPayload | null>(null)
+  const [performance, setPerformance] = useState<PerformancePayload | null>(null)
+  const [preferences, setPreferences] = useState<PreferencesPayload | null>(null)
   const [recommendedPicks, setRecommendedPicks] = useState<PickRow[]>([])
   const [betRows, setBetRows] = useState<BetLogRow[]>([])
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null)
@@ -110,6 +116,8 @@ function App() {
         deploymentResponse,
         pipelineJobsResponse,
         fileStatusResponse,
+        performanceResponse,
+        preferencesResponse,
       ] = await Promise.all([
         apiFetch('/api/overview'),
         apiFetch('/api/pipeline/status'),
@@ -122,6 +130,8 @@ function App() {
         apiFetch('/api/deployment'),
         apiFetch('/api/pipeline/jobs'),
         apiFetch('/api/file-status'),
+        apiFetch('/api/performance'),
+        apiFetch('/api/preferences'),
       ])
 
       if (!overviewResponse.ok) {
@@ -168,6 +178,14 @@ function App() {
         throw new Error(`File status API failed with ${fileStatusResponse.status}`)
       }
 
+      if (!performanceResponse.ok) {
+        throw new Error(`Performance API failed with ${performanceResponse.status}`)
+      }
+
+      if (!preferencesResponse.ok) {
+        throw new Error(`Preferences API failed with ${preferencesResponse.status}`)
+      }
+
       setOverview(await overviewResponse.json())
       setPipelineStatus(await statusResponse.json())
 
@@ -188,6 +206,8 @@ function App() {
 
       const fileStatusPayload = await fileStatusResponse.json()
       setFileStatus(fileStatusPayload)
+      setPerformance(await performanceResponse.json())
+      setPreferences(await preferencesResponse.json())
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unknown error')
     } finally {
@@ -308,6 +328,11 @@ function App() {
       title: 'Recommended Picks',
       description: 'Review the strongest model edges with bankroll-aware suggested stakes.',
     },
+    performance: {
+      eyebrow: 'Results',
+      title: 'Performance',
+      description: 'Audit betting results, ROI, and model outcomes over time.',
+    },
     'todays-games': {
       eyebrow: 'Slate',
       title: "Today's Games",
@@ -323,6 +348,11 @@ function App() {
       eyebrow: 'Tracking',
       title: 'Bet Tracking',
       description: 'Add, settle, and audit bets from recommended picks.',
+    },
+    settings: {
+      eyebrow: 'Preferences',
+      title: 'Settings',
+      description: 'Manage sportsbook preferences, default filters, and account-level dashboard settings.',
     },
     reports: {
       eyebrow: 'Reports',
@@ -363,7 +393,15 @@ function App() {
         ) : null}
 
         {activePage === 'recommended-picks' ? (
-          <RecommendedPicksPage picks={recommendedPicks} />
+          <RecommendedPicksPage
+            picks={recommendedPicks}
+            preferences={preferences?.preferences}
+            onRefresh={() => loadDashboard({ showFullScreen: false })}
+          />
+        ) : null}
+
+        {activePage === 'performance' ? (
+          <PerformancePage performance={performance} />
         ) : null}
 
         {activePage === 'todays-games' ? (
@@ -388,6 +426,10 @@ function App() {
         ) : null}
 
         {activePage === 'reports' ? <ReportsPage /> : null}
+
+        {activePage === 'settings' ? (
+          <SettingsPage preferencesPayload={preferences} onRefresh={() => loadDashboard({ showFullScreen: false })} />
+        ) : null}
 
         {activePage === 'pipeline-status' ? (
           <>

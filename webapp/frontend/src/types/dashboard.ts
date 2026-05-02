@@ -16,6 +16,9 @@ export type PickRow = {
   event_matchup_matches_prediction?: boolean | string
   available_books_count?: number
   other_books?: string
+  pick_key?: string
+  workflow_status?: string
+  lineup_impact_status?: string
   suggested_units?: number
   suggested_stake_dollars?: number
   batting_order?: number | string
@@ -264,11 +267,56 @@ export type FileStatusPayload = {
   files: Record<string, FileStatusEntry>
 }
 
+export type DashboardPreferences = {
+  preferred_sportsbooks: string[]
+  hide_unpreferred_books: boolean
+  min_edge_pct: number
+  min_probability_pct: number
+}
+
+export type PreferencesPayload = {
+  preferences: DashboardPreferences
+  available_sportsbooks: string[]
+  password_management: string
+}
+
+export type PerformanceGroupRow = {
+  group?: string | null
+  bets: number
+  settled_bets: number
+  wins: number
+  win_rate_pct?: number | null
+  stake_dollars: number
+  profit_loss_dollars: number
+  roi_pct?: number | null
+}
+
+export type PerformanceBetDetail = BetLogRow & {
+  row_index: number
+  actual_hits?: number | null
+  actual_hit?: number | null
+  model_edge_pct?: number | null
+  calibrated_hit_probability_pct?: number | null
+  sportsbook_implied_probability_pct?: number | null
+  data_quality_flag?: string | null
+}
+
+export type PerformancePayload = {
+  summary: BetSummary
+  by_day: PerformanceGroupRow[]
+  by_book: PerformanceGroupRow[]
+  by_team: PerformanceGroupRow[]
+  evaluation_history: Record<string, string | number | null>[]
+  bet_details: PerformanceBetDetail[]
+}
+
 export type PageKey =
   | 'overview'
+  | 'performance'
   | 'recommended-picks'
   | 'todays-games'
   | 'bankroll'
   | 'bet-tracking'
+  | 'settings'
   | 'reports'
   | 'pipeline-status'

@@ -1,23 +1,33 @@
 
 
-import { useState } from 'react'
-import { Activity, BarChart3, CalendarDays, RotateCcw, ShieldCheck, Table2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Activity, BarChart3, CalendarDays, RotateCcw, Save, ShieldCheck, Table2 } from 'lucide-react'
 import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
 import PickCard from '../components/PickCard'
 import PickDetailDrawer from '../components/PickDetailDrawer'
 import PlayerIdentity from '../components/PlayerIdentity'
 import TeamBadge from '../components/TeamBadge'
+import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
-import type { PickRow } from '../types/dashboard'
+import type { DashboardPreferences, PickRow } from '../types/dashboard'
 
-export default function RecommendedPicksPage({ picks }: { picks: PickRow[] }) {
+export default function RecommendedPicksPage({
+  picks,
+  preferences,
+  onRefresh,
+}: {
+  picks: PickRow[]
+  preferences?: DashboardPreferences | null
+  onRefresh: () => Promise<void>
+}) {
   const [selectedTeam, setSelectedTeam] = useState('All')
   const [selectedSportsbook, setSelectedSportsbook] = useState('All')
-  const [minEdge, setMinEdge] = useState(0)
-  const [minProbability, setMinProbability] = useState(0)
+  const [minEdge, setMinEdge] = useState(preferences?.min_edge_pct ?? 0)
+  const [minProbability, setMinProbability] = useState(preferences?.min_probability_pct ?? 0)
   const [showRawTable, setShowRawTable] = useState(false)
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
+  const [statusMessage, setStatusMessage] = useState<string | null>(null)
 
   const teamOptions = Array.from(new Set(picks.map((pick) => pick.team).filter(Boolean))).sort()
   const sportsbookOptions = Array.from(new Set(picks.map((pick) => pick.sportsbook).filter(Boolean))).sort()
@@ -25,6 +35,12 @@ export default function RecommendedPicksPage({ picks }: { picks: PickRow[] }) {
   const filteredPicks = picks
     .filter((pick) => selectedTeam === 'All' || pick.team === selectedTeam)
     .filter((pick) => selectedSportsbook === 'All' || pick.sportsbook === selectedSportsbook)
+    .filter(
+      (pick) =>
+        !preferences?.hide_unpreferred_books ||
+        !preferences.preferred_sportsbooks.length ||
+        preferences.preferred_sportsbooks.includes(pick.sportsbook ?? ''),
+    )
     .filter((pick) => (pick.model_edge_pct ?? -999) >= minEdge)
     .filter((pick) => (pick.calibrated_hit_probability_pct ?? -999) >= minProbability)
     .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
@@ -41,6 +57,32 @@ export default function RecommendedPicksPage({ picks }: { picks: PickRow[] }) {
     (total, pick) => total + (pick.suggested_stake_dollars ?? 0),
     0,
   )
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMinEdge(preferences?.min_edge_pct ?? 0)
+    setMinProbability(preferences?.min_probability_pct ?? 0)
+  }, [preferences])
+
+  async function updatePickStatus(pick: PickRow, status: string) {
+    if (!pick.pick_key) return
+    setStatusMessage(null)
+    const nextStates = {
+      ...Object.fromEntries(picks.filter((item) => item.pick_key).map((item) => [item.pick_key, item.workflow_status ?? 'New'])),
+      [pick.pick_key]: status,
+    }
+    const response = await apiFetch('/api/pick-states', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ states: nextStates }),
+    })
+    if (!response.ok) {
+      setStatusMessage(`Status save failed with ${response.status}`)
+      return
+    }
+    setStatusMessage(`Marked ${pick.batter_name ?? 'pick'} as ${status}.`)
+    await onRefresh()
+  }
 
   return (
     <>
@@ -67,8 +109,8 @@ export default function RecommendedPicksPage({ picks }: { picks: PickRow[] }) {
             onClick={() => {
               setSelectedTeam('All')
               setSelectedSportsbook('All')
-              setMinEdge(0)
-              setMinProbability(0)
+              setMinEdge(preferences?.min_edge_pct ?? 0)
+              setMinProbability(preferences?.min_probability_pct ?? 0)
             }}
           >
             <RotateCcw size={16} />
@@ -144,11 +186,27 @@ export default function RecommendedPicksPage({ picks }: { picks: PickRow[] }) {
         {filteredPicks.length ? (
           <div className="pick-grid">
             {filteredPicks.map((pick, index) => (
-              <PickCard
-                key={`${pick.batter_name}-${pick.team}-${pick.sportsbook}-${index}`}
-                pick={pick}
-                onOpenDetails={setSelectedPick}
-              />
+              <div className="pick-workflow-card" key={`${pick.batter_name}-${pick.team}-${pick.sportsbook}-${index}`}>
+                <PickCard
+                  pick={pick}
+                  onOpenDetails={setSelectedPick}
+                />
+                <div className="pick-workflow-row">
+                  <span className={pick.workflow_status === 'Lineup Changed' ? 'status-badge warn' : 'status-badge'}>
+                    {pick.workflow_status ?? 'New'}
+                  </span>
+                  <button className="secondary-button compact-button" onClick={() => updatePickStatus(pick, 'Viewed')}>
+                    Viewed
+                  </button>
+                  <button className="secondary-button compact-button" onClick={() => updatePickStatus(pick, 'Skipped')}>
+                    Skip
+                  </button>
+                  <button className="secondary-button compact-button" onClick={() => updatePickStatus(pick, 'Odds Moved')}>
+                    <Save size={14} />
+                    Odds moved
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
         ) : (
@@ -157,6 +215,8 @@ export default function RecommendedPicksPage({ picks }: { picks: PickRow[] }) {
             body="Try lowering the edge or model probability filters, or generate picks again after lineups and odds refresh."
           />
         )}
+
+        {statusMessage ? <p className="action-message">{statusMessage}</p> : null}
 
         {showRawTable ? (
           <div className="table-card raw-table-card">

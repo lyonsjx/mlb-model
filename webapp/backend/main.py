@@ -48,6 +48,7 @@ from backend.dashboard_store import (
     upsert_dashboard_alert,
     upsert_pipeline_job,
     upsert_artifact_file,
+    upsert_artifact_text,
 )
 
 BANKROLL_SETTINGS_PATH = CONFIG_PATH / "bankroll_settings.json"
@@ -115,6 +116,13 @@ DEFAULT_BANKROLL_SETTINGS = {
     "strong_edge_units": 1.5,
     "strong_edge_threshold_pct": 6.0,
     "max_units_per_pick": 2.0,
+}
+
+DEFAULT_DASHBOARD_PREFERENCES = {
+    "preferred_sportsbooks": [],
+    "hide_unpreferred_books": False,
+    "min_edge_pct": DEFAULT_MIN_EDGE,
+    "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
 }
 
 
@@ -353,6 +361,17 @@ class BetLogUpdate(BaseModel):
     rows: list[BetLogRow]
 
 
+class DashboardPreferences(BaseModel):
+    preferred_sportsbooks: list[str] = []
+    hide_unpreferred_books: bool = False
+    min_edge_pct: float = DEFAULT_MIN_EDGE
+    min_probability_pct: float = DEFAULT_MIN_RECOMMENDED_PROBABILITY
+
+
+class PickStateUpdate(BaseModel):
+    states: dict[str, str] = {}
+
+
 class LoginPayload(BaseModel):
     username: str
     password: str
@@ -503,6 +522,76 @@ def save_bankroll_settings(settings: dict[str, Any], username: str | None = None
         upsert_artifact_file(user_artifact_key(username, "bankroll_settings_json"), "json", settings_path)
     except Exception:
         pass
+
+
+def read_json_artifact(username: str, artifact_name: str, default_value: Any) -> Any:
+    try:
+        content_text = read_artifact_text(user_artifact_key(username, artifact_name))
+        if content_text:
+            loaded_value = json.loads(content_text)
+            if isinstance(default_value, dict) and isinstance(loaded_value, dict):
+                merged_value = default_value.copy()
+                merged_value.update(loaded_value)
+                return merged_value
+            return loaded_value
+    except Exception:
+        pass
+
+    return default_value.copy() if isinstance(default_value, dict) else default_value
+
+
+def save_json_artifact(username: str, artifact_name: str, artifact_type: str, value: Any) -> None:
+    try:
+        upsert_artifact_text(
+            user_artifact_key(username, artifact_name),
+            artifact_type,
+            json.dumps(value, indent=2),
+            f"postgres://dashboard_artifacts/{user_artifact_key(username, artifact_name)}",
+        )
+    except Exception:
+        pass
+
+
+def read_dashboard_preferences(username: str) -> dict[str, Any]:
+    preferences = read_json_artifact(username, "dashboard_preferences_json", DEFAULT_DASHBOARD_PREFERENCES)
+    preferred_books = preferences.get("preferred_sportsbooks", [])
+    if not isinstance(preferred_books, list):
+        preferred_books = []
+
+    return {
+        **DEFAULT_DASHBOARD_PREFERENCES,
+        **preferences,
+        "preferred_sportsbooks": [str(book) for book in preferred_books if str(book).strip()],
+    }
+
+
+def save_dashboard_preferences(username: str, preferences: dict[str, Any]) -> None:
+    normalized_preferences = {
+        **DEFAULT_DASHBOARD_PREFERENCES,
+        **preferences,
+        "preferred_sportsbooks": [
+            str(book).strip()
+            for book in preferences.get("preferred_sportsbooks", [])
+            if str(book).strip()
+        ],
+    }
+    save_json_artifact(username, "dashboard_preferences_json", "json", normalized_preferences)
+
+
+def read_pick_states(username: str) -> dict[str, str]:
+    states = read_json_artifact(username, "pick_states_json", {})
+    if not isinstance(states, dict):
+        return {}
+    return {str(key): str(value) for key, value in states.items()}
+
+
+def save_pick_states(username: str, states: dict[str, str]) -> None:
+    cleaned_states = {
+        str(key): str(value)
+        for key, value in states.items()
+        if str(value) in {"New", "Viewed", "Added", "Skipped", "Odds Moved", "Lineup Changed"}
+    }
+    save_json_artifact(username, "pick_states_json", "json", cleaned_states)
 
 
 def read_bet_log(username: str | None = None) -> pd.DataFrame:
@@ -1098,6 +1187,105 @@ def summarize_bet_log(df: pd.DataFrame) -> dict[str, Any]:
     }
 
 
+def summarize_group_performance(df: pd.DataFrame, group_column: str) -> list[dict[str, Any]]:
+    if len(df) == 0 or group_column not in df.columns:
+        return []
+
+    rows = []
+    for group_value, group_df in df.groupby(group_column, dropna=False):
+        settled_df = group_df[group_df["status"].astype(str) == "Settled"].copy()
+        stake_total = float(settled_df["stake_dollars"].sum()) if "stake_dollars" in settled_df.columns else 0.0
+        profit_loss = float(settled_df["profit_loss_dollars"].sum()) if "profit_loss_dollars" in settled_df.columns else 0.0
+        wins = int((settled_df["result"].astype(str) == "Win").sum()) if "result" in settled_df.columns else 0
+        settled_count = int(len(settled_df))
+        rows.append(
+            {
+                "group": clean_value(group_value),
+                "bets": int(len(group_df)),
+                "settled_bets": settled_count,
+                "wins": wins,
+                "win_rate_pct": wins / settled_count * 100 if settled_count else None,
+                "stake_dollars": stake_total,
+                "profit_loss_dollars": profit_loss,
+                "roi_pct": profit_loss / stake_total * 100 if stake_total else None,
+            }
+        )
+
+    return sorted(rows, key=lambda row: row["profit_loss_dollars"] or 0, reverse=True)
+
+
+def build_bet_detail_rows(bet_log_df: pd.DataFrame, evaluation_df: pd.DataFrame) -> list[dict[str, Any]]:
+    if len(bet_log_df) == 0:
+        return []
+
+    working_bets = normalize_bet_log_df(bet_log_df)
+    if len(evaluation_df) > 0:
+        evaluation_lookup = evaluation_df.copy()
+        for column in ["batter_id", "american_odds"]:
+            if column in evaluation_lookup.columns:
+                evaluation_lookup[column] = evaluation_lookup[column].astype(str)
+    else:
+        evaluation_lookup = pd.DataFrame()
+
+    rows = []
+    for index, bet in working_bets.iterrows():
+        matched_eval = pd.DataFrame()
+        if len(evaluation_lookup) > 0:
+            matched_eval = evaluation_lookup[
+                (evaluation_lookup.get("batter_id", pd.Series(dtype=str)).astype(str) == str(bet.get("batter_id")))
+                & (evaluation_lookup.get("team", pd.Series(dtype=str)).astype(str) == str(bet.get("team")))
+            ].copy()
+            if bet.get("game_date"):
+                matched_eval = matched_eval[
+                    matched_eval.get("game_date", pd.Series(dtype=str)).astype(str) == str(bet.get("game_date"))
+                ].copy()
+            if len(matched_eval) > 1 and bet.get("sportsbook"):
+                sportsbook_match_df = matched_eval[
+                    matched_eval.get("sportsbook", pd.Series(dtype=str)).astype(str).str.lower()
+                    == str(bet.get("sportsbook")).lower()
+                ].copy()
+                if len(sportsbook_match_df) > 0:
+                    matched_eval = sportsbook_match_df
+
+        eval_row = matched_eval.iloc[0].to_dict() if len(matched_eval) else {}
+        rows.append(
+            {
+                **sanitize_for_json(bet.to_dict()),
+                "row_index": int(index),
+                "actual_hits": clean_value(eval_row.get("actual_hits")),
+                "actual_hit": clean_value(eval_row.get("actual_hit")),
+                "model_edge_pct": clean_value(eval_row.get("model_edge_pct")),
+                "calibrated_hit_probability_pct": clean_value(eval_row.get("calibrated_hit_probability_pct")),
+                "sportsbook_implied_probability_pct": clean_value(eval_row.get("sportsbook_implied_probability_pct")),
+                "data_quality_flag": clean_value(eval_row.get("data_quality_flag")),
+            }
+        )
+
+    return rows
+
+
+def build_performance_payload(username: str) -> dict[str, Any]:
+    bet_log_df = normalize_bet_log_df(read_bet_log(username))
+    evaluation_df = read_csv(LATEST_FILES["evaluation_results_csv"])
+    evaluation_history_df = read_csv(LATEST_FILES["evaluation_history_csv"])
+
+    if len(bet_log_df) > 0:
+        bet_log_df["bet_date"] = bet_log_df["bet_date"].replace("", pd.NA).fillna(bet_log_df["game_date"])
+        bet_log_df["stake_dollars"] = pd.to_numeric(bet_log_df["stake_dollars"], errors="coerce").fillna(0)
+        bet_log_df["profit_loss_dollars"] = pd.to_numeric(
+            bet_log_df["profit_loss_dollars"], errors="coerce"
+        ).fillna(0)
+
+    return {
+        "summary": summarize_bet_log(bet_log_df),
+        "by_day": summarize_group_performance(bet_log_df, "bet_date"),
+        "by_book": summarize_group_performance(bet_log_df, "sportsbook"),
+        "by_team": summarize_group_performance(bet_log_df, "team"),
+        "evaluation_history": dataframe_to_records(evaluation_history_df.tail(30)) if len(evaluation_history_df) else [],
+        "bet_details": build_bet_detail_rows(bet_log_df, evaluation_df),
+    }
+
+
 def add_bet_sizing(picks_df: pd.DataFrame, settings: dict[str, Any]) -> pd.DataFrame:
     if len(picks_df) == 0:
         return picks_df
@@ -1115,6 +1303,90 @@ def add_bet_sizing(picks_df: pd.DataFrame, settings: dict[str, Any]) -> pd.DataF
     sized_df["suggested_units"] = sized_df["model_edge_pct"].apply(suggested_units)
     sized_df["suggested_stake_dollars"] = sized_df["suggested_units"] * unit_size
     return sized_df
+
+
+def pick_identity_key(row: pd.Series | dict[str, Any]) -> str:
+    getter = row.get if isinstance(row, dict) else row.get
+    return "|".join(
+        [
+            str(clean_value(getter("game_date")) or ""),
+            str(clean_value(getter("batter_id")) or clean_value(getter("batter_name")) or ""),
+            str(clean_value(getter("team")) or ""),
+            str(clean_value(getter("opponent")) or ""),
+            str(clean_value(getter("sportsbook")) or ""),
+            str(clean_value(getter("american_odds")) or ""),
+        ]
+    )
+
+
+def add_pick_workflow_status(
+    picks_df: pd.DataFrame,
+    bet_log_df: pd.DataFrame,
+    pick_states: dict[str, str],
+    file_status_payload: dict[str, Any] | None = None,
+) -> pd.DataFrame:
+    if len(picks_df) == 0:
+        return picks_df
+
+    working_df = picks_df.copy()
+    added_keys = set()
+
+    if len(bet_log_df) > 0:
+        for _, row in bet_log_df.iterrows():
+            added_keys.add(
+                "|".join(
+                    [
+                        str(clean_value(row.get("game_date")) or ""),
+                        str(clean_value(row.get("batter_id")) or clean_value(row.get("batter_name")) or ""),
+                        str(clean_value(row.get("team")) or ""),
+                        str(clean_value(row.get("opponent")) or ""),
+                        str(clean_value(row.get("sportsbook")) or ""),
+                        str(clean_value(row.get("american_odds")) or ""),
+                    ]
+                )
+            )
+
+    lineup_newer_than_picks = False
+    if file_status_payload:
+        picks_updated = file_status_payload.get("recommended_picks_csv", {}).get("modified_at")
+        lineup_updated = file_status_payload.get("lineup_coverage_csv", {}).get("modified_at")
+        try:
+            lineup_newer_than_picks = bool(
+                picks_updated
+                and lineup_updated
+                and datetime.fromisoformat(str(lineup_updated)) > datetime.fromisoformat(str(picks_updated))
+            )
+        except ValueError:
+            lineup_newer_than_picks = False
+
+    statuses = []
+    impact_statuses = []
+    keys = []
+    for _, row in working_df.iterrows():
+        key = pick_identity_key(row)
+        keys.append(key)
+        status = pick_states.get(key, "New")
+        if key in added_keys:
+            status = "Added"
+        if lineup_newer_than_picks and status not in {"Added", "Skipped"}:
+            status = "Lineup Changed"
+        statuses.append(status)
+        impact_statuses.append("Review lineup refresh" if lineup_newer_than_picks else "Current")
+
+    working_df["pick_key"] = keys
+    working_df["workflow_status"] = statuses
+    working_df["lineup_impact_status"] = impact_statuses
+    return working_df
+
+
+def get_current_file_statuses(username: str) -> dict[str, Any]:
+    statuses = {
+        "recommended_picks_csv": get_file_status(LATEST_FILES["recommended_picks_csv"]),
+        "edge_report_csv": get_file_status(LATEST_FILES["edge_report_csv"]),
+        "lineup_coverage_csv": get_file_status(LATEST_FILES["lineup_coverage_csv"]),
+        "bet_log_csv": get_file_status_for_user_artifact(username, "bet_log_csv", user_bet_log_path(username)),
+    }
+    return statuses
 
 
 def build_first_pitch_lookup(coverage_df: pd.DataFrame) -> dict[str, Any]:
@@ -1466,10 +1738,65 @@ def logout():
 
 @app.get("/api/recommended-picks")
 def recommended_picks(request: Request = None):
-    settings = read_bankroll_settings(current_username(request))
+    username = current_username(request)
+    settings = read_bankroll_settings(username)
+    preferences = read_dashboard_preferences(username)
+    pick_states = read_pick_states(username)
+    bet_log_df = read_bet_log(username)
     picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
     picks_df = add_bet_sizing(picks_df, settings)
+    picks_df = add_pick_workflow_status(
+        picks_df,
+        bet_log_df,
+        pick_states,
+        get_current_file_statuses(username),
+    )
+
+    preferred_books = preferences.get("preferred_sportsbooks", [])
+    if preferences.get("hide_unpreferred_books") and preferred_books and "sportsbook" in picks_df.columns:
+        normalized_books = {str(book).lower() for book in preferred_books}
+        picks_df = picks_df[picks_df["sportsbook"].astype(str).str.lower().isin(normalized_books)].copy()
+
     return {"rows": dataframe_to_records(picks_df)}
+
+
+@app.get("/api/preferences")
+def preferences(request: Request = None):
+    username = current_username(request)
+    return {
+        "preferences": read_dashboard_preferences(username),
+        "available_sportsbooks": sorted(
+            [
+                str(book)
+                for book in read_csv(LATEST_FILES["edge_report_csv"]).get("sportsbook", pd.Series(dtype=str)).dropna().unique().tolist()
+            ]
+        ),
+        "password_management": "Dashboard passwords are controlled by Railway environment variables.",
+    }
+
+
+@app.put("/api/preferences")
+def update_preferences(payload: DashboardPreferences, request: Request = None):
+    username = current_username(request)
+    save_dashboard_preferences(username, payload.model_dump())
+    return {"status": "saved", "preferences": read_dashboard_preferences(username)}
+
+
+@app.get("/api/pick-states")
+def pick_states(request: Request = None):
+    return {"states": read_pick_states(current_username(request))}
+
+
+@app.put("/api/pick-states")
+def update_pick_states(payload: PickStateUpdate, request: Request = None):
+    username = current_username(request)
+    save_pick_states(username, payload.states)
+    return {"status": "saved", "states": read_pick_states(username)}
+
+
+@app.get("/api/performance")
+def performance(request: Request = None):
+    return build_performance_payload(current_username(request))
 
 
 @app.get("/api/edge-report")

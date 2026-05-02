@@ -1,0 +1,18 @@
+{
+  "name": "MLB Picks",
+  "short_name": "MLB Picks",
+  "description": "MLB model picks, bankroll, and bet tracking dashboard.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f6f8",
+  "theme_color": "#101828",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "64x64",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

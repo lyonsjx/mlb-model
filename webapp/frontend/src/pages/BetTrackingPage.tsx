@@ -96,7 +96,7 @@ export default function BetTrackingPage({
         .filter((item) => selectedKeys.includes(item.key))
         .map(({ pick }) => ({
           bet_date: betDate,
-          game_date: '',
+          game_date: pick.game_date ?? '',
           batter_id: pick.batter_id ? String(pick.batter_id) : '',
           batter_name: pick.batter_name ?? '',
           team: pick.team ?? '',
