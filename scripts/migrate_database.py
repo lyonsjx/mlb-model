@@ -1,0 +1,136 @@
+from pathlib import Path
+import sys
+
+from sqlalchemy import text
+
+
+project_root = Path(__file__).resolve().parents[1]
+sys.path.append(str(project_root))
+
+from backend.dashboard_store import ensure_dashboard_artifacts_table
+from backend.db import engine
+
+
+MIGRATIONS = [
+    (
+        "20260502_001_schema_migrations",
+        """
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            migration_id TEXT PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        """,
+    ),
+    (
+        "20260502_002_import_logs",
+        """
+        CREATE TABLE IF NOT EXISTS import_logs (
+            id BIGSERIAL PRIMARY KEY,
+            source_name TEXT NOT NULL,
+            target_table TEXT NOT NULL,
+            start_date DATE,
+            end_date DATE,
+            rows_imported INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL,
+            error_message TEXT,
+            imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        """,
+    ),
+    (
+        "20260502_003_daily_lineups_first_pitch",
+        """
+        CREATE TABLE IF NOT EXISTS daily_lineups (
+            game_date DATE,
+            game_pk BIGINT,
+            game_status TEXT,
+            lineup_status TEXT,
+            team TEXT,
+            opponent TEXT,
+            batter_id BIGINT,
+            batter_name TEXT,
+            batting_order INTEGER,
+            batter_stand TEXT,
+            opposing_starting_pitcher_id BIGINT,
+            opposing_starting_pitcher_name TEXT,
+            opposing_starting_pitcher_throws TEXT,
+            first_pitch_time_utc TEXT
+        );
+
+        ALTER TABLE daily_lineups ADD COLUMN IF NOT EXISTS first_pitch_time_utc TEXT;
+
+        CREATE INDEX IF NOT EXISTS idx_daily_lineups_game_date
+        ON daily_lineups (game_date);
+
+        CREATE INDEX IF NOT EXISTS idx_daily_lineups_game_pk
+        ON daily_lineups (game_pk);
+        """,
+    ),
+    (
+        "20260502_004_dashboard_artifacts_indexes",
+        """
+        CREATE INDEX IF NOT EXISTS idx_dashboard_artifacts_updated_at
+        ON dashboard_artifacts (updated_at DESC);
+        """,
+    ),
+]
+
+
+def ensure_schema_migrations_table():
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    migration_id TEXT PRIMARY KEY,
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+        )
+
+
+def migration_has_run(conn, migration_id):
+    return conn.execute(
+        text("SELECT 1 FROM schema_migrations WHERE migration_id = :migration_id;"),
+        {"migration_id": migration_id},
+    ).scalar() is not None
+
+
+def record_migration(conn, migration_id):
+    conn.execute(
+        text(
+            """
+            INSERT INTO schema_migrations (migration_id)
+            VALUES (:migration_id)
+            ON CONFLICT (migration_id) DO NOTHING;
+            """
+        ),
+        {"migration_id": migration_id},
+    )
+
+
+def migrate_database():
+    ensure_dashboard_artifacts_table()
+    ensure_schema_migrations_table()
+
+    applied_count = 0
+    skipped_count = 0
+
+    for migration_id, sql in MIGRATIONS:
+        with engine.begin() as conn:
+            if migration_has_run(conn, migration_id):
+                skipped_count += 1
+                print(f"Already applied: {migration_id}")
+                continue
+
+            conn.execute(text(sql))
+            record_migration(conn, migration_id)
+            applied_count += 1
+            print(f"Applied: {migration_id}")
+
+    print(f"Database migrations complete. Applied: {applied_count}. Skipped: {skipped_count}.")
+
+
+if __name__ == "__main__":
+    migrate_database()

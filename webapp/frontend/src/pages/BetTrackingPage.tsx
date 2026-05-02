@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import MetricCard from '../components/MetricCard'
 import TeamBadge from '../components/TeamBadge'
-import { API_BASE_URL } from '../lib/api'
+import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent, getLocalDateString } from '../lib/formatters'
 import type { BetLogRow, BetSummary, PickRow } from '../types/dashboard'
 
@@ -119,7 +119,7 @@ export default function BetTrackingPage({
         return
       }
 
-      const response = await fetch(`${API_BASE_URL}/api/bet-log/add`, {
+      const response = await apiFetch('/api/bet-log/add', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rows }),
@@ -145,7 +145,7 @@ export default function BetTrackingPage({
     setActionMessage(null)
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/bet-log/settle`, { method: 'POST' })
+      const response = await apiFetch('/api/bet-log/settle', { method: 'POST' })
 
       if (!response.ok) {
         throw new Error(`Settlement failed with ${response.status}`)
@@ -166,7 +166,7 @@ export default function BetTrackingPage({
     setActionMessage(null)
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/bankroll/sync-from-bets`, { method: 'POST' })
+      const response = await apiFetch('/api/bankroll/sync-from-bets', { method: 'POST' })
 
       if (!response.ok) {
         throw new Error(`Bankroll sync failed with ${response.status}`)
@@ -221,7 +221,7 @@ export default function BetTrackingPage({
     setActionMessage(null)
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/bet-log`, {
+      const response = await apiFetch('/api/bet-log', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rows: editableBetRows }),
@@ -259,7 +259,7 @@ export default function BetTrackingPage({
 
       const rowsToKeep = editableBetRows.filter((_, index) => !deleteIndexes.includes(index))
 
-      const response = await fetch(`${API_BASE_URL}/api/bet-log`, {
+      const response = await apiFetch('/api/bet-log', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rows: rowsToKeep }),

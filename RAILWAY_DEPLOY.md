@@ -39,6 +39,7 @@ THE_ODDS_API_KEY=...
 SPORTSGAMEODDS_API_KEY=...
 DASHBOARD_USERNAME=admin
 DASHBOARD_PASSWORD=use-a-long-random-password
+DASHBOARD_SESSION_SECRET=use-another-long-random-value
 ```
 
 Set this after Railway gives the web service a public domain:
@@ -51,9 +52,16 @@ Do not set `VITE_API_BASE_URL` for the Railway build. The frontend should call t
 
 ## First Run
 
-After the database is attached and variables are set, run a one-off command from the web service or a temporary Railway job:
+After the database is attached and variables are set, run these from the dashboard Pipeline Status page:
+
+- `Run migrations`
+- `Run results update`
+- `Generate today's picks`
+
+The equivalent terminal commands are:
 
 ```bash
+python scripts/migrate_database.py
 python scripts/run_daily_update.py
 python scripts/run_if_ready.py --force
 ```
@@ -61,6 +69,8 @@ python scripts/run_if_ready.py --force
 The model file `models/batter_hit_combined_matchup_logistic_regression.joblib` must be present in the deployed repo.
 
 The Docker image also seeds recent local `data/` and `reports/` artifacts from `seed/` so the hosted dashboard starts with recent history instead of an empty report directory.
+
+The dashboard persists its latest CSV/Markdown/JSON artifacts into Postgres after daily updates and lineup-triggered pick refreshes. Use `Create backup` on the Pipeline Status page to write a JSON backup of that dashboard state.
 
 ## Local Checks
 

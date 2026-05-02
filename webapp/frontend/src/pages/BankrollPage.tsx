@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { BarChart3, CircleDollarSign, RefreshCw, Save, TrendingUp, WalletCards } from 'lucide-react'
 import MetricCard from '../components/MetricCard'
-import { API_BASE_URL } from '../lib/api'
+import { apiFetch } from '../lib/api'
 import { formatCurrency, formatPercent } from '../lib/formatters'
 import type { BankrollPayload, BetSummary } from '../types/dashboard'
 
@@ -41,7 +41,7 @@ export default function BankrollPage({
     setActionMessage(null)
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/bankroll`, {
+      const response = await apiFetch('/api/bankroll', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings),
@@ -65,7 +65,7 @@ export default function BankrollPage({
     setActionMessage(null)
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/bankroll/sync-from-bets`, { method: 'POST' })
+      const response = await apiFetch('/api/bankroll/sync-from-bets', { method: 'POST' })
 
       if (!response.ok) {
         throw new Error(`Bankroll sync failed with ${response.status}`)

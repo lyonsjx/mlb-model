@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
-import { API_BASE_URL } from '../lib/api'
+import { apiFetch } from '../lib/api'
 
 export default function ReportsPage() {
   const reportOptions = [
@@ -24,7 +24,7 @@ export default function ReportsPage() {
     setReportError(null)
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/reports/${reportKey}`)
+      const response = await apiFetch(`/api/reports/${reportKey}`)
 
       if (!response.ok) {
         throw new Error(`Report API failed with ${response.status}`)

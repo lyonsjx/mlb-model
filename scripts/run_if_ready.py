@@ -440,6 +440,26 @@ def run_script(script_path, prediction_date, extra_args=None):
     print()
 
 
+def sync_dashboard_artifacts():
+    """
+    Persists the latest dashboard artifacts when Postgres is available.
+    """
+    result = subprocess.run(
+        [sys.executable, str(project_root / "scripts/sync_dashboard_artifacts.py")],
+        cwd=project_root,
+        text=True,
+        capture_output=True,
+    )
+
+    if result.returncode == 0:
+        print("Dashboard artifacts synced to Postgres.")
+        return
+
+    print(f"Dashboard artifact sync skipped after exit code {result.returncode}.")
+    if result.stderr:
+        print(result.stderr)
+
+
 def append_run_log(
     game_date,
     decision,
@@ -560,6 +580,7 @@ def run_if_ready(game_date, force):
         lineup_workflow_games=lineup_workflow_games,
         late_odds_refresh_games=late_odds_refresh_games,
     )
+    sync_dashboard_artifacts()
 
     if not should_run:
         save_lineup_state(
@@ -568,6 +589,7 @@ def run_if_ready(game_date, force):
             state=state,
             checked_at_utc=checked_at_utc,
         )
+        sync_dashboard_artifacts()
         return
 
     run_script("scripts/run_daily_predictions_with_sgo_odds.py", game_date, extra_args=["--skip-db-update"])
@@ -584,6 +606,7 @@ def run_if_ready(game_date, force):
         workflow_completed_game_pks=completed_lineup_game_pks,
         late_odds_refresh_game_pks=get_game_pks(late_odds_refresh_games),
     )
+    sync_dashboard_artifacts()
 
 
 if __name__ == "__main__":

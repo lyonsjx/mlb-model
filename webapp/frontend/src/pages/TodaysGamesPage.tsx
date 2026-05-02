@@ -2,16 +2,19 @@
 
 import { Activity, BarChart3, CalendarDays, ShieldCheck } from 'lucide-react'
 import MetricCard from '../components/MetricCard'
+import LineupWatchPanel from '../components/LineupWatchPanel'
 import TeamBadge from '../components/TeamBadge'
 import { formatPercent, formatTime } from '../lib/formatters'
-import type { LineupCoveragePayload, OverviewPayload } from '../types/dashboard'
+import type { LineupCoveragePayload, LineupWatchPayload, OverviewPayload } from '../types/dashboard'
 
 export default function TodaysGamesPage({
   overview,
   lineupCoverage,
+  lineupWatch,
 }: {
   overview: OverviewPayload
   lineupCoverage: LineupCoveragePayload | null
+  lineupWatch: LineupWatchPayload | null
 }) {
   const coverageSummary = lineupCoverage?.summary
   function renderMatchup(matchup: string) {
@@ -45,6 +48,8 @@ export default function TodaysGamesPage({
           <MetricCard label="Imported Batters" value={coverageSummary.imported_batters} icon={<BarChart3 size={22} />} tone="neutral" />
         </section>
       ) : null}
+
+      <LineupWatchPanel lineupWatch={lineupWatch} />
 
       <section className="panel">
         <div className="panel-header">

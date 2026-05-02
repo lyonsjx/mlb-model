@@ -13,6 +13,7 @@ webapp/frontend/dist
 node_modules
 
 logs
+backups
 data/*.csv
 reports/*.csv
 reports/*.md

@@ -147,3 +147,11 @@ run_optional_step(
 print("=" * 80)
 print("Daily update finished successfully.")
 print("=" * 80)
+
+run_optional_step(
+    "Persisting dashboard artifacts to Postgres",
+    [
+        sys.executable,
+        str(project_root / "scripts/sync_dashboard_artifacts.py"),
+    ],
+)

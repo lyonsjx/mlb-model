@@ -2,12 +2,16 @@
 
 from pathlib import Path
 import base64
+import hashlib
+import hmac
+from io import StringIO
 import json
 import os
 import secrets
 import subprocess
 import sys
-from datetime import date, datetime
+import time
+from datetime import date, datetime, timezone
 from typing import Any
 
 import pandas as pd
@@ -22,9 +26,15 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 from backend.project_paths import (
     CONFIG_PATH,
     DATA_PATH,
+    LOGS_PATH,
     PROJECT_ROOT,
     PROJECT_VENV_PYTHON,
     REPORTS_PATH,
+)
+from backend.dashboard_store import (
+    get_artifact_status,
+    read_artifact_text,
+    upsert_artifact_file,
 )
 
 BANKROLL_SETTINGS_PATH = CONFIG_PATH / "bankroll_settings.json"
@@ -44,6 +54,25 @@ LATEST_FILES = {
     "calibration_md": REPORTS_PATH / "latest_batter_hit_calibration_report.md",
     "calibration_history_csv": REPORTS_PATH / "batter_hit_calibration_history.csv",
     "lineup_coverage_csv": REPORTS_PATH / "latest_lineup_coverage.csv",
+}
+
+ARTIFACT_KEYS_BY_PATH = {
+    str(LATEST_FILES["recommended_picks_csv"]): "recommended_picks_csv",
+    str(LATEST_FILES["recommended_picks_md"]): "recommended_picks_md",
+    str(LATEST_FILES["daily_card_md"]): "daily_card_md",
+    str(LATEST_FILES["sgo_quality_md"]): "sgo_quality_md",
+    str(LATEST_FILES["edge_report_csv"]): "edge_report_csv",
+    str(LATEST_FILES["evaluation_summary_md"]): "evaluation_summary_md",
+    str(LATEST_FILES["evaluation_results_csv"]): "evaluation_results_csv",
+    str(LATEST_FILES["evaluation_history_csv"]): "evaluation_history_csv",
+    str(LATEST_FILES["evaluation_history_md"]): "evaluation_history_md",
+    str(LATEST_FILES["calibration_md"]): "calibration_md",
+    str(LATEST_FILES["calibration_history_csv"]): "calibration_history_csv",
+    str(LATEST_FILES["lineup_coverage_csv"]): "lineup_coverage_csv",
+    str(REPORTS_PATH / "latest_lineup_coverage.md"): "lineup_coverage_md",
+    str(BET_LOG_PATH): "bet_log_csv",
+    str(BANKROLL_SETTINGS_PATH): "bankroll_settings_json",
+    str(LOGS_PATH / "run_if_ready_log.csv"): "run_if_ready_log_csv",
 }
 
 BET_LOG_COLUMNS = [
@@ -78,6 +107,26 @@ DEFAULT_BANKROLL_SETTINGS = {
 
 app = FastAPI(title="MLB Model API")
 
+SESSION_COOKIE_NAME = "mlb_dashboard_session"
+SESSION_TTL_SECONDS = 60 * 60 * 24 * 14
+PUBLIC_API_PATHS = {
+    "/api/health",
+    "/api/auth/status",
+    "/api/auth/login",
+    "/api/auth/logout",
+}
+
+
+@app.on_event("startup")
+def run_startup_migrations():
+    if os.getenv("RUN_DB_MIGRATIONS_ON_STARTUP", "1") == "0":
+        return
+
+    result = run_project_script("scripts/migrate_database.py")
+    if result.returncode != 0:
+        print("Startup database migration check failed.")
+        print(result.stderr or result.stdout)
+
 
 def get_allowed_origins():
     configured_origins = os.getenv("ALLOWED_ORIGINS", "")
@@ -93,37 +142,75 @@ def get_allowed_origins():
     ]
 
 
+def auth_is_enabled() -> bool:
+    return bool(os.getenv("DASHBOARD_PASSWORD"))
+
+
+def get_session_secret() -> str:
+    return os.getenv("DASHBOARD_SESSION_SECRET") or os.getenv("DASHBOARD_PASSWORD") or "dev-session-secret"
+
+
+def create_session_token(username: str) -> str:
+    payload = {
+        "username": username,
+        "expires_at": int(time.time()) + SESSION_TTL_SECONDS,
+    }
+    payload_text = json.dumps(payload, separators=(",", ":"), sort_keys=True)
+    payload_b64 = base64.urlsafe_b64encode(payload_text.encode("utf-8")).decode("utf-8")
+    signature = hmac.new(
+        get_session_secret().encode("utf-8"),
+        payload_b64.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{payload_b64}.{signature}"
+
+
+def read_session_token(token: str | None) -> dict[str, Any] | None:
+    if not token or "." not in token:
+        return None
+
+    payload_b64, signature = token.rsplit(".", 1)
+    expected_signature = hmac.new(
+        get_session_secret().encode("utf-8"),
+        payload_b64.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+    if not secrets.compare_digest(signature, expected_signature):
+        return None
+
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(payload_b64.encode("utf-8")).decode("utf-8"))
+    except (ValueError, json.JSONDecodeError):
+        return None
+
+    if int(payload.get("expires_at", 0)) < int(time.time()):
+        return None
+
+    return payload
+
+
+def request_has_valid_session(request: Request) -> bool:
+    return read_session_token(request.cookies.get(SESSION_COOKIE_NAME)) is not None
+
+
 def unauthorized_response():
     return Response(
         status_code=401,
-        headers={"WWW-Authenticate": 'Basic realm="MLB Model"'},
-        content="Authentication required",
+        media_type="application/json",
+        content=json.dumps({"detail": "Authentication required"}),
     )
 
 
 @app.middleware("http")
 async def basic_auth(request: Request, call_next):
-    dashboard_password = os.getenv("DASHBOARD_PASSWORD")
-
-    if not dashboard_password or request.url.path == "/api/health":
+    if not auth_is_enabled() or request.method == "OPTIONS":
         return await call_next(request)
 
-    authorization = request.headers.get("Authorization", "")
+    if request.url.path in PUBLIC_API_PATHS or not request.url.path.startswith("/api/"):
+        return await call_next(request)
 
-    if not authorization.startswith("Basic "):
-        return unauthorized_response()
-
-    try:
-        decoded_credentials = base64.b64decode(authorization.removeprefix("Basic ")).decode("utf-8")
-        username, password = decoded_credentials.split(":", 1)
-    except (ValueError, UnicodeDecodeError):
-        return unauthorized_response()
-
-    expected_username = os.getenv("DASHBOARD_USERNAME", "admin")
-    username_matches = secrets.compare_digest(username, expected_username)
-    password_matches = secrets.compare_digest(password, dashboard_password)
-
-    if not username_matches or not password_matches:
+    if not request_has_valid_session(request):
         return unauthorized_response()
 
     return await call_next(request)
@@ -170,6 +257,11 @@ class BetLogUpdate(BaseModel):
     rows: list[BetLogRow]
 
 
+class LoginPayload(BaseModel):
+    username: str
+    password: str
+
+
 def clean_value(value: Any):
     """
     Converts pandas/numpy missing values and non-JSON-safe floats to None.
@@ -204,6 +296,15 @@ def dataframe_to_records(df: pd.DataFrame) -> list[dict[str, Any]]:
 
 
 def read_csv(path: Path) -> pd.DataFrame:
+    artifact_key = ARTIFACT_KEYS_BY_PATH.get(str(path))
+    if artifact_key:
+        try:
+            content_text = read_artifact_text(artifact_key)
+            if content_text:
+                return pd.read_csv(StringIO(content_text))
+        except Exception:
+            pass
+
     if not path.exists():
         return pd.DataFrame()
     return pd.read_csv(path)
@@ -211,12 +312,30 @@ def read_csv(path: Path) -> pd.DataFrame:
 
 
 def read_markdown(path: Path) -> str:
+    artifact_key = ARTIFACT_KEYS_BY_PATH.get(str(path))
+    if artifact_key:
+        try:
+            content_text = read_artifact_text(artifact_key)
+            if content_text is not None:
+                return content_text
+        except Exception:
+            pass
+
     if not path.exists():
         return ""
     return path.read_text()
 
 
 def get_file_status(path: Path) -> dict[str, Any]:
+    artifact_key = ARTIFACT_KEYS_BY_PATH.get(str(path))
+    if artifact_key:
+        try:
+            artifact_status = get_artifact_status(artifact_key)
+            if artifact_status:
+                return artifact_status
+        except Exception:
+            pass
+
     if not path.exists():
         return {
             "exists": False,
@@ -237,6 +356,16 @@ def get_file_status(path: Path) -> dict[str, Any]:
 
 
 def read_bankroll_settings() -> dict[str, Any]:
+    try:
+        content_text = read_artifact_text("bankroll_settings_json")
+        if content_text:
+            loaded_settings = json.loads(content_text)
+            settings = DEFAULT_BANKROLL_SETTINGS.copy()
+            settings.update(loaded_settings)
+            return settings
+    except Exception:
+        pass
+
     if not BANKROLL_SETTINGS_PATH.exists():
         return DEFAULT_BANKROLL_SETTINGS.copy()
 
@@ -253,13 +382,17 @@ def read_bankroll_settings() -> dict[str, Any]:
 def save_bankroll_settings(settings: dict[str, Any]) -> None:
     CONFIG_PATH.mkdir(parents=True, exist_ok=True)
     BANKROLL_SETTINGS_PATH.write_text(json.dumps(settings, indent=2))
+    try:
+        upsert_artifact_file("bankroll_settings_json", "json", BANKROLL_SETTINGS_PATH)
+    except Exception:
+        pass
 
 
 def read_bet_log() -> pd.DataFrame:
-    if not BET_LOG_PATH.exists():
-        return pd.DataFrame(columns=BET_LOG_COLUMNS)
+    df = read_csv(BET_LOG_PATH)
 
-    df = pd.read_csv(BET_LOG_PATH)
+    if len(df) == 0:
+        return pd.DataFrame(columns=BET_LOG_COLUMNS)
 
     for column in BET_LOG_COLUMNS:
         if column not in df.columns:
@@ -268,12 +401,146 @@ def read_bet_log() -> pd.DataFrame:
     return df[BET_LOG_COLUMNS].copy()
 
 
+def run_project_script(script_path: str, extra_args: list[str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(PROJECT_VENV_PYTHON), script_path, *(extra_args or [])],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+    )
+
+
+def parse_utc_datetime(value: Any) -> datetime | None:
+    if value is None or pd.isna(value):
+        return None
+
+    try:
+        parsed_value = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+    if parsed_value.tzinfo is None:
+        return parsed_value.replace(tzinfo=timezone.utc)
+    return parsed_value.astimezone(timezone.utc)
+
+
+def format_utc_datetime(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def build_lineup_watch_rows(coverage_df: pd.DataFrame) -> list[dict[str, Any]]:
+    if len(coverage_df) == 0:
+        return []
+
+    now_utc = datetime.now(timezone.utc)
+    watch_rows = []
+
+    for _, row in coverage_df.iterrows():
+        first_pitch = parse_utc_datetime(row.get("first_pitch_time_utc"))
+        away_posted = bool(row.get("away_lineup_posted"))
+        home_posted = bool(row.get("home_lineup_posted"))
+        both_posted = away_posted and home_posted
+        minutes_to_first_pitch = (
+            round((first_pitch - now_utc).total_seconds() / 60)
+            if first_pitch
+            else None
+        )
+        watch_window_start = (
+            first_pitch - pd.Timedelta(hours=4).to_pytimedelta()
+            if first_pitch
+            else None
+        )
+        expected_posting_start = (
+            first_pitch - pd.Timedelta(hours=3).to_pytimedelta()
+            if first_pitch
+            else None
+        )
+        expected_posting_end = (
+            first_pitch - pd.Timedelta(hours=2).to_pytimedelta()
+            if first_pitch
+            else None
+        )
+
+        if both_posted:
+            watch_status = "Ready"
+            priority = "Complete"
+            recommended_action = "Generate picks when odds are current."
+        elif minutes_to_first_pitch is None:
+            watch_status = "Unknown"
+            priority = "Watch"
+            recommended_action = "Check schedule data."
+        elif minutes_to_first_pitch <= 0:
+            watch_status = "Started"
+            priority = "Review"
+            recommended_action = "Lineups were still incomplete at first pitch."
+        elif minutes_to_first_pitch <= 90:
+            watch_status = "Urgent"
+            priority = "High"
+            recommended_action = "Check every 10 minutes until both lineups post."
+        elif minutes_to_first_pitch <= 240:
+            watch_status = "Lineup window"
+            priority = "Medium"
+            recommended_action = "Check every 20-30 minutes."
+        else:
+            watch_status = "Scheduled"
+            priority = "Low"
+            recommended_action = "Wait until the 4-hour lineup window."
+
+        watch_rows.append(
+            {
+                "game_date": clean_value(row.get("game_date")),
+                "game_pk": clean_value(row.get("game_pk")),
+                "away_team": clean_value(row.get("away_team")),
+                "home_team": clean_value(row.get("home_team")),
+                "first_pitch_time_utc": format_utc_datetime(first_pitch),
+                "minutes_to_first_pitch": minutes_to_first_pitch,
+                "watch_window_start_utc": format_utc_datetime(watch_window_start),
+                "expected_posting_start_utc": format_utc_datetime(expected_posting_start),
+                "expected_posting_end_utc": format_utc_datetime(expected_posting_end),
+                "away_lineup_posted": away_posted,
+                "home_lineup_posted": home_posted,
+                "both_lineups_posted": both_posted,
+                "watch_status": watch_status,
+                "priority": priority,
+                "recommended_action": recommended_action,
+            }
+        )
+
+    priority_order = {"High": 0, "Medium": 1, "Review": 2, "Low": 3, "Complete": 4, "Watch": 5}
+    return sorted(
+        watch_rows,
+        key=lambda item: (
+            priority_order.get(str(item["priority"]), 99),
+            item["minutes_to_first_pitch"] if item["minutes_to_first_pitch"] is not None else 99999,
+        ),
+    )
+
+
+def deployment_metadata() -> dict[str, Any]:
+    return {
+        "environment": "railway" if os.getenv("RAILWAY_ENVIRONMENT") else "local",
+        "service_name": os.getenv("RAILWAY_SERVICE_NAME"),
+        "environment_name": os.getenv("RAILWAY_ENVIRONMENT_NAME"),
+        "deployment_id": os.getenv("RAILWAY_DEPLOYMENT_ID"),
+        "git_commit_sha": os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT_SHA"),
+        "git_branch": os.getenv("RAILWAY_GIT_BRANCH") or os.getenv("GIT_BRANCH"),
+        "port": os.getenv("PORT"),
+        "auth_enabled": auth_is_enabled(),
+    }
+
+
 def save_bet_log(df: pd.DataFrame) -> None:
     DATA_PATH.mkdir(parents=True, exist_ok=True)
 
     if len(df) == 0:
         empty_df = pd.DataFrame(columns=BET_LOG_COLUMNS)
         empty_df.to_csv(BET_LOG_PATH, index=False)
+        try:
+            upsert_artifact_file("bet_log_csv", "csv", BET_LOG_PATH)
+        except Exception:
+            pass
         return
 
     for column in BET_LOG_COLUMNS:
@@ -281,6 +548,10 @@ def save_bet_log(df: pd.DataFrame) -> None:
             df[column] = None
 
     df[BET_LOG_COLUMNS].to_csv(BET_LOG_PATH, index=False)
+    try:
+        upsert_artifact_file("bet_log_csv", "csv", BET_LOG_PATH)
+    except Exception:
+        pass
 
 
 def american_odds_profit_on_one_unit(american_odds: float) -> float:
@@ -523,7 +794,62 @@ def build_games_summary(
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "project_root": str(PROJECT_ROOT)}
+    return {
+        "status": "ok",
+        "project_root": str(PROJECT_ROOT),
+        "deployment": deployment_metadata(),
+    }
+
+
+@app.get("/api/deployment")
+def deployment():
+    return deployment_metadata()
+
+
+@app.get("/api/auth/status")
+def auth_status(request: Request):
+    session_payload = read_session_token(request.cookies.get(SESSION_COOKIE_NAME))
+    return {
+        "auth_required": auth_is_enabled(),
+        "authenticated": (not auth_is_enabled()) or session_payload is not None,
+        "username": session_payload.get("username") if session_payload else None,
+    }
+
+
+@app.post("/api/auth/login")
+def login(payload: LoginPayload):
+    expected_username = os.getenv("DASHBOARD_USERNAME", "admin")
+    expected_password = os.getenv("DASHBOARD_PASSWORD", "")
+
+    username_matches = secrets.compare_digest(payload.username, expected_username)
+    password_matches = secrets.compare_digest(payload.password, expected_password)
+
+    if not auth_is_enabled() or not username_matches or not password_matches:
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    response = Response(
+        media_type="application/json",
+        content=json.dumps({"status": "authenticated", "username": expected_username}),
+    )
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=create_session_token(expected_username),
+        httponly=True,
+        samesite="lax",
+        max_age=SESSION_TTL_SECONDS,
+        path="/",
+    )
+    return response
+
+
+@app.post("/api/auth/logout")
+def logout():
+    response = Response(
+        media_type="application/json",
+        content=json.dumps({"status": "logged_out"}),
+    )
+    response.delete_cookie(SESSION_COOKIE_NAME, path="/")
+    return response
 
 
 @app.get("/api/recommended-picks")
@@ -613,6 +939,35 @@ def lineup_coverage():
     }
 
 
+@app.get("/api/lineup-watch")
+def lineup_watch():
+    coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
+    rows = build_lineup_watch_rows(coverage_df)
+    open_rows = [row for row in rows if not row["both_lineups_posted"]]
+    high_priority_rows = [row for row in rows if row["priority"] in {"High", "Medium", "Review"}]
+
+    next_check_minutes = None
+    if any(row["priority"] == "High" for row in rows):
+        next_check_minutes = 10
+    elif any(row["priority"] == "Medium" for row in rows):
+        next_check_minutes = 25
+    elif open_rows:
+        next_check_minutes = 60
+
+    return {
+        "available": len(coverage_df) > 0,
+        "now_utc": format_utc_datetime(datetime.now(timezone.utc)),
+        "summary": {
+            "games_monitored": len(rows),
+            "games_ready": len([row for row in rows if row["both_lineups_posted"]]),
+            "games_open": len(open_rows),
+            "high_priority_games": len(high_priority_rows),
+            "next_check_minutes": next_check_minutes,
+        },
+        "rows": rows,
+    }
+
+
 # File status endpoint
 @app.get("/api/file-status")
 def file_status():
@@ -627,12 +982,64 @@ def file_status():
         "lineup_coverage_csv": LATEST_FILES["lineup_coverage_csv"],
         "bet_log_csv": BET_LOG_PATH,
         "bankroll_settings_json": BANKROLL_SETTINGS_PATH,
+        "run_if_ready_log_csv": LOGS_PATH / "run_if_ready_log.csv",
     }
 
     statuses = {key: get_file_status(path) for key, path in tracked_files.items()}
 
     return {
         "files": statuses,
+    }
+
+
+@app.get("/api/automation/status")
+def automation_status():
+    run_log_df = read_csv(LOGS_PATH / "run_if_ready_log.csv")
+
+    if len(run_log_df) == 0:
+        return {
+            "available": False,
+            "summary": {
+                "checks_logged": 0,
+                "runs_logged": 0,
+                "skips_logged": 0,
+                "last_checked_at_utc": None,
+                "last_run_at_utc": None,
+                "last_decision": None,
+                "last_reason": None,
+            },
+            "recent_checks": [],
+        }
+
+    working_df = run_log_df.copy()
+    if "checked_at_utc" in working_df.columns:
+        working_df["checked_at_utc_sort"] = pd.to_datetime(
+            working_df["checked_at_utc"],
+            errors="coerce",
+            utc=True,
+        )
+        working_df = working_df.sort_values("checked_at_utc_sort", ascending=False)
+
+    last_row = working_df.iloc[0].to_dict()
+    run_rows = working_df[working_df["decision"].astype(str).str.upper() == "RUN"].copy() if "decision" in working_df.columns else pd.DataFrame()
+
+    return {
+        "available": True,
+        "summary": sanitize_for_json(
+            {
+                "checks_logged": int(len(working_df)),
+                "runs_logged": int(len(run_rows)),
+                "skips_logged": int(len(working_df) - len(run_rows)),
+                "last_checked_at_utc": clean_value(last_row.get("checked_at_utc")),
+                "last_run_at_utc": clean_value(run_rows.iloc[0].get("checked_at_utc")) if len(run_rows) else None,
+                "last_decision": clean_value(last_row.get("decision")),
+                "last_reason": clean_value(last_row.get("reason")),
+                "last_trigger_type": clean_value(last_row.get("trigger_type")),
+            }
+        ),
+        "recent_checks": dataframe_to_records(
+            working_df.drop(columns=["checked_at_utc_sort"], errors="ignore").head(8)
+        ),
     }
 
 
@@ -727,16 +1134,12 @@ def settle_bets():
 def generate_picks(target_date: str | None = None):
     run_date = target_date or date.today().strftime("%Y-%m-%d")
 
-    result = subprocess.run(
+    result = run_project_script(
+        "scripts/run_daily_predictions_with_sgo_odds.py",
         [
-            str(PROJECT_VENV_PYTHON),
-            "scripts/run_daily_predictions_with_sgo_odds.py",
             "--date",
             run_date,
         ],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
     )
 
     if result.returncode != 0:
@@ -751,12 +1154,33 @@ def generate_picks(target_date: str | None = None):
 
 @app.post("/api/pipeline/run-daily-update")
 def run_daily_update():
-    result = subprocess.run(
-        [str(PROJECT_VENV_PYTHON), "scripts/run_daily_update.py"],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-    )
+    result = run_project_script("scripts/run_daily_update.py")
+
+    if result.returncode != 0:
+        raise HTTPException(status_code=500, detail=result.stderr or result.stdout)
+
+    return {
+        "status": "complete",
+        "output": result.stdout,
+    }
+
+
+@app.post("/api/pipeline/run-migrations")
+def run_migrations():
+    result = run_project_script("scripts/migrate_database.py")
+
+    if result.returncode != 0:
+        raise HTTPException(status_code=500, detail=result.stderr or result.stdout)
+
+    return {
+        "status": "complete",
+        "output": result.stdout,
+    }
+
+
+@app.post("/api/pipeline/create-backup")
+def create_backup():
+    result = run_project_script("scripts/backup_dashboard_state.py")
 
     if result.returncode != 0:
         raise HTTPException(status_code=500, detail=result.stderr or result.stdout)

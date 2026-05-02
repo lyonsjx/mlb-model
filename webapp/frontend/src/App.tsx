@@ -1,19 +1,26 @@
 import { useEffect, useState } from 'react'
-import { Activity, Play, RefreshCw } from 'lucide-react'
+import { Activity, Database, Download, Play, RefreshCw } from 'lucide-react'
 import Sidebar from './components/Sidebar'
 import PageHeader from './components/PageHeader'
 import DataFreshnessPanel from './components/DataFreshnessPanel'
+import AutomationStatusPanel from './components/AutomationStatusPanel'
+import LineupWatchPanel from './components/LineupWatchPanel'
+import LoginPage from './components/LoginPage'
 import OverviewPage from './pages/OverviewPage'
 import RecommendedPicksPage from './pages/RecommendedPicksPage'
 import TodaysGamesPage from './pages/TodaysGamesPage'
 import BetTrackingPage from './pages/BetTrackingPage'
 import BankrollPage from './pages/BankrollPage'
 import ReportsPage from './pages/ReportsPage'
-import { API_BASE_URL } from './lib/api'
+import { apiFetch } from './lib/api'
 import type {
+  AuthStatus,
+  AutomationStatusPayload,
   BetLogRow,
+  DeploymentPayload,
   FileStatusPayload,
   LineupCoveragePayload,
+  LineupWatchPayload,
   OverviewPayload,
   PageKey,
   PickRow,
@@ -25,9 +32,13 @@ function App() {
   const [overview, setOverview] = useState<OverviewPayload | null>(null)
   const [pipelineStatus, setPipelineStatus] = useState<PipelineStatus | null>(null)
   const [lineupCoverage, setLineupCoverage] = useState<LineupCoveragePayload | null>(null)
+  const [lineupWatch, setLineupWatch] = useState<LineupWatchPayload | null>(null)
+  const [automationStatus, setAutomationStatus] = useState<AutomationStatusPayload | null>(null)
+  const [deployment, setDeployment] = useState<DeploymentPayload | null>(null)
   const [fileStatus, setFileStatus] = useState<FileStatusPayload | null>(null)
   const [recommendedPicks, setRecommendedPicks] = useState<PickRow[]>([])
   const [betRows, setBetRows] = useState<BetLogRow[]>([])
+  const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -35,6 +46,16 @@ function App() {
   const [isRunningPipeline, setIsRunningPipeline] = useState(false)
   const [runningPipelineEndpoint, setRunningPipelineEndpoint] = useState<string | null>(null)
   const [pipelineActionMessage, setPipelineActionMessage] = useState<string | null>(null)
+
+  async function loadAuthStatus() {
+    const response = await apiFetch('/api/auth/status')
+    if (!response.ok) {
+      throw new Error(`Auth status API failed with ${response.status}`)
+    }
+    const payload = await response.json()
+    setAuthStatus(payload)
+    return payload as AuthStatus
+  }
 
   async function loadDashboard(options: { showFullScreen?: boolean } = {}) {
     const showFullScreen = options.showFullScreen ?? !overview
@@ -46,20 +67,32 @@ function App() {
     setError(null)
 
     try {
+      const authPayload = await loadAuthStatus()
+      if (authPayload.auth_required && !authPayload.authenticated) {
+        setOverview(null)
+        return
+      }
+
       const [
         overviewResponse,
         statusResponse,
         recommendedPicksResponse,
         betLogResponse,
         lineupCoverageResponse,
+        lineupWatchResponse,
+        automationStatusResponse,
+        deploymentResponse,
         fileStatusResponse,
       ] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/overview`),
-        fetch(`${API_BASE_URL}/api/pipeline/status`),
-        fetch(`${API_BASE_URL}/api/recommended-picks`),
-        fetch(`${API_BASE_URL}/api/bet-log`),
-        fetch(`${API_BASE_URL}/api/lineup-coverage`),
-        fetch(`${API_BASE_URL}/api/file-status`),
+        apiFetch('/api/overview'),
+        apiFetch('/api/pipeline/status'),
+        apiFetch('/api/recommended-picks'),
+        apiFetch('/api/bet-log'),
+        apiFetch('/api/lineup-coverage'),
+        apiFetch('/api/lineup-watch'),
+        apiFetch('/api/automation/status'),
+        apiFetch('/api/deployment'),
+        apiFetch('/api/file-status'),
       ])
 
       if (!overviewResponse.ok) {
@@ -82,6 +115,18 @@ function App() {
         throw new Error(`Lineup coverage API failed with ${lineupCoverageResponse.status}`)
       }
 
+      if (!lineupWatchResponse.ok) {
+        throw new Error(`Lineup watch API failed with ${lineupWatchResponse.status}`)
+      }
+
+      if (!automationStatusResponse.ok) {
+        throw new Error(`Automation status API failed with ${automationStatusResponse.status}`)
+      }
+
+      if (!deploymentResponse.ok) {
+        throw new Error(`Deployment API failed with ${deploymentResponse.status}`)
+      }
+
       if (!fileStatusResponse.ok) {
         throw new Error(`File status API failed with ${fileStatusResponse.status}`)
       }
@@ -97,6 +142,10 @@ function App() {
 
       const lineupCoveragePayload = await lineupCoverageResponse.json()
       setLineupCoverage(lineupCoveragePayload)
+
+      setLineupWatch(await lineupWatchResponse.json())
+      setAutomationStatus(await automationStatusResponse.json())
+      setDeployment(await deploymentResponse.json())
 
       const fileStatusPayload = await fileStatusResponse.json()
       setFileStatus(fileStatusPayload)
@@ -116,7 +165,7 @@ function App() {
     setPipelineActionMessage(null)
 
     try {
-      const response = await fetch(`${API_BASE_URL}${endpoint}`, { method: 'POST' })
+      const response = await apiFetch(endpoint, { method: 'POST' })
 
       if (!response.ok) {
         const errorPayload = await response.json().catch(() => null)
@@ -136,6 +185,12 @@ function App() {
     }
   }
 
+  async function logout() {
+    await apiFetch('/api/auth/logout', { method: 'POST' })
+    setAuthStatus({ auth_required: true, authenticated: false, username: null })
+    setOverview(null)
+  }
+
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadDashboard({ showFullScreen: true })
@@ -150,6 +205,10 @@ function App() {
         <p>Reading reports, bankroll settings, and pipeline status.</p>
       </main>
     )
+  }
+
+  if (authStatus?.auth_required && !authStatus.authenticated) {
+    return <LoginPage onAuthenticated={() => loadDashboard({ showFullScreen: true })} />
   }
 
   if (error || !overview) {
@@ -218,6 +277,7 @@ function App() {
           description={pageHeader.description}
           onRefresh={() => loadDashboard({ showFullScreen: false })}
           isRefreshing={isRefreshing}
+          onLogout={authStatus?.auth_required ? logout : undefined}
         />
 
         {activePage === 'overview' ? (
@@ -233,7 +293,7 @@ function App() {
         ) : null}
 
         {activePage === 'todays-games' ? (
-          <TodaysGamesPage overview={overview} lineupCoverage={lineupCoverage} />
+          <TodaysGamesPage overview={overview} lineupCoverage={lineupCoverage} lineupWatch={lineupWatch} />
         ) : null}
 
         {activePage === 'bankroll' ? (
@@ -261,7 +321,7 @@ function App() {
               <div className="panel-header">
                 <div>
                   <h2>Pipeline Controls</h2>
-                  <p>Run the two daily workflows from the React app.</p>
+                  <p>Run database maintenance, daily updates, backups, and pick refreshes from the dashboard.</p>
                 </div>
 
                 <div className="button-row">
@@ -283,6 +343,39 @@ function App() {
                     {runningPipelineEndpoint === '/api/pipeline/run-daily-update'
                       ? 'Running results update...'
                       : 'Run results update'}
+                  </button>
+
+                  <button
+                    className="secondary-button"
+                    onClick={() =>
+                      runPipelineCommand('/api/pipeline/run-migrations', 'Database migrations complete.')
+                    }
+                    disabled={isRunningPipeline}
+                  >
+                    <Database
+                      className={
+                        runningPipelineEndpoint === '/api/pipeline/run-migrations'
+                          ? 'spin-icon-small'
+                          : undefined
+                      }
+                      size={16}
+                    />
+                    {runningPipelineEndpoint === '/api/pipeline/run-migrations'
+                      ? 'Running migrations...'
+                      : 'Run migrations'}
+                  </button>
+
+                  <button
+                    className="secondary-button"
+                    onClick={() =>
+                      runPipelineCommand('/api/pipeline/create-backup', 'Dashboard backup created.')
+                    }
+                    disabled={isRunningPipeline}
+                  >
+                    <Download size={16} />
+                    {runningPipelineEndpoint === '/api/pipeline/create-backup'
+                      ? 'Creating backup...'
+                      : 'Create backup'}
                   </button>
 
                   <button
@@ -334,7 +427,31 @@ function App() {
               </section>
             ) : null}
 
+            <section className="content-grid two-column-main">
+              <AutomationStatusPanel automationStatus={automationStatus} />
+              <LineupWatchPanel lineupWatch={lineupWatch} />
+            </section>
+
             <DataFreshnessPanel fileStatus={fileStatus} />
+
+            <section className="panel">
+              <div className="panel-header">
+                <div>
+                  <h2>Deployment</h2>
+                  <p>Runtime metadata from the hosted service.</p>
+                </div>
+                <span className="status-badge ok">{deployment?.environment ?? 'local'}</span>
+              </div>
+              <div className="mini-metric-row">
+                <span>Service {deployment?.service_name ?? 'local'}</span>
+                <span>Branch {deployment?.git_branch ?? 'unknown'}</span>
+                <span>Port {deployment?.port ?? 'local'}</span>
+                <span>Auth {deployment?.auth_enabled ? 'enabled' : 'off'}</span>
+              </div>
+              {deployment?.git_commit_sha ? (
+                <p className="muted">Commit {deployment.git_commit_sha.slice(0, 12)}</p>
+              ) : null}
+            </section>
 
             <section className="panel status-panel">
               <div className="panel-header">

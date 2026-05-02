@@ -13,6 +13,8 @@ FROM python:3.12-slim AS app
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+ARG GIT_COMMIT_SHA=unknown
+ENV GIT_COMMIT_SHA=$GIT_COMMIT_SHA
 
 WORKDIR /app
 
@@ -25,4 +27,4 @@ RUN mkdir -p data reports \
   && if [ -d seed/data ]; then cp -R seed/data/. data/; fi \
   && if [ -d seed/reports ]; then cp -R seed/reports/. reports/; fi
 
-CMD uvicorn webapp.backend.main:app --host 0.0.0.0 --port ${PORT:-8000}
+CMD ["sh", "-c", "exec uvicorn webapp.backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

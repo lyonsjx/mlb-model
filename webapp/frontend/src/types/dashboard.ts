@@ -95,6 +95,23 @@ export type PipelineStatus = {
   returncode: number
 }
 
+export type AuthStatus = {
+  auth_required: boolean
+  authenticated: boolean
+  username?: string | null
+}
+
+export type DeploymentPayload = {
+  environment: string
+  service_name?: string | null
+  environment_name?: string | null
+  deployment_id?: string | null
+  git_commit_sha?: string | null
+  git_branch?: string | null
+  port?: string | null
+  auth_enabled: boolean
+}
+
 export type LineupCoverageSummary = {
   total_games: number
   games_with_both_lineups: number
@@ -125,6 +142,54 @@ export type LineupCoveragePayload = {
   available: boolean
   summary: LineupCoverageSummary
   rows: LineupCoverageRow[]
+}
+
+export type LineupWatchSummary = {
+  games_monitored: number
+  games_ready: number
+  games_open: number
+  high_priority_games: number
+  next_check_minutes?: number | null
+}
+
+export type LineupWatchRow = {
+  game_date?: string
+  game_pk?: number | string
+  away_team?: string
+  home_team?: string
+  first_pitch_time_utc?: string | null
+  minutes_to_first_pitch?: number | null
+  watch_window_start_utc?: string | null
+  expected_posting_start_utc?: string | null
+  expected_posting_end_utc?: string | null
+  away_lineup_posted?: boolean
+  home_lineup_posted?: boolean
+  both_lineups_posted?: boolean
+  watch_status?: string
+  priority?: string
+  recommended_action?: string
+}
+
+export type LineupWatchPayload = {
+  available: boolean
+  now_utc?: string | null
+  summary: LineupWatchSummary
+  rows: LineupWatchRow[]
+}
+
+export type AutomationStatusPayload = {
+  available: boolean
+  summary: {
+    checks_logged: number
+    runs_logged: number
+    skips_logged: number
+    last_checked_at_utc?: string | null
+    last_run_at_utc?: string | null
+    last_decision?: string | null
+    last_reason?: string | null
+    last_trigger_type?: string | null
+  }
+  recent_checks: Record<string, string | number | null>[]
 }
 
 export type FileStatusEntry = {

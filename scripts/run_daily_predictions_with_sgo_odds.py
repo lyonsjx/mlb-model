@@ -187,6 +187,14 @@ def run_daily_predictions_with_sgo_odds(prediction_date, include_live_odds, min_
     print("Latest recommended picks CSV:", project_root / "reports" / "latest_recommended_batter_hit_picks.csv")
     print("Latest recommended picks Markdown:", project_root / "reports" / "latest_recommended_batter_hit_picks.md")
 
+    run_step(
+        "8. Persist latest dashboard artifacts to Postgres",
+        [
+            python_executable,
+            "scripts/sync_dashboard_artifacts.py",
+        ],
+    )
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
