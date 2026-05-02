@@ -336,16 +336,16 @@ export default function BetTrackingPage({
                 const key = pickKey(pick, index)
                 return (
                   <tr key={key}>
-                    <td>
+                    <td data-label="Add">
                       <input checked={selectedKeys.includes(key)} onChange={() => togglePick(key)} type="checkbox" />
                     </td>
-                    <td>{pick.batter_name ?? 'N/A'}</td>
-                    <td><TeamBadge team={pick.team} /></td>
-                    <td><TeamBadge team={pick.opponent} /></td>
-                    <td>{pick.sportsbook ?? 'N/A'}</td>
-                    <td>{formatOdds(pick.american_odds)}</td>
-                    <td>{formatPercent(pick.model_edge_pct)}</td>
-                    <td>
+                    <td data-label="Batter">{pick.batter_name ?? 'N/A'}</td>
+                    <td data-label="Team"><TeamBadge team={pick.team} /></td>
+                    <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
+                    <td data-label="Book">{pick.sportsbook ?? 'N/A'}</td>
+                    <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
+                    <td data-label="Edge">{formatPercent(pick.model_edge_pct)}</td>
+                    <td data-label="Stake">
                       {pick.suggested_units?.toFixed(2) ?? '0.00'}u · {formatCurrency(pick.suggested_stake_dollars)}
                     </td>
                   </tr>
@@ -446,7 +446,7 @@ export default function BetTrackingPage({
                   {editableBetRows.map((bet, index) => (
                     <tr key={`${bet.batter_name}-${bet.bet_date}-${index}`}>
                       {isEditMode ? (
-                        <td>
+                        <td data-label="Delete">
                           <input
                             checked={deleteIndexes.includes(index)}
                             onChange={() => toggleDeleteIndex(index)}
@@ -454,7 +454,7 @@ export default function BetTrackingPage({
                           />
                         </td>
                       ) : null}
-                      <td>
+                      <td data-label="Bet Date">
                         {isEditMode ? (
                           <input
                             className="table-input"
@@ -465,10 +465,10 @@ export default function BetTrackingPage({
                           bet.bet_date
                         )}
                       </td>
-                      <td>{bet.batter_name}</td>
-                      <td><TeamBadge team={bet.team} /></td>
-                      <td>{bet.sportsbook}</td>
-                      <td>
+                      <td data-label="Batter">{bet.batter_name}</td>
+                      <td data-label="Team"><TeamBadge team={bet.team} /></td>
+                      <td data-label="Book">{bet.sportsbook}</td>
+                      <td data-label="Odds">
                         {isEditMode ? (
                           <input
                             className="table-input small-input"
@@ -480,7 +480,7 @@ export default function BetTrackingPage({
                           formatOdds(bet.american_odds)
                         )}
                       </td>
-                      <td>
+                      <td data-label="Units">
                         {isEditMode ? (
                           <input
                             className="table-input small-input"
@@ -493,7 +493,7 @@ export default function BetTrackingPage({
                           Number(bet.stake_units).toFixed(2)
                         )}
                       </td>
-                      <td>
+                      <td data-label="Stake $">
                         {isEditMode ? (
                           <input
                             className="table-input small-input"
@@ -506,7 +506,7 @@ export default function BetTrackingPage({
                           formatCurrency(Number(bet.stake_dollars))
                         )}
                       </td>
-                      <td>
+                      <td data-label="Status">
                         {isEditMode ? (
                           <select
                             className="table-input"
@@ -522,7 +522,7 @@ export default function BetTrackingPage({
                           </span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Result">
                         {isEditMode ? (
                           <select
                             className="table-input"
@@ -538,7 +538,7 @@ export default function BetTrackingPage({
                           <span className={resultBadgeClass(bet.result)}>{bet.result}</span>
                         )}
                       </td>
-                      <td>{formatCurrency(Number(bet.profit_loss_dollars))}</td>
+                      <td data-label="P/L">{formatCurrency(Number(bet.profit_loss_dollars))}</td>
                     </tr>
                   ))}
                 </tbody>

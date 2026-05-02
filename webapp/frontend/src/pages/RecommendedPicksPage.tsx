@@ -166,15 +166,15 @@ export default function RecommendedPicksPage({ picks }: { picks: PickRow[] }) {
               <tbody>
                 {filteredPicks.map((pick, index) => (
                   <tr key={`${pick.batter_name}-raw-${index}`}>
-                    <td>{pick.batter_name ?? 'N/A'}</td>
-                    <td><TeamBadge team={pick.team} /></td>
-                    <td><TeamBadge team={pick.opponent} /></td>
-                    <td>{pick.sportsbook ?? 'N/A'}</td>
-                    <td>{formatOdds(pick.american_odds)}</td>
-                    <td>{formatPercent(pick.calibrated_hit_probability_pct)}</td>
-                    <td>{formatPercent(pick.sportsbook_implied_probability_pct)}</td>
-                    <td>{formatPercent(pick.model_edge_pct)}</td>
-                    <td>{formatCurrency(pick.suggested_stake_dollars)}</td>
+                    <td data-label="Batter">{pick.batter_name ?? 'N/A'}</td>
+                    <td data-label="Team"><TeamBadge team={pick.team} /></td>
+                    <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
+                    <td data-label="Book">{pick.sportsbook ?? 'N/A'}</td>
+                    <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
+                    <td data-label="Model">{formatPercent(pick.calibrated_hit_probability_pct)}</td>
+                    <td data-label="Implied">{formatPercent(pick.sportsbook_implied_probability_pct)}</td>
+                    <td data-label="Edge">{formatPercent(pick.model_edge_pct)}</td>
+                    <td data-label="Stake">{formatCurrency(pick.suggested_stake_dollars)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -41,10 +41,10 @@ export default function DataFreshnessPanel({
           <tbody>
             {freshnessRows.map(([label, entry]) => (
               <tr key={label}>
-                <td>{label}</td>
-                <td>{formatDateTime(entry?.modified_at)}</td>
-                <td>{entry?.size_bytes ? `${entry.size_bytes.toLocaleString()} bytes` : 'N/A'}</td>
-                <td>
+                <td data-label="Source">{label}</td>
+                <td data-label="Updated">{formatDateTime(entry?.modified_at)}</td>
+                <td data-label="Size">{entry?.size_bytes ? `${entry.size_bytes.toLocaleString()} bytes` : 'N/A'}</td>
+                <td data-label="Status">
                   <span className={entry?.exists ? 'status-badge ok' : 'status-badge danger'}>
                     {entry?.exists ? 'Available' : 'Missing'}
                   </span>

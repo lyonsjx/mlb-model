@@ -71,27 +71,27 @@ export default function TodaysGamesPage({
               <tbody>
                 {lineupCoverage.rows.map((row, index) => (
                   <tr key={`${row.game_pk}-${index}`}>
-                    <td>
+                    <td data-label="Game">
                       <span className="team-matchup-inline">
                         <TeamBadge team={row.away_team} />
                         <span>at</span>
                         <TeamBadge team={row.home_team} />
                       </span>
                     </td>
-                    <td>{formatTime(row.first_pitch_time_utc)}</td>
-                    <td>{row.game_status ?? 'N/A'}</td>
-                    <td>
+                    <td data-label="First Pitch">{formatTime(row.first_pitch_time_utc)}</td>
+                    <td data-label="Status">{row.game_status ?? 'N/A'}</td>
+                    <td data-label="Away Posted">
                       <span className={row.away_lineup_posted ? 'status-badge ok' : 'status-badge warn'}>
                         {row.away_lineup_posted ? 'Posted' : 'Missing'}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Home Posted">
                       <span className={row.home_lineup_posted ? 'status-badge ok' : 'status-badge warn'}>
                         {row.home_lineup_posted ? 'Posted' : 'Missing'}
                       </span>
                     </td>
-                    <td>{row.away_batters_imported ?? 0}</td>
-                    <td>{row.home_batters_imported ?? 0}</td>
+                    <td data-label="Away Batters">{row.away_batters_imported ?? 0}</td>
+                    <td data-label="Home Batters">{row.home_batters_imported ?? 0}</td>
                   </tr>
                 ))}
               </tbody>
@@ -124,12 +124,12 @@ export default function TodaysGamesPage({
             <tbody>
               {overview.games_summary.map((game) => (
                 <tr key={game.matchup}>
-                  <td>{renderMatchup(game.matchup)}</td>
-                  <td>{formatTime(game.first_pitch_time_utc)}</td>
-                  <td>{game.recommended_picks}</td>
-                  <td>{game.edge_rows}</td>
-                  <td>{formatPercent(game.max_edge_pct)}</td>
-                  <td>{formatPercent(game.avg_edge_pct)}</td>
+                  <td data-label="Matchup">{renderMatchup(game.matchup)}</td>
+                  <td data-label="First Pitch">{formatTime(game.first_pitch_time_utc)}</td>
+                  <td data-label="Recommended Picks">{game.recommended_picks}</td>
+                  <td data-label="Edge Rows">{game.edge_rows}</td>
+                  <td data-label="Max Edge">{formatPercent(game.max_edge_pct)}</td>
+                  <td data-label="Avg Edge">{formatPercent(game.avg_edge_pct)}</td>
                 </tr>
               ))}
             </tbody>

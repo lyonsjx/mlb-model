@@ -136,10 +136,10 @@ export default function OverviewPage({
               <tbody>
                 {topGames.map((game) => (
                   <tr key={game.matchup}>
-                    <td>{renderMatchup(game.matchup)}</td>
-                    <td>{formatTime(game.first_pitch_time_utc)}</td>
-                    <td>{game.recommended_picks}</td>
-                    <td>{formatPercent(game.max_edge_pct)}</td>
+                    <td data-label="Matchup">{renderMatchup(game.matchup)}</td>
+                    <td data-label="First Pitch">{formatTime(game.first_pitch_time_utc)}</td>
+                    <td data-label="Picks">{game.recommended_picks}</td>
+                    <td data-label="Max Edge">{formatPercent(game.max_edge_pct)}</td>
                   </tr>
                 ))}
               </tbody>
