@@ -1152,6 +1152,30 @@ def generate_picks(target_date: str | None = None):
     }
 
 
+@app.post("/api/pipeline/check-lineups")
+def check_lineups(target_date: str | None = None, force: bool = False):
+    run_date = target_date or date.today().strftime("%Y-%m-%d")
+    extra_args = ["--date", run_date]
+
+    if force:
+        extra_args.append("--force")
+
+    result = run_project_script(
+        "scripts/run_if_ready.py",
+        extra_args,
+    )
+
+    if result.returncode != 0:
+        raise HTTPException(status_code=500, detail=result.stderr or result.stdout)
+
+    return {
+        "status": "complete",
+        "date": run_date,
+        "force": force,
+        "output": result.stdout,
+    }
+
+
 @app.post("/api/pipeline/run-daily-update")
 def run_daily_update():
     result = run_project_script("scripts/run_daily_update.py")

@@ -348,6 +348,29 @@ function App() {
                   <button
                     className="secondary-button"
                     onClick={() =>
+                      runPipelineCommand(
+                        `/api/pipeline/check-lineups?target_date=${new Date().toISOString().slice(0, 10)}`,
+                        'Lineup readiness check complete.',
+                      )
+                    }
+                    disabled={isRunningPipeline}
+                  >
+                    <RefreshCw
+                      className={
+                        runningPipelineEndpoint?.startsWith('/api/pipeline/check-lineups')
+                          ? 'spin-icon-small'
+                          : undefined
+                      }
+                      size={16}
+                    />
+                    {runningPipelineEndpoint?.startsWith('/api/pipeline/check-lineups')
+                      ? 'Checking lineups...'
+                      : 'Check lineups now'}
+                  </button>
+
+                  <button
+                    className="secondary-button"
+                    onClick={() =>
                       runPipelineCommand('/api/pipeline/run-migrations', 'Database migrations complete.')
                     }
                     disabled={isRunningPipeline}
@@ -376,6 +399,22 @@ function App() {
                     {runningPipelineEndpoint === '/api/pipeline/create-backup'
                       ? 'Creating backup...'
                       : 'Create backup'}
+                  </button>
+
+                  <button
+                    className="secondary-button"
+                    onClick={() =>
+                      runPipelineCommand(
+                        `/api/pipeline/check-lineups?target_date=${new Date().toISOString().slice(0, 10)}&force=true`,
+                        'Forced lineup refresh complete.',
+                      )
+                    }
+                    disabled={isRunningPipeline}
+                  >
+                    <Play size={16} />
+                    {runningPipelineEndpoint?.includes('force=true')
+                      ? 'Forcing refresh...'
+                      : 'Force lineup refresh'}
                   </button>
 
                   <button
