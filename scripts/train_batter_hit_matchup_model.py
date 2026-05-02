@@ -1,4 +1,5 @@
 from pathlib import Path
+import argparse
 import sys
 
 import joblib
@@ -18,10 +19,31 @@ sys.path.append(str(project_root))
 from backend.db import engine
 
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--start-date", default=None, help="Optional training start date in YYYY-MM-DD format.")
+parser.add_argument("--end-date", default=None, help="Optional training end date in YYYY-MM-DD format.")
+args = parser.parse_args()
+
+date_filters = []
+query_params = {}
+
+if args.start_date:
+    date_filters.append("m.game_date >= :start_date")
+    query_params["start_date"] = args.start_date
+
+if args.end_date:
+    date_filters.append("m.game_date <= :end_date")
+    query_params["end_date"] = args.end_date
+
+date_filter_sql = ""
+if date_filters:
+    date_filter_sql = "\nAND " + "\nAND ".join(date_filters)
+
+
 models_dir = project_root / "models"
 models_dir.mkdir(exist_ok=True)
 
-query = """
+query = f"""
 SELECT
     m.game_date,
     m.batter_id,
@@ -161,15 +183,19 @@ LEFT JOIN batter_pitcher_split_features s
     ON m.game_pk = s.game_pk
     AND m.batter_id = s.batter_id
 WHERE m.batter_games_before >= 1
-AND m.game_date BETWEEN '2025-03-18' AND '2025-09-28';
+{date_filter_sql};
 """
 
 with engine.connect() as conn:
-    df = pd.read_sql(text(query), conn)
+    df = pd.read_sql(text(query), conn, params=query_params)
 
 print("Loaded combined matchup training data.")
 print(f"Rows: {len(df)}")
 print(f"Columns: {len(df.columns)}")
+if query_params:
+    print(f"Training date filters: {query_params}")
+else:
+    print("Training date filters: all available completed game rows")
 print()
 
 if len(df) < 50:
