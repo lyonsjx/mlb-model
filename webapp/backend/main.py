@@ -517,11 +517,14 @@ def save_bankroll_settings(settings: dict[str, Any], username: str | None = None
     username = username or get_legacy_username()
     settings_path = user_bankroll_settings_path(username)
     settings_path.parent.mkdir(parents=True, exist_ok=True)
-    settings_path.write_text(json.dumps(settings, indent=2))
-    try:
-        upsert_artifact_file(user_artifact_key(username, "bankroll_settings_json"), "json", settings_path)
-    except Exception:
-        pass
+    settings_text = json.dumps(settings, indent=2)
+    settings_path.write_text(settings_text, encoding="utf-8")
+    upsert_artifact_text_safely(
+        user_artifact_key(username, "bankroll_settings_json"),
+        "json",
+        settings_text,
+        source_path=settings_path,
+    )
 
 
 def read_json_artifact(username: str, artifact_name: str, default_value: Any) -> Any:
@@ -1025,6 +1028,23 @@ def deployment_metadata() -> dict[str, Any]:
     }
 
 
+def durable_artifact_storage_required() -> bool:
+    return bool(os.getenv("RAILWAY_ENVIRONMENT"))
+
+
+def upsert_artifact_text_safely(
+    artifact_key: str,
+    artifact_type: str,
+    content_text: str,
+    source_path: Path | None = None,
+) -> None:
+    try:
+        upsert_artifact_text(artifact_key, artifact_type, content_text, source_path=source_path)
+    except Exception as error:
+        if durable_artifact_storage_required():
+            raise RuntimeError(f"Could not persist {artifact_key} to durable artifact storage.") from error
+
+
 def save_bet_log(df: pd.DataFrame, username: str | None = None) -> None:
     username = username or get_legacy_username()
     bet_log_path = user_bet_log_path(username)
@@ -1033,22 +1053,18 @@ def save_bet_log(df: pd.DataFrame, username: str | None = None) -> None:
 
     if len(df) == 0:
         empty_df = pd.DataFrame(columns=BET_LOG_COLUMNS)
-        empty_df.to_csv(bet_log_path, index=False)
-        try:
-            upsert_artifact_file(artifact_key, "csv", bet_log_path)
-        except Exception:
-            pass
+        csv_text = empty_df.to_csv(index=False)
+        bet_log_path.write_text(csv_text, encoding="utf-8")
+        upsert_artifact_text_safely(artifact_key, "csv", csv_text, source_path=bet_log_path)
         return
 
     for column in BET_LOG_COLUMNS:
         if column not in df.columns:
             df[column] = None
 
-    df[BET_LOG_COLUMNS].to_csv(bet_log_path, index=False)
-    try:
-        upsert_artifact_file(artifact_key, "csv", bet_log_path)
-    except Exception:
-        pass
+    csv_text = df[BET_LOG_COLUMNS].to_csv(index=False)
+    bet_log_path.write_text(csv_text, encoding="utf-8")
+    upsert_artifact_text_safely(artifact_key, "csv", csv_text, source_path=bet_log_path)
 
 
 def ensure_user_state(username: str) -> None:
@@ -1423,6 +1439,7 @@ def build_watchlist_rows(edge_df: pd.DataFrame, username: str) -> list[dict[str,
         return []
 
     output_df = pd.DataFrame(best_rows).sort_values("model_edge_pct", ascending=False)
+    output_df["watchlist_source"] = "current"
     available_columns = [
         "game_date",
         "batter_id",
@@ -1445,6 +1462,7 @@ def build_watchlist_rows(edge_df: pd.DataFrame, username: str) -> list[dict[str,
         "suggested_stake_dollars",
         "watchlist_reason",
         "recommendation_tier",
+        "watchlist_source",
         "pick_key",
         "workflow_status",
         "lineup_impact_status",
@@ -1456,6 +1474,44 @@ def build_watchlist_rows(edge_df: pd.DataFrame, username: str) -> list[dict[str,
         get_current_file_statuses(username),
     )
     return dataframe_to_records(output_df[[column for column in available_columns if column in output_df.columns]])
+
+
+def latest_game_dates(edge_df: pd.DataFrame) -> set[str]:
+    if len(edge_df) == 0 or "game_date" not in edge_df.columns:
+        return set()
+
+    game_dates = edge_df["game_date"].dropna().astype(str)
+    if len(game_dates) == 0:
+        return set()
+
+    return {game_dates.max()}
+
+
+def build_watchlist_rows_with_fallback(edge_df: pd.DataFrame, username: str) -> list[dict[str, Any]]:
+    current_rows = build_watchlist_rows(edge_df, username)
+    if current_rows:
+        return current_rows
+
+    target_dates = latest_game_dates(edge_df)
+    if not target_dates:
+        return []
+
+    fallback_frames = []
+    for fallback_df in read_recent_edge_report_files():
+        if len(fallback_df) == 0 or "game_date" not in fallback_df.columns:
+            continue
+        same_date_df = fallback_df[fallback_df["game_date"].astype(str).isin(target_dates)].copy()
+        if len(same_date_df) > 0:
+            fallback_frames.append(same_date_df)
+
+    if not fallback_frames:
+        return []
+
+    fallback_df = pd.concat(fallback_frames, ignore_index=True)
+    fallback_rows = build_watchlist_rows(fallback_df, username)
+    for row in fallback_rows:
+        row["watchlist_source"] = "recent_same_date_snapshot"
+    return fallback_rows
 
 
 def build_player_options(*source_dfs: pd.DataFrame) -> list[dict[str, Any]]:
@@ -1602,6 +1658,9 @@ def build_recommendation_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
 def build_watchlist_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
     if len(edge_df) == 0:
         return edge_df.copy()
+
+    if not {"model_edge_pct", "sportsbook", "american_odds"}.issubset(edge_df.columns):
+        return edge_df.iloc[0:0].copy()
 
     watch_df = edge_df.copy()
     for column in [
@@ -1959,7 +2018,7 @@ def recommended_picks(request: Request = None):
         picks_df = picks_df[picks_df["sportsbook"].astype(str).str.lower().isin(normalized_books)].copy()
 
     edge_df = read_csv(LATEST_FILES["edge_report_csv"])
-    watchlist_rows = build_watchlist_rows(edge_df, username)
+    watchlist_rows = build_watchlist_rows_with_fallback(edge_df, username)
     return {"rows": dataframe_to_records(picks_df), "watchlist_rows": watchlist_rows}
 
 
@@ -2024,7 +2083,7 @@ def todays_games(request: Request = None):
     return {
         "summary": build_games_summary(edge_df, picks_df, coverage_df),
         "recommended_picks": dataframe_to_records(picks_df),
-        "watchlist_rows": build_watchlist_rows(edge_df, username),
+        "watchlist_rows": build_watchlist_rows_with_fallback(edge_df, username),
         "edge_rows": dataframe_to_records(edge_df),
     }
 
