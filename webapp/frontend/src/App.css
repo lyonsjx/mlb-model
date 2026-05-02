@@ -550,6 +550,16 @@ h3 {
   color: var(--red);
 }
 
+.pick-reason-text {
+  display: inline-block;
+  max-width: 260px;
+  color: var(--amber);
+  font-size: 0.78rem;
+  font-weight: 720;
+  line-height: 1.35;
+  white-space: normal;
+}
+
 .stacked-stat {
   display: flex;
   justify-content: space-between;

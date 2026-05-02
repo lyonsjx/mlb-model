@@ -19,6 +19,8 @@ export type PickRow = {
 export type GameSummaryRow = {
   matchup: string
   recommended_picks: number
+  recommendation_candidate_rows?: number
+  recommendation_block_reason?: string | null
   edge_rows: number
   first_pitch_time_utc?: string | null
   max_edge_pct?: number | null

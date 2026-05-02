@@ -29,6 +29,8 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 from backend.project_paths import (
     CONFIG_PATH,
     DATA_PATH,
+    DEFAULT_MIN_EDGE,
+    DEFAULT_MIN_RECOMMENDED_PROBABILITY,
     LOGS_PATH,
     PROJECT_ROOT,
     PROJECT_VENV_PYTHON,
@@ -1133,6 +1135,104 @@ def build_first_pitch_lookup(coverage_df: pd.DataFrame) -> dict[str, Any]:
     return lookup
 
 
+def bool_series_is_false(series: pd.Series) -> pd.Series:
+    return series.astype(str).str.lower().isin(["false", "0", "nan", "none", ""])
+
+
+def build_recommendation_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
+    if len(edge_df) == 0:
+        return edge_df.copy()
+
+    candidate_df = edge_df.copy()
+    for column in [
+        "model_edge_pct",
+        "calibrated_hit_probability_pct",
+        "sportsbook_implied_probability_pct",
+    ]:
+        if column in candidate_df.columns:
+            candidate_df[column] = pd.to_numeric(candidate_df[column], errors="coerce")
+
+    if "model_edge_pct" in candidate_df.columns:
+        candidate_df = candidate_df[candidate_df["model_edge_pct"] >= DEFAULT_MIN_EDGE].copy()
+
+    if "calibrated_hit_probability_pct" in candidate_df.columns:
+        candidate_df = candidate_df[
+            candidate_df["calibrated_hit_probability_pct"] >= DEFAULT_MIN_RECOMMENDED_PROBABILITY
+        ].copy()
+
+    if "data_quality_flag" in candidate_df.columns:
+        candidate_df = candidate_df[
+            candidate_df["data_quality_flag"].isin(["complete_matchup", "missing_pitcher_split"])
+        ].copy()
+
+    if "event_matchup_matches_prediction" in candidate_df.columns:
+        candidate_df = candidate_df[
+            candidate_df["event_matchup_matches_prediction"].astype(str).str.lower().isin(["true", "1"])
+        ].copy()
+
+    for column in ["missing_batter_features", "missing_pitcher_features"]:
+        if column in candidate_df.columns:
+            candidate_df = candidate_df[bool_series_is_false(candidate_df[column])].copy()
+
+    return candidate_df
+
+
+def recommendation_block_reason(edge_df: pd.DataFrame) -> str | None:
+    if len(edge_df) == 0:
+        return None
+
+    working_df = edge_df.copy()
+    for column in ["model_edge_pct", "calibrated_hit_probability_pct"]:
+        if column in working_df.columns:
+            working_df[column] = pd.to_numeric(working_df[column], errors="coerce")
+
+    if "model_edge_pct" not in working_df.columns:
+        return "Missing edge values"
+
+    positive_edge_df = working_df[working_df["model_edge_pct"] >= DEFAULT_MIN_EDGE].copy()
+    if len(positive_edge_df) == 0:
+        return f"No rows at {DEFAULT_MIN_EDGE:.0f}%+ edge"
+
+    if "calibrated_hit_probability_pct" in positive_edge_df.columns:
+        probability_df = positive_edge_df[
+            positive_edge_df["calibrated_hit_probability_pct"] >= DEFAULT_MIN_RECOMMENDED_PROBABILITY
+        ].copy()
+        if len(probability_df) == 0:
+            return f"High-edge rows below {DEFAULT_MIN_RECOMMENDED_PROBABILITY:.0f}% model probability"
+    else:
+        probability_df = positive_edge_df
+
+    if "data_quality_flag" in probability_df.columns:
+        quality_df = probability_df[
+            probability_df["data_quality_flag"].isin(["complete_matchup", "missing_pitcher_split"])
+        ].copy()
+        if len(quality_df) == 0:
+            return "High-edge rows have incomplete matchup data"
+    else:
+        quality_df = probability_df
+
+    if "event_matchup_matches_prediction" in quality_df.columns:
+        event_match_df = quality_df[
+            quality_df["event_matchup_matches_prediction"].astype(str).str.lower().isin(["true", "1"])
+        ].copy()
+        if len(event_match_df) == 0:
+            return "High-edge rows do not match the predicted event matchup"
+    else:
+        event_match_df = quality_df
+
+    for column, label in [
+        ("missing_batter_features", "Missing batter features"),
+        ("missing_pitcher_features", "Missing pitcher features"),
+    ]:
+        if column in event_match_df.columns:
+            complete_df = event_match_df[bool_series_is_false(event_match_df[column])].copy()
+            if len(complete_df) == 0:
+                return label
+            event_match_df = complete_df
+
+    return None
+
+
 def build_games_summary(
     edge_df: pd.DataFrame,
     picks_df: pd.DataFrame,
@@ -1184,6 +1284,7 @@ def build_games_summary(
             }
             matchup_edge_df = edge_working_df[edge_working_df["matchup"].isin(matchup_keys)].copy()
             matchup_picks_df = picks_working_df[picks_working_df["matchup"].isin(matchup_keys)].copy()
+            candidate_df = build_recommendation_candidate_df(matchup_edge_df)
 
             if len(matchup_edge_df) == 0 and len(matchup_picks_df) == 0:
                 continue
@@ -1192,6 +1293,10 @@ def build_games_summary(
                 {
                     "matchup": f"{away_team} vs {home_team}",
                     "recommended_picks": int(len(matchup_picks_df)),
+                    "recommendation_candidate_rows": int(len(candidate_df)),
+                    "recommendation_block_reason": recommendation_block_reason(matchup_edge_df)
+                    if len(matchup_picks_df) == 0
+                    else None,
                     "edge_rows": int(len(matchup_edge_df)),
                     "first_pitch_time_utc": clean_value(coverage_row.get("first_pitch_time_utc")),
                     "max_edge_pct": clean_value(matchup_edge_df["model_edge_pct"].max())
@@ -1210,10 +1315,15 @@ def build_games_summary(
     for matchup in sorted(edge_working_df["matchup"].dropna().unique().tolist()):
         matchup_edge_df = edge_working_df[edge_working_df["matchup"] == matchup].copy()
         matchup_picks_df = picks_working_df[picks_working_df["matchup"] == matchup].copy()
+        candidate_df = build_recommendation_candidate_df(matchup_edge_df)
         rows.append(
             {
                 "matchup": matchup,
                 "recommended_picks": int(len(matchup_picks_df)),
+                "recommendation_candidate_rows": int(len(candidate_df)),
+                "recommendation_block_reason": recommendation_block_reason(matchup_edge_df)
+                if len(matchup_picks_df) == 0
+                else None,
                 "edge_rows": int(len(matchup_edge_df)),
                 "first_pitch_time_utc": first_pitch_lookup.get(matchup),
                 "max_edge_pct": clean_value(matchup_edge_df["model_edge_pct"].max()) if "model_edge_pct" in matchup_edge_df.columns else None,

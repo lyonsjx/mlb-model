@@ -121,9 +121,11 @@ export default function TodaysGamesPage({
                 <th>Matchup</th>
                 <th>First Pitch</th>
                 <th>Recommended Picks</th>
+                <th>Qualified Rows</th>
                 <th>Edge Rows</th>
                 <th>Max Edge</th>
                 <th>Avg Edge</th>
+                <th>Why No Picks</th>
               </tr>
             </thead>
             <tbody>
@@ -132,9 +134,19 @@ export default function TodaysGamesPage({
                   <td data-label="Matchup">{renderMatchup(game.matchup)}</td>
                   <td data-label="First Pitch">{formatTime(game.first_pitch_time_utc)}</td>
                   <td data-label="Recommended Picks">{game.recommended_picks}</td>
+                  <td data-label="Qualified Rows">{game.recommendation_candidate_rows ?? 0}</td>
                   <td data-label="Edge Rows">{game.edge_rows}</td>
                   <td data-label="Max Edge">{formatPercent(game.max_edge_pct)}</td>
                   <td data-label="Avg Edge">{formatPercent(game.avg_edge_pct)}</td>
+                  <td data-label="Why No Picks">
+                    {game.recommended_picks > 0 ? (
+                      <span className="status-badge ok">Has picks</span>
+                    ) : game.recommendation_block_reason ? (
+                      <span className="pick-reason-text">{game.recommendation_block_reason}</span>
+                    ) : (
+                      <span className="muted">N/A</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
