@@ -14,12 +14,15 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react'
+import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
+import PickDetailDrawer from '../components/PickDetailDrawer'
 import PlayerHeadshot from '../components/PlayerHeadshot'
 import PlayerIdentity from '../components/PlayerIdentity'
 import TeamBadge from '../components/TeamBadge'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent, getLocalDateString } from '../lib/formatters'
+import { getPickConfidence } from '../lib/pickConfidence'
 import type { BetLogRow, BetSummary, PickRow } from '../types/dashboard'
 
 export default function BetTrackingPage({
@@ -41,6 +44,8 @@ export default function BetTrackingPage({
   const [actionMessage, setActionMessage] = useState<string | null>(null)
   const [editableBetRows, setEditableBetRows] = useState<BetLogRow[]>([])
   const [deleteIndexes, setDeleteIndexes] = useState<number[]>([])
+  const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
+  const [isMobileSlipExpanded, setIsMobileSlipExpanded] = useState(false)
 
   useEffect(() => {
     const sortedBetRows = [...betRows].sort((a, b) => {
@@ -334,6 +339,7 @@ export default function BetTrackingPage({
             sortedPicks.map((pick, index) => {
               const key = pickKey(pick, index)
               const isSelected = selectedKeys.includes(key)
+              const confidence = getPickConfidence(pick)
               return (
                 <article className={isSelected ? 'mobile-pick-row is-selected' : 'mobile-pick-row'} key={key}>
                   <button
@@ -366,34 +372,63 @@ export default function BetTrackingPage({
                     </div>
 
                     <div className="mobile-pick-meta">
+                      <span className={confidence.className}>{confidence.label}</span>
                       <span>{pick.sportsbook ?? 'Book'} {formatOdds(pick.american_odds)}</span>
                       <span>{pick.suggested_units?.toFixed(2) ?? '0.00'}u</span>
                       <span>{formatCurrency(pick.suggested_stake_dollars)}</span>
                     </div>
+                    <button className="secondary-button compact-button mobile-pick-details" onClick={() => setSelectedPick(pick)}>
+                      Details
+                    </button>
                   </div>
                 </article>
               )
             })
           ) : (
-            <p className="muted">No recommended picks are available.</p>
+            <EmptyState
+              title="No picks to add"
+              body="Generate picks after lineups and odds are ready, then selected bets will appear here."
+            />
           )}
 
           <div className="mobile-bet-slip" aria-live="polite">
-            <div>
-              <span className="mobile-bet-slip-label">Bet slip</span>
-              <strong>{selectedPickCount} selected</strong>
-              <p>
-                {selectedUnitsTotal.toFixed(2)}u · {formatCurrency(selectedStakeTotal)}
-              </p>
+            <div className="mobile-bet-slip-summary">
+              <div>
+                <span className="mobile-bet-slip-label">Bet slip</span>
+                <strong>{selectedPickCount} selected</strong>
+                <p>
+                  {selectedUnitsTotal.toFixed(2)}u · {formatCurrency(selectedStakeTotal)}
+                </p>
+              </div>
+              <button
+                className="secondary-button compact-button"
+                onClick={() => setIsMobileSlipExpanded((current) => !current)}
+                disabled={selectedPickCount === 0}
+              >
+                {isMobileSlipExpanded ? 'Hide' : 'Review'}
+              </button>
             </div>
-            <button
-              className="primary-button mobile-bet-slip-button"
-              onClick={addSelectedPicks}
-              disabled={isSaving || selectedPickCount === 0}
-            >
-              <Plus size={16} />
-              Add
-            </button>
+            {isMobileSlipExpanded && selectedPickItems.length ? (
+              <div className="mobile-slip-preview">
+                {selectedPickItems.slice(0, 4).map(({ pick, key }) => (
+                  <div key={key}>
+                    <PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} />
+                    <span>{pick.suggested_units?.toFixed(2) ?? '0.00'}u</span>
+                  </div>
+                ))}
+                {selectedPickItems.length > 4 ? <p className="muted">+{selectedPickItems.length - 4} more</p> : null}
+              </div>
+            ) : null}
+            <div className="mobile-bet-slip-actions">
+              <button
+                className="primary-button mobile-bet-slip-button"
+                onClick={addSelectedPicks}
+                disabled={isSaving || selectedPickCount === 0}
+              >
+                <Plus size={16} />
+                Add
+              </button>
+            </div>
           </div>
         </div>
 
@@ -407,8 +442,10 @@ export default function BetTrackingPage({
                 <th>Opponent</th>
                 <th>Book</th>
                 <th>Odds</th>
+                <th>Confidence</th>
                 <th>Edge</th>
                 <th>Stake</th>
+                <th>Details</th>
               </tr>
             </thead>
             <tbody>
@@ -424,9 +461,17 @@ export default function BetTrackingPage({
                     <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
                     <td data-label="Book">{pick.sportsbook ?? 'N/A'}</td>
                     <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
+                    <td data-label="Confidence">
+                      <span className={`pill ${getPickConfidence(pick).className}`}>{getPickConfidence(pick).label}</span>
+                    </td>
                     <td data-label="Edge">{formatPercent(pick.model_edge_pct)}</td>
                     <td data-label="Stake">
                       {pick.suggested_units?.toFixed(2) ?? '0.00'}u · {formatCurrency(pick.suggested_stake_dollars)}
+                    </td>
+                    <td data-label="Details">
+                      <button className="secondary-button compact-button" onClick={() => setSelectedPick(pick)}>
+                        Details
+                      </button>
                     </td>
                   </tr>
                 )
@@ -626,9 +671,13 @@ export default function BetTrackingPage({
             </div>
           </>
         ) : (
-          <p className="muted">No bets logged yet.</p>
+          <EmptyState
+            title="No bets logged yet"
+            body="Select recommended picks above and add them to start tracking pending bets and bankroll exposure."
+          />
         )}
       </section>
+      <PickDetailDrawer pick={selectedPick} onClose={() => setSelectedPick(null)} />
     </>
   )
 }

@@ -1,11 +1,13 @@
 
-
+import { useState } from 'react'
 import { Activity, BarChart3, CalendarDays, ShieldCheck } from 'lucide-react'
+import EmptyState from '../components/EmptyState'
+import GameDrilldownDrawer from '../components/GameDrilldownDrawer'
 import MetricCard from '../components/MetricCard'
 import LineupWatchPanel from '../components/LineupWatchPanel'
 import TeamBadge from '../components/TeamBadge'
 import { formatPercent, formatTime } from '../lib/formatters'
-import type { LineupCoveragePayload, LineupWatchPayload, OverviewPayload } from '../types/dashboard'
+import type { GameSummaryRow, LineupCoveragePayload, LineupWatchPayload, OverviewPayload } from '../types/dashboard'
 
 export default function TodaysGamesPage({
   overview,
@@ -16,6 +18,7 @@ export default function TodaysGamesPage({
   lineupCoverage: LineupCoveragePayload | null
   lineupWatch: LineupWatchPayload | null
 }) {
+  const [selectedGame, setSelectedGame] = useState<GameSummaryRow | null>(null)
   const coverageSummary = lineupCoverage?.summary
   function renderMatchup(matchup: string) {
     const [team, opponent] = matchup.split(' vs ')
@@ -114,45 +117,59 @@ export default function TodaysGamesPage({
             <p>These are games that currently have imported lineups, model predictions, and matched odds.</p>
           </div>
         </div>
-        <div className="table-card">
-          <table>
-            <thead>
-              <tr>
-                <th>Matchup</th>
-                <th>First Pitch</th>
-                <th>Recommended Picks</th>
-                <th>Qualified Rows</th>
-                <th>Edge Rows</th>
-                <th>Max Edge</th>
-                <th>Avg Edge</th>
-                <th>Why No Picks</th>
-              </tr>
-            </thead>
-            <tbody>
-              {overview.games_summary.map((game) => (
-                <tr key={game.matchup}>
-                  <td data-label="Matchup">{renderMatchup(game.matchup)}</td>
-                  <td data-label="First Pitch">{formatTime(game.first_pitch_time_utc)}</td>
-                  <td data-label="Recommended Picks">{game.recommended_picks}</td>
-                  <td data-label="Qualified Rows">{game.recommendation_candidate_rows ?? 0}</td>
-                  <td data-label="Edge Rows">{game.edge_rows}</td>
-                  <td data-label="Max Edge">{formatPercent(game.max_edge_pct)}</td>
-                  <td data-label="Avg Edge">{formatPercent(game.avg_edge_pct)}</td>
-                  <td data-label="Why No Picks">
-                    {game.recommended_picks > 0 ? (
-                      <span className="status-badge ok">Has picks</span>
-                    ) : game.recommendation_block_reason ? (
-                      <span className="pick-reason-text">{game.recommendation_block_reason}</span>
-                    ) : (
-                      <span className="muted">N/A</span>
-                    )}
-                  </td>
+        {overview.games_summary.length ? (
+          <div className="table-card">
+            <table>
+              <thead>
+                <tr>
+                  <th>Matchup</th>
+                  <th>First Pitch</th>
+                  <th>Recommended Picks</th>
+                  <th>Qualified Rows</th>
+                  <th>Edge Rows</th>
+                  <th>Max Edge</th>
+                  <th>Avg Edge</th>
+                  <th>Why No Picks</th>
+                  <th>Details</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {overview.games_summary.map((game) => (
+                  <tr key={game.matchup}>
+                    <td data-label="Matchup">{renderMatchup(game.matchup)}</td>
+                    <td data-label="First Pitch">{formatTime(game.first_pitch_time_utc)}</td>
+                    <td data-label="Recommended Picks">{game.recommended_picks}</td>
+                    <td data-label="Qualified Rows">{game.recommendation_candidate_rows ?? 0}</td>
+                    <td data-label="Edge Rows">{game.edge_rows}</td>
+                    <td data-label="Max Edge">{formatPercent(game.max_edge_pct)}</td>
+                    <td data-label="Avg Edge">{formatPercent(game.avg_edge_pct)}</td>
+                    <td data-label="Why No Picks">
+                      {game.recommended_picks > 0 ? (
+                        <span className="status-badge ok">Has picks</span>
+                      ) : game.recommendation_block_reason ? (
+                        <span className="pick-reason-text">{game.recommendation_block_reason}</span>
+                      ) : (
+                        <span className="muted">N/A</span>
+                      )}
+                    </td>
+                    <td data-label="Details">
+                      <button className="secondary-button compact-button" onClick={() => setSelectedGame(game)}>
+                        Review
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState
+            title="No prediction/odds rows yet"
+            body="Run the lineup and picks workflow after official lineups and odds are available."
+          />
+        )}
       </section>
+      <GameDrilldownDrawer game={selectedGame} onClose={() => setSelectedGame(null)} />
     </>
   )
 }

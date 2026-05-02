@@ -1177,6 +1177,71 @@ def build_recommendation_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
     return candidate_df
 
 
+def row_recommendation_block_reason(row: pd.Series) -> str | None:
+    edge = pd.to_numeric(pd.Series([row.get("model_edge_pct")]), errors="coerce").iloc[0]
+    if pd.isna(edge) or float(edge) < DEFAULT_MIN_EDGE:
+        return f"Edge below {DEFAULT_MIN_EDGE:.0f}%"
+
+    probability = pd.to_numeric(pd.Series([row.get("calibrated_hit_probability_pct")]), errors="coerce").iloc[0]
+    if pd.isna(probability) or float(probability) < DEFAULT_MIN_RECOMMENDED_PROBABILITY:
+        return f"Model probability below {DEFAULT_MIN_RECOMMENDED_PROBABILITY:.0f}%"
+
+    data_quality = str(row.get("data_quality_flag", "")).strip()
+    if data_quality and data_quality not in {"complete_matchup", "missing_pitcher_split"}:
+        return "Incomplete matchup data"
+
+    event_match = str(row.get("event_matchup_matches_prediction", "")).strip().lower()
+    if event_match and event_match not in {"true", "1"}:
+        return "Odds event does not match prediction"
+
+    for column, label in [
+        ("missing_batter_features", "Missing batter features"),
+        ("missing_pitcher_features", "Missing pitcher features"),
+    ]:
+        if column in row.index and not bool_series_is_false(pd.Series([row.get(column)])).iloc[0]:
+            return label
+
+    return None
+
+
+def build_game_blocker_rows(edge_df: pd.DataFrame, limit: int = 5) -> list[dict[str, Any]]:
+    if len(edge_df) == 0:
+        return []
+
+    working_df = edge_df.copy()
+    for column in [
+        "model_edge_pct",
+        "calibrated_hit_probability_pct",
+        "sportsbook_implied_probability_pct",
+        "american_odds",
+    ]:
+        if column in working_df.columns:
+            working_df[column] = pd.to_numeric(working_df[column], errors="coerce")
+
+    if "model_edge_pct" in working_df.columns:
+        working_df = working_df.sort_values("model_edge_pct", ascending=False)
+
+    rows = []
+    for _, row in working_df.head(limit).iterrows():
+        rows.append(
+            {
+                "batter_id": clean_value(row.get("batter_id")),
+                "batter_name": clean_value(row.get("batter_name")),
+                "team": clean_value(row.get("team")),
+                "opponent": clean_value(row.get("opponent")),
+                "sportsbook": clean_value(row.get("sportsbook")),
+                "american_odds": clean_value(row.get("american_odds")),
+                "calibrated_hit_probability_pct": clean_value(row.get("calibrated_hit_probability_pct")),
+                "sportsbook_implied_probability_pct": clean_value(row.get("sportsbook_implied_probability_pct")),
+                "model_edge_pct": clean_value(row.get("model_edge_pct")),
+                "data_quality_flag": clean_value(row.get("data_quality_flag")),
+                "block_reason": row_recommendation_block_reason(row) or "Qualified by recommendation gates",
+            }
+        )
+
+    return rows
+
+
 def recommendation_block_reason(edge_df: pd.DataFrame) -> str | None:
     if len(edge_df) == 0:
         return None
@@ -1297,6 +1362,7 @@ def build_games_summary(
                     "recommendation_block_reason": recommendation_block_reason(matchup_edge_df)
                     if len(matchup_picks_df) == 0
                     else None,
+                    "top_edge_rows": build_game_blocker_rows(matchup_edge_df),
                     "edge_rows": int(len(matchup_edge_df)),
                     "first_pitch_time_utc": clean_value(coverage_row.get("first_pitch_time_utc")),
                     "max_edge_pct": clean_value(matchup_edge_df["model_edge_pct"].max())
@@ -1324,6 +1390,7 @@ def build_games_summary(
                 "recommendation_block_reason": recommendation_block_reason(matchup_edge_df)
                 if len(matchup_picks_df) == 0
                 else None,
+                "top_edge_rows": build_game_blocker_rows(matchup_edge_df),
                 "edge_rows": int(len(matchup_edge_df)),
                 "first_pitch_time_utc": first_pitch_lookup.get(matchup),
                 "max_edge_pct": clean_value(matchup_edge_df["model_edge_pct"].max()) if "model_edge_pct" in matchup_edge_df.columns else None,

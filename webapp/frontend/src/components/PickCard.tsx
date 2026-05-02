@@ -1,9 +1,18 @@
 import PlayerHeadshot from './PlayerHeadshot'
 import TeamBadge from './TeamBadge'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
+import { getPickConfidence } from '../lib/pickConfidence'
 import type { PickRow } from '../types/dashboard'
 
-export default function PickCard({ pick }: { pick: PickRow }) {
+export default function PickCard({
+  pick,
+  onOpenDetails,
+}: {
+  pick: PickRow
+  onOpenDetails?: (pick: PickRow) => void
+}) {
+  const confidence = getPickConfidence(pick)
+
   return (
     <article className="pick-card">
       <div className="pick-card-header">
@@ -31,6 +40,7 @@ export default function PickCard({ pick }: { pick: PickRow }) {
       ) : null}
 
       <div className="pill-row">
+        <span className={`pill ${confidence.className}`}>{confidence.label}</span>
         <span className="pill pill-green">Edge {formatPercent(pick.model_edge_pct)}</span>
         <span className="pill">Model {formatPercent(pick.calibrated_hit_probability_pct)}</span>
         <span className="pill">Implied {formatPercent(pick.sportsbook_implied_probability_pct)}</span>
@@ -38,6 +48,11 @@ export default function PickCard({ pick }: { pick: PickRow }) {
           Stake {pick.suggested_units?.toFixed(2) ?? '0.00'}u · {formatCurrency(pick.suggested_stake_dollars)}
         </span>
       </div>
+      {onOpenDetails ? (
+        <button className="secondary-button compact-button pick-detail-button" onClick={() => onOpenDetails(pick)}>
+          Details
+        </button>
+      ) : null}
     </article>
   )
 }

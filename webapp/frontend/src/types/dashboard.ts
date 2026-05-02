@@ -5,15 +5,35 @@ export type PickRow = {
   batter_name?: string
   team?: string
   opponent?: string
+  game_date?: string
   sportsbook?: string
   american_odds?: number
-  calibrated_hit_probability_pct?: number
   sportsbook_implied_probability_pct?: number
+  calibrated_hit_probability_pct?: number
+  raw_hit_probability_pct?: number
   model_edge_pct?: number
+  data_quality_flag?: string
+  event_matchup_matches_prediction?: boolean | string
+  available_books_count?: number
+  other_books?: string
   suggested_units?: number
   suggested_stake_dollars?: number
   batting_order?: number | string
   opposing_starting_pitcher_name?: string
+}
+
+export type GameTopEdgeRow = {
+  batter_id?: string | number | null
+  batter_name?: string | null
+  team?: string | null
+  opponent?: string | null
+  sportsbook?: string | null
+  american_odds?: number | null
+  calibrated_hit_probability_pct?: number | null
+  sportsbook_implied_probability_pct?: number | null
+  model_edge_pct?: number | null
+  data_quality_flag?: string | null
+  block_reason?: string | null
 }
 
 export type GameSummaryRow = {
@@ -21,6 +41,7 @@ export type GameSummaryRow = {
   recommended_picks: number
   recommendation_candidate_rows?: number
   recommendation_block_reason?: string | null
+  top_edge_rows?: GameTopEdgeRow[]
   edge_rows: number
   first_pitch_time_utc?: string | null
   max_edge_pct?: number | null

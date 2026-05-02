@@ -1,0 +1,96 @@
+import { X } from 'lucide-react'
+import PlayerIdentity from './PlayerIdentity'
+import TeamBadge from './TeamBadge'
+import { formatOdds, formatPercent, formatTime } from '../lib/formatters'
+import type { GameSummaryRow } from '../types/dashboard'
+
+function renderMatchup(matchup: string) {
+  const [team, opponent] = matchup.split(' vs ')
+  if (!team || !opponent) {
+    return matchup
+  }
+
+  return (
+    <span className="team-matchup-inline">
+      <TeamBadge team={team} />
+      <span>vs</span>
+      <TeamBadge team={opponent} />
+    </span>
+  )
+}
+
+export default function GameDrilldownDrawer({
+  game,
+  onClose,
+}: {
+  game: GameSummaryRow | null
+  onClose: () => void
+}) {
+  if (!game) {
+    return null
+  }
+
+  return (
+    <div className="drawer-backdrop" role="presentation" onClick={onClose}>
+      <aside className="detail-drawer wide-drawer" role="dialog" aria-modal="true" aria-label="Game pick diagnostics" onClick={(event) => event.stopPropagation()}>
+        <div className="drawer-header">
+          <div>
+            <h2>{renderMatchup(game.matchup)}</h2>
+            <p className="muted">First pitch {formatTime(game.first_pitch_time_utc)}</p>
+          </div>
+          <button className="icon-button secondary-button" onClick={onClose} aria-label="Close game diagnostics">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="drawer-stat-grid">
+          <div><span>Picks</span><strong>{game.recommended_picks}</strong></div>
+          <div><span>Qualified</span><strong>{game.recommendation_candidate_rows ?? 0}</strong></div>
+          <div><span>Edge Rows</span><strong>{game.edge_rows}</strong></div>
+          <div><span>Max Edge</span><strong>{formatPercent(game.max_edge_pct)}</strong></div>
+        </div>
+
+        <div className="drawer-section">
+          <h3>Why No Picks</h3>
+          <p>{game.recommendation_block_reason ?? 'This game has at least one recommended pick.'}</p>
+        </div>
+
+        <div className="drawer-section">
+          <h3>Top Edge Rows</h3>
+          {game.top_edge_rows?.length ? (
+            <div className="table-card compact-table-card">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Batter</th>
+                    <th>Book</th>
+                    <th>Odds</th>
+                    <th>Model</th>
+                    <th>Implied</th>
+                    <th>Edge</th>
+                    <th>Blocker</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {game.top_edge_rows.map((row, index) => (
+                    <tr key={`${row.batter_name}-${row.sportsbook}-${index}`}>
+                      <td data-label="Batter"><PlayerIdentity playerId={row.batter_id} name={row.batter_name} /></td>
+                      <td data-label="Book">{row.sportsbook ?? 'N/A'}</td>
+                      <td data-label="Odds">{formatOdds(row.american_odds)}</td>
+                      <td data-label="Model">{formatPercent(row.calibrated_hit_probability_pct)}</td>
+                      <td data-label="Implied">{formatPercent(row.sportsbook_implied_probability_pct)}</td>
+                      <td data-label="Edge">{formatPercent(row.model_edge_pct)}</td>
+                      <td data-label="Blocker">{row.block_reason ?? 'N/A'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="muted">No edge rows are available for this game.</p>
+          )}
+        </div>
+      </aside>
+    </div>
+  )
+}

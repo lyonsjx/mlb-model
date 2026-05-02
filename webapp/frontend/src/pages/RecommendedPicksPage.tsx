@@ -2,8 +2,10 @@
 
 import { useState } from 'react'
 import { Activity, BarChart3, CalendarDays, RotateCcw, ShieldCheck, Table2 } from 'lucide-react'
+import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
 import PickCard from '../components/PickCard'
+import PickDetailDrawer from '../components/PickDetailDrawer'
 import PlayerIdentity from '../components/PlayerIdentity'
 import TeamBadge from '../components/TeamBadge'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
@@ -15,6 +17,7 @@ export default function RecommendedPicksPage({ picks }: { picks: PickRow[] }) {
   const [minEdge, setMinEdge] = useState(0)
   const [minProbability, setMinProbability] = useState(0)
   const [showRawTable, setShowRawTable] = useState(false)
+  const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
 
   const teamOptions = Array.from(new Set(picks.map((pick) => pick.team).filter(Boolean))).sort()
   const sportsbookOptions = Array.from(new Set(picks.map((pick) => pick.sportsbook).filter(Boolean))).sort()
@@ -141,11 +144,18 @@ export default function RecommendedPicksPage({ picks }: { picks: PickRow[] }) {
         {filteredPicks.length ? (
           <div className="pick-grid">
             {filteredPicks.map((pick, index) => (
-              <PickCard key={`${pick.batter_name}-${pick.team}-${pick.sportsbook}-${index}`} pick={pick} />
+              <PickCard
+                key={`${pick.batter_name}-${pick.team}-${pick.sportsbook}-${index}`}
+                pick={pick}
+                onOpenDetails={setSelectedPick}
+              />
             ))}
           </div>
         ) : (
-          <p className="muted">No picks match the selected filters.</p>
+          <EmptyState
+            title="No picks match these filters"
+            body="Try lowering the edge or model probability filters, or generate picks again after lineups and odds refresh."
+          />
         )}
 
         {showRawTable ? (
@@ -183,6 +193,8 @@ export default function RecommendedPicksPage({ picks }: { picks: PickRow[] }) {
           </div>
         ) : null}
       </section>
+
+      <PickDetailDrawer pick={selectedPick} onClose={() => setSelectedPick(null)} />
     </>
   )
 }

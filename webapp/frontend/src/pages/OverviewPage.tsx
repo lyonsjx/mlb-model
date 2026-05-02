@@ -1,13 +1,15 @@
 
-
+import { useState } from 'react'
 import { Activity, CircleDollarSign, ShieldCheck, TrendingUp } from 'lucide-react'
 import AlertsPanel from '../components/AlertsPanel'
 import DataFreshnessPanel from '../components/DataFreshnessPanel'
+import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
 import PickCard from '../components/PickCard'
+import PickDetailDrawer from '../components/PickDetailDrawer'
 import TeamBadge from '../components/TeamBadge'
-import { formatCurrency, formatPercent, formatTime } from '../lib/formatters'
-import type { AlertsPayload, FileStatusPayload, OverviewPayload, PipelineStatus } from '../types/dashboard'
+import { formatCurrency, formatDateTime, formatPercent, formatTime } from '../lib/formatters'
+import type { AlertsPayload, FileStatusPayload, OverviewPayload, PickRow, PipelineStatus } from '../types/dashboard'
 
 export default function OverviewPage({
   overview,
@@ -22,6 +24,7 @@ export default function OverviewPage({
   alertsPayload: AlertsPayload | null
   onRefresh: () => Promise<void>
 }) {
+  const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
   const gamesWithPicks = overview.games_summary.filter((game) => game.recommended_picks > 0).length
 
   const topGames = [...overview.games_summary]
@@ -78,6 +81,13 @@ export default function OverviewPage({
         />
       </section>
 
+      <section className="freshness-strip" aria-label="Key data freshness">
+        <span>Lineups {formatDateTime(fileStatus?.files.lineup_coverage_csv?.modified_at)}</span>
+        <span>Odds {formatDateTime(fileStatus?.files.edge_report_csv?.modified_at)}</span>
+        <span>Picks {formatDateTime(fileStatus?.files.recommended_picks_csv?.modified_at)}</span>
+        <span>Bet log {formatDateTime(fileStatus?.files.bet_log_csv?.modified_at)}</span>
+      </section>
+
       <AlertsPanel alertsPayload={alertsPayload} onRefresh={onRefresh} />
 
       <section className="content-grid two-column-main">
@@ -92,10 +102,13 @@ export default function OverviewPage({
           <div className="pick-grid">
             {overview.top_picks.length ? (
               overview.top_picks.map((pick, index) => (
-                <PickCard key={`${pick.batter_name}-${index}`} pick={pick} />
+                <PickCard key={`${pick.batter_name}-${index}`} pick={pick} onOpenDetails={setSelectedPick} />
               ))
             ) : (
-              <p className="muted">No recommended picks are available.</p>
+              <EmptyState
+                title="No recommended picks yet"
+                body="Generate picks after lineups and odds are ready, or review Today's Games to see why rows are not qualifying."
+              />
             )}
           </div>
         </div>
@@ -192,6 +205,7 @@ export default function OverviewPage({
           )}
         </div>
       </section>
+      <PickDetailDrawer pick={selectedPick} onClose={() => setSelectedPick(null)} />
     </>
   )
 }

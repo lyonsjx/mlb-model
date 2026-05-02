@@ -27,13 +27,19 @@ export default function PlayerHeadshot({
   size?: 'sm' | 'md' | 'lg'
 }) {
   const [hasImageError, setHasImageError] = useState(false)
+  const [isLoaded, setIsLoaded] = useState(false)
   const imageUrl = getPlayerHeadshotUrl(playerId)
-  const className = `player-headshot player-headshot-${size}`
+  const className = `player-headshot player-headshot-${size}${imageUrl && !isLoaded ? ' is-loading' : ''}`
 
   if (imageUrl && !hasImageError) {
     return (
       <span className={className}>
-        <img src={imageUrl} alt={`${name ?? 'Player'} headshot`} onError={() => setHasImageError(true)} />
+        <img
+          src={imageUrl}
+          alt={`${name ?? 'Player'} headshot`}
+          onLoad={() => setIsLoaded(true)}
+          onError={() => setHasImageError(true)}
+        />
       </span>
     )
   }
