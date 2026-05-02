@@ -64,6 +64,7 @@ export default function BetTrackingPage({
     () => [...picks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
     [picks],
   )
+  const watchlistPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Watchlist').length
   const selectedPickCount = selectedKeys.length
   const selectedDeleteCount = deleteIndexes.length
 
@@ -86,6 +87,15 @@ export default function BetTrackingPage({
     )
   }
 
+  function notesForPick(pick: PickRow) {
+    if (pick.recommendation_tier !== 'Watchlist') {
+      return notes
+    }
+
+    const watchlistNote = `Watchlist: ${pick.watchlist_reason ?? 'Manual review'}`
+    return notes ? `${watchlistNote} | ${notes}` : watchlistNote
+  }
+
   async function addSelectedPicks() {
     setIsSaving(true)
     setActionMessage(null)
@@ -102,15 +112,15 @@ export default function BetTrackingPage({
           team: pick.team ?? '',
           opponent: pick.opponent ?? '',
           sportsbook: pick.sportsbook ?? '',
-          market: 'over_hits',
-          line: 0.5,
+          market: pick.market ?? 'over_hits',
+          line: Number(pick.line ?? 0.5),
           american_odds: pick.american_odds ?? 0,
           stake_units: pick.suggested_units ?? 0,
           stake_dollars: pick.suggested_stake_dollars ?? 0,
           status: 'Pending',
           result: 'Pending',
           profit_loss_dollars: 0,
-          notes,
+          notes: notesForPick(pick),
         }))
 
       if (!rows.length) {
@@ -308,8 +318,11 @@ export default function BetTrackingPage({
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Add Bets from Recommended Picks</h2>
-            <p>Select the picks you actually bet, then add them to the bet log as pending bets.</p>
+            <h2>Add Bets from Picks</h2>
+            <p>
+              Select official recommendations or manually reviewed watchlist rows, then add them as pending bets.
+              {watchlistPickCount ? ` ${watchlistPickCount} watchlist row(s) available.` : ''}
+            </p>
           </div>
         </div>
 
@@ -358,7 +371,10 @@ export default function BetTrackingPage({
                         <PlayerHeadshot playerId={pick.batter_id} name={pick.batter_name} size="md" />
                         <div>
                           <h3>{pick.batter_name ?? 'Unknown batter'}</h3>
-                          <p className="mobile-pick-market">Over 0.5 hits</p>
+                          <p className="mobile-pick-market">
+                            Over {pick.line ?? 0.5} hits
+                            {pick.recommendation_tier === 'Watchlist' ? ' · Watchlist' : ''}
+                          </p>
                         </div>
                       </div>
                       <span className="pill pill-green">Edge {formatPercent(pick.model_edge_pct)}</span>
@@ -373,6 +389,7 @@ export default function BetTrackingPage({
 
                     <div className="mobile-pick-meta">
                       <span className={confidence.className}>{confidence.label}</span>
+                      {pick.recommendation_tier === 'Watchlist' ? <span>Review only</span> : null}
                       <span>{pick.sportsbook ?? 'Book'} {formatOdds(pick.american_odds)}</span>
                       <span>{pick.suggested_units?.toFixed(2) ?? '0.00'}u</span>
                       <span>{formatCurrency(pick.suggested_stake_dollars)}</span>
@@ -440,6 +457,7 @@ export default function BetTrackingPage({
                 <th>Batter</th>
                 <th>Team</th>
                 <th>Opponent</th>
+                <th>Tier</th>
                 <th>Book</th>
                 <th>Odds</th>
                 <th>Confidence</th>
@@ -459,6 +477,13 @@ export default function BetTrackingPage({
                     <td data-label="Batter"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
                     <td data-label="Team"><TeamBadge team={pick.team} /></td>
                     <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
+                    <td data-label="Tier">
+                      {pick.recommendation_tier === 'Watchlist' ? (
+                        <span className="status-badge warn">Watchlist</span>
+                      ) : (
+                        <span className="status-badge ok">Recommended</span>
+                      )}
+                    </td>
                     <td data-label="Book">{pick.sportsbook ?? 'N/A'}</td>
                     <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
                     <td data-label="Confidence">

@@ -421,7 +421,7 @@ function App() {
 
         {activePage === 'bet-tracking' ? (
           <BetTrackingPage
-            picks={recommendedPicks}
+            picks={[...recommendedPicks, ...watchlistPicks]}
             betRows={betRows}
             betSummary={overview.bet_summary}
             onRefresh={loadDashboard}
