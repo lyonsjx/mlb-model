@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Activity, BarChart3, CalendarDays, RotateCcw, ShieldCheck, Table2 } from 'lucide-react'
 import MetricCard from '../components/MetricCard'
 import PickCard from '../components/PickCard'
+import PlayerIdentity from '../components/PlayerIdentity'
 import TeamBadge from '../components/TeamBadge'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import type { PickRow } from '../types/dashboard'
@@ -166,7 +167,7 @@ export default function RecommendedPicksPage({ picks }: { picks: PickRow[] }) {
               <tbody>
                 {filteredPicks.map((pick, index) => (
                   <tr key={`${pick.batter_name}-raw-${index}`}>
-                    <td data-label="Batter">{pick.batter_name ?? 'N/A'}</td>
+                    <td data-label="Batter"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
                     <td data-label="Team"><TeamBadge team={pick.team} /></td>
                     <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
                     <td data-label="Book">{pick.sportsbook ?? 'N/A'}</td>

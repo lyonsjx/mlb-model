@@ -15,6 +15,8 @@ import {
   X,
 } from 'lucide-react'
 import MetricCard from '../components/MetricCard'
+import PlayerHeadshot from '../components/PlayerHeadshot'
+import PlayerIdentity from '../components/PlayerIdentity'
 import TeamBadge from '../components/TeamBadge'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent, getLocalDateString } from '../lib/formatters'
@@ -346,9 +348,12 @@ export default function BetTrackingPage({
 
                   <div className="mobile-pick-main">
                     <div className="mobile-pick-topline">
-                      <div>
-                        <h3>{pick.batter_name ?? 'Unknown batter'}</h3>
-                        <p className="mobile-pick-market">Over 0.5 hits</p>
+                      <div className="mobile-pick-player">
+                        <PlayerHeadshot playerId={pick.batter_id} name={pick.batter_name} size="md" />
+                        <div>
+                          <h3>{pick.batter_name ?? 'Unknown batter'}</h3>
+                          <p className="mobile-pick-market">Over 0.5 hits</p>
+                        </div>
                       </div>
                       <span className="pill pill-green">Edge {formatPercent(pick.model_edge_pct)}</span>
                     </div>
@@ -414,7 +419,7 @@ export default function BetTrackingPage({
                     <td data-label="Add">
                       <input checked={selectedKeys.includes(key)} onChange={() => togglePick(key)} type="checkbox" />
                     </td>
-                    <td data-label="Batter">{pick.batter_name ?? 'N/A'}</td>
+                    <td data-label="Batter"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
                     <td data-label="Team"><TeamBadge team={pick.team} /></td>
                     <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
                     <td data-label="Book">{pick.sportsbook ?? 'N/A'}</td>
@@ -540,7 +545,7 @@ export default function BetTrackingPage({
                           bet.bet_date
                         )}
                       </td>
-                      <td data-label="Batter">{bet.batter_name}</td>
+                      <td data-label="Batter"><PlayerIdentity playerId={bet.batter_id} name={bet.batter_name} /></td>
                       <td data-label="Team"><TeamBadge team={bet.team} /></td>
                       <td data-label="Book">{bet.sportsbook}</td>
                       <td data-label="Odds">

@@ -409,6 +409,69 @@ h3 {
   align-items: flex-start;
 }
 
+.pick-card-player,
+.player-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pick-card-player {
+  align-items: flex-start;
+}
+
+.player-headshot {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #f8fafc, #e2e8f0);
+  border: 1px solid var(--border-soft);
+  color: #475467;
+  font-weight: 800;
+  letter-spacing: 0;
+  box-shadow: inset 0 -8px 18px rgba(16, 24, 40, 0.06);
+}
+
+.player-headshot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.player-headshot-sm {
+  width: 34px;
+  height: 34px;
+  font-size: 0.68rem;
+}
+
+.player-headshot-md {
+  width: 42px;
+  height: 42px;
+  font-size: 0.76rem;
+}
+
+.player-headshot-lg {
+  width: 52px;
+  height: 52px;
+  font-size: 0.82rem;
+}
+
+.player-headshot-fallback {
+  background:
+    radial-gradient(circle at 50% 18%, rgba(255, 255, 255, 0.85), transparent 34%),
+    #eef2f6;
+}
+
+.player-identity span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .pick-card p {
   margin-bottom: 8px;
 }
@@ -1140,6 +1203,17 @@ input[type='range']::-moz-range-thumb {
     justify-content: space-between;
     align-items: flex-start;
     gap: 8px;
+  }
+
+  .mobile-pick-player {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+
+  .mobile-pick-player > div {
+    min-width: 0;
   }
 
   .mobile-pick-topline h3 {

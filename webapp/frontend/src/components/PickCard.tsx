@@ -1,3 +1,4 @@
+import PlayerHeadshot from './PlayerHeadshot'
 import TeamBadge from './TeamBadge'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import type { PickRow } from '../types/dashboard'
@@ -6,16 +7,19 @@ export default function PickCard({ pick }: { pick: PickRow }) {
   return (
     <article className="pick-card">
       <div className="pick-card-header">
-        <div>
-          <h3>{pick.batter_name ?? 'Unknown batter'}</h3>
-          <p>
-            <span className="team-matchup-inline">
-              <TeamBadge team={pick.team} />
-              <span>vs</span>
-              <TeamBadge team={pick.opponent} />
-              {pick.batting_order ? <span>· Batting order {pick.batting_order}</span> : null}
-            </span>
-          </p>
+        <div className="pick-card-player">
+          <PlayerHeadshot playerId={pick.batter_id} name={pick.batter_name} size="lg" />
+          <div>
+            <h3>{pick.batter_name ?? 'Unknown batter'}</h3>
+            <p>
+              <span className="team-matchup-inline">
+                <TeamBadge team={pick.team} />
+                <span>vs</span>
+                <TeamBadge team={pick.opponent} />
+                {pick.batting_order ? <span>· Batting order {pick.batting_order}</span> : null}
+              </span>
+            </p>
+          </div>
         </div>
         <span className="pill pill-amber">
           {pick.sportsbook ?? 'Book'} {formatOdds(pick.american_odds)}
