@@ -21,6 +21,8 @@ ARTIFACTS = [
     ("evaluation_history_md", "markdown", REPORTS_PATH / "latest_batter_hit_evaluation_history_summary.md"),
     ("calibration_md", "markdown", REPORTS_PATH / "latest_batter_hit_calibration_report.md"),
     ("calibration_history_csv", "csv", REPORTS_PATH / "batter_hit_calibration_history.csv"),
+    ("model_quality_md", "markdown", REPORTS_PATH / "latest_model_quality_audit.md"),
+    ("model_quality_summary_csv", "csv", REPORTS_PATH / "model_quality_audit_summary.csv"),
     ("lineup_coverage_csv", "csv", REPORTS_PATH / "latest_lineup_coverage.csv"),
     ("lineup_coverage_md", "markdown", REPORTS_PATH / "latest_lineup_coverage.md"),
     ("bet_log_csv", "csv", DATA_PATH / "bet_log.csv"),

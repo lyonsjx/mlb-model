@@ -144,6 +144,14 @@ run_optional_step(
     ],
 )
 
+run_optional_step(
+    "Updating model quality audit",
+    [
+        sys.executable,
+        str(project_root / "scripts/create_model_quality_audit.py"),
+    ],
+)
+
 print("=" * 80)
 print("Daily update finished successfully.")
 print("=" * 80)

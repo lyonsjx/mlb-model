@@ -24,6 +24,7 @@ class ProjectSmokeTest(unittest.TestCase):
             "latest_daily_batter_hit_card.md",
             "latest_sgo_odds_quality.md",
             "latest_batter_hit_calibration_report.md",
+            "latest_model_quality_audit.md",
         ]
 
         for file_name in required_files:
@@ -100,6 +101,7 @@ class ProjectSmokeTest(unittest.TestCase):
         recommended = api.recommended_picks()
         file_status = api.file_status()
         report = api.report_markdown("recommended-picks")
+        model_quality_report = api.report_markdown("model-quality")
 
         self.assertIn("recommended_picks_count", overview)
         self.assertIn("rows", recommended)
@@ -107,6 +109,8 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertIn("files", file_status)
         self.assertIn("markdown", report)
         self.assertGreater(len(report["markdown"]), 0)
+        self.assertIn("markdown", model_quality_report)
+        self.assertGreater(len(model_quality_report["markdown"]), 0)
 
     def test_legacy_user_state_is_not_reinitialized(self):
         calls = []

@@ -12,6 +12,7 @@ export default function ReportsPage() {
     { key: 'evaluation-summary', label: 'Evaluation Summary' },
     { key: 'evaluation-history', label: 'Evaluation History' },
     { key: 'calibration', label: 'Calibration Report' },
+    { key: 'model-quality', label: 'Model Quality Audit' },
   ]
 
   const [selectedReport, setSelectedReport] = useState(reportOptions[0].key)
