@@ -1,0 +1,221 @@
+from datetime import date
+from pathlib import Path
+import argparse
+import shutil
+import subprocess
+import sys
+
+
+project_root = Path(__file__).resolve().parents[1]
+python_executable = sys.executable
+
+
+def run_step(step_name, command):
+    """
+    Runs one workflow command and stops immediately if the command fails.
+    """
+    print()
+    print("=" * 100)
+    print(step_name)
+    print("=" * 100)
+    print("Command:", " ".join(command))
+    print()
+
+    result = subprocess.run(command, cwd=project_root)
+
+    if result.returncode != 0:
+        print()
+        print(f"Step failed: {step_name}")
+        print(f"Exit code: {result.returncode}")
+        raise SystemExit(result.returncode)
+
+
+def copy_latest_report(source_path, latest_path):
+    """
+    Copies a dated report to a stable latest-report path for easy daily review.
+    """
+    source_path = Path(source_path)
+    latest_path = Path(latest_path)
+
+    if not source_path.exists():
+        print(f"Latest copy skipped. Source file not found: {source_path}")
+        return
+
+    latest_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source_path, latest_path)
+    print(f"Updated latest report: {latest_path}")
+
+
+def run_daily_predictions_with_sgo_odds(prediction_date, include_live_odds, min_edge, skip_db_update):
+    """
+    Runs the full daily MLB batter hit prediction workflow using SportsGameOdds odds.
+    """
+    odds_file = f"data/batter_hit_odds_sgo_{prediction_date}.csv"
+    if skip_db_update:
+        print()
+        print("=" * 100)
+        print("0. Skipping database update")
+        print("=" * 100)
+        print("Using existing Statcast data and derived tables.")
+    else:
+        run_step(
+            "0. Update yesterday's Statcast data and rebuild derived tables",
+            [
+                python_executable,
+                "scripts/run_daily_update.py",
+            ],
+        )
+
+    run_step(
+        "1. Import today's MLB lineups",
+        [
+            python_executable,
+            "scripts/import_daily_lineups.py",
+            "--date",
+            prediction_date,
+        ],
+    )
+
+    run_step(
+        "2. Generate calibrated batter hit predictions",
+        [
+            python_executable,
+            "scripts/predict_batter_hit_probs.py",
+            "--date",
+            prediction_date,
+        ],
+    )
+
+    import_odds_command = [
+        python_executable,
+        "scripts/import_batter_hit_odds_sgo.py",
+        "--date",
+        prediction_date,
+        "--output-file",
+        odds_file,
+    ]
+
+    if include_live_odds:
+        import_odds_command.append("--include-live-odds")
+
+    run_step(
+        "3. Import SportsGameOdds batter hit odds",
+        import_odds_command,
+    )
+
+    run_step(
+        "4. Join predictions to over 0.5 hit odds and calculate edge",
+        [
+            python_executable,
+            "scripts/add_odds_to_batter_hit_predictions.py",
+            "--date",
+            prediction_date,
+            "--odds-file",
+            odds_file,
+        ],
+    )
+
+    run_step(
+        "5. Create daily batter hit card",
+        [
+            python_executable,
+            "scripts/create_daily_batter_hit_card.py",
+            "--date",
+            prediction_date,
+            "--min-edge",
+            str(min_edge),
+        ],
+    )
+    run_step(
+        "6. Create recommended batter hit picks",
+        [
+            python_executable,
+            "scripts/create_recommended_batter_hit_picks.py",
+            "--date",
+            prediction_date,
+            "--min-edge",
+            str(min_edge),
+        ],
+    )
+
+    dated_edge_report = project_root / "reports" / f"batter_hit_predictions_with_odds_{prediction_date}.csv"
+    dated_daily_card = project_root / "reports" / f"daily_batter_hit_card_{prediction_date}.md"
+    dated_sgo_quality_report = project_root / "reports" / f"sgo_odds_quality_{prediction_date}.md"
+    dated_recommended_picks_csv = project_root / "reports" / f"recommended_batter_hit_picks_{prediction_date}.csv"
+    dated_recommended_picks_md = project_root / "reports" / f"recommended_batter_hit_picks_{prediction_date}.md"
+
+    print()
+    print("=" * 100)
+    print("7. Update latest report shortcuts")
+    print("=" * 100)
+
+    copy_latest_report(
+        source_path=dated_edge_report,
+        latest_path=project_root / "reports" / "latest_batter_hit_predictions_with_odds.csv",
+    )
+    copy_latest_report(
+        source_path=dated_daily_card,
+        latest_path=project_root / "reports" / "latest_daily_batter_hit_card.md",
+    )
+    copy_latest_report(
+        source_path=dated_sgo_quality_report,
+        latest_path=project_root / "reports" / "latest_sgo_odds_quality.md",
+    )
+    copy_latest_report(
+        source_path=dated_recommended_picks_csv,
+        latest_path=project_root / "reports" / "latest_recommended_batter_hit_picks.csv",
+    )
+    copy_latest_report(
+        source_path=dated_recommended_picks_md,
+        latest_path=project_root / "reports" / "latest_recommended_batter_hit_picks.md",
+    )
+
+    print()
+    print("=" * 100)
+    print("Daily workflow complete")
+    print("=" * 100)
+    print(f"Date: {prediction_date}")
+    print(f"Odds file: {project_root / odds_file}")
+    print("Odds edge report:", dated_edge_report)
+    print("Daily card:", dated_daily_card)
+    print("SGO quality report:", dated_sgo_quality_report)
+    print("Recommended picks CSV:", dated_recommended_picks_csv)
+    print("Recommended picks Markdown:", dated_recommended_picks_md)
+    print("Latest edge report:", project_root / "reports" / "latest_batter_hit_predictions_with_odds.csv")
+    print("Latest daily card:", project_root / "reports" / "latest_daily_batter_hit_card.md")
+    print("Latest SGO quality report:", project_root / "reports" / "latest_sgo_odds_quality.md")
+    print("Latest recommended picks CSV:", project_root / "reports" / "latest_recommended_batter_hit_picks.csv")
+    print("Latest recommended picks Markdown:", project_root / "reports" / "latest_recommended_batter_hit_picks.md")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--date",
+        default=date.today().strftime("%Y-%m-%d"),
+        help="Prediction date in YYYY-MM-DD format. Defaults to today.",
+    )
+    parser.add_argument(
+        "--include-live-odds",
+        action="store_true",
+        help="Include odds updated after game start. By default, only pregame odds are saved.",
+    )
+    parser.add_argument(
+        "--skip-db-update",
+        action="store_true",
+        help="Skip yesterday's Statcast import and derived-table rebuild. Useful for pregame refreshes.",
+    )
+    parser.add_argument(
+        "--min-edge",
+        type=float,
+        default=3.0,
+        help="Minimum model edge percentage for positive-edge card sections. Defaults to 3.0.",
+    )
+    args = parser.parse_args()
+
+    run_daily_predictions_with_sgo_odds(
+        prediction_date=args.date,
+        include_live_odds=args.include_live_odds,
+        min_edge=args.min_edge,
+        skip_db_update=args.skip_db_update,
+    )

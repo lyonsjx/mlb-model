@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.james.mlb-model.sgo-noon</string>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/jameslyons/projects/mlb-model</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/jameslyons/projects/mlb-model/.venv/bin/python</string>
+        <string>scripts/run_daily_predictions_with_sgo_odds.py</string>
+        <string>--skip-db-update</string>
+    </array>
+
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict>
+            <key>Hour</key>
+            <integer>12</integer>
+            <key>Minute</key>
+            <integer>0</integer>
+        </dict>
+    </array>
+
+    <key>StandardOutPath</key>
+    <string>/Users/jameslyons/projects/mlb-model/logs/sgo_noon.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/jameslyons/projects/mlb-model/logs/sgo_noon.err.log</string>
+</dict>
+</plist>

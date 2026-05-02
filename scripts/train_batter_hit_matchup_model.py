@@ -1,0 +1,505 @@
+from pathlib import Path
+import sys
+
+import joblib
+import pandas as pd
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, brier_score_loss, classification_report, log_loss
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.calibration import CalibratedClassifierCV
+from sqlalchemy import text
+
+
+project_root = Path(__file__).resolve().parents[1]
+sys.path.append(str(project_root))
+
+from backend.db import engine
+
+
+models_dir = project_root / "models"
+models_dir.mkdir(exist_ok=True)
+
+query = """
+SELECT
+    m.game_date,
+    m.batter_id,
+    m.batter_name,
+    m.team,
+    m.opponent,
+    m.opposing_starting_pitcher_id,
+    m.opposing_starting_pitcher_name,
+    m.batter_stand,
+    m.opposing_starting_pitcher_throws,
+    m.is_lefty_batter,
+    m.is_righty_batter,
+    m.is_lefty_pitcher,
+    m.is_righty_pitcher,
+    m.is_same_side_matchup,
+    m.is_opposite_side_matchup,
+
+    m.batter_games_before,
+    m.batter_season_at_bats_before,
+    m.batter_season_hits_before,
+    m.batter_season_home_runs_before,
+    m.batter_season_walks_before,
+    m.batter_season_strikeouts_before,
+    m.batter_season_total_bases_before,
+    m.batter_season_batting_avg_before,
+    m.batter_season_woba_before,
+    m.batter_season_xba_before,
+    m.batter_season_xslg_before,
+    m.batter_season_xwoba_before,
+    m.batter_season_hard_hit_rate_before,
+    m.batter_season_avg_exit_velocity_before,
+    m.batter_season_avg_launch_angle_before,
+    m.batter_season_total_bases_per_game_before,
+    m.batter_season_home_runs_per_game_before,
+    m.batter_season_walks_per_game_before,
+    m.batter_season_strikeouts_per_game_before,
+    m.batter_last_7_games_hit_rate,
+    m.batter_last_14_games_hit_rate,
+    m.batter_last_7_games_total_bases_avg,
+    m.batter_last_7_games_strikeouts_avg,
+    m.batter_last_7_games_walks_avg,
+    m.batter_last_7_games_xba,
+    m.batter_last_7_games_xslg,
+    m.batter_last_7_games_xwoba,
+    m.batter_last_7_games_avg_exit_velocity,
+    m.batter_last_7_games_avg_launch_angle,
+
+    m.opp_pitcher_games_before,
+    m.opp_pitcher_season_pitches_before,
+    m.opp_pitcher_season_batters_faced_before,
+    m.opp_pitcher_season_at_bats_against_before,
+    m.opp_pitcher_season_hits_allowed_before,
+    m.opp_pitcher_season_home_runs_allowed_before,
+    m.opp_pitcher_season_walks_allowed_before,
+    m.opp_pitcher_season_strikeouts_before,
+    m.opp_pitcher_season_sac_flies_allowed_before,
+    m.opp_pitcher_season_total_bases_allowed_before,
+    m.opp_pitcher_season_k_rate_before,
+    m.opp_pitcher_season_walk_rate_before,
+    m.opp_pitcher_season_batting_avg_allowed_before,
+    m.opp_pitcher_season_babip_allowed_before,
+    m.opp_pitcher_season_woba_allowed_before,
+    m.opp_pitcher_season_xba_allowed_before,
+    m.opp_pitcher_season_xslg_allowed_before,
+    m.opp_pitcher_season_xwoba_allowed_before,
+    m.opp_pitcher_season_hard_hit_rate_allowed_before,
+    m.opp_pitcher_season_avg_exit_velocity_allowed_before,
+    m.opp_pitcher_season_avg_launch_angle_allowed_before,
+    m.opp_pitcher_season_total_bases_allowed_per_batter_before,
+    m.opp_pitcher_season_pitches_per_game_before,
+    m.opp_pitcher_season_strikeouts_per_game_before,
+    m.opp_pitcher_season_hits_allowed_per_game_before,
+    m.opp_pitcher_season_walks_allowed_per_game_before,
+    m.opp_pitcher_last_3_games_pitches_avg,
+    m.opp_pitcher_last_3_games_batters_faced_avg,
+    m.opp_pitcher_last_3_games_strikeouts_avg,
+    m.opp_pitcher_last_3_games_walks_allowed_avg,
+    m.opp_pitcher_last_3_games_hits_allowed_avg,
+    m.opp_pitcher_last_5_games_strikeouts_avg,
+    m.opp_pitcher_last_5_games_5_plus_k_rate,
+    m.opp_pitcher_last_3_games_xba_allowed,
+    m.opp_pitcher_last_3_games_xslg_allowed,
+    m.opp_pitcher_last_3_games_xwoba_allowed,
+    m.opp_pitcher_last_3_games_avg_exit_velocity_allowed,
+    m.opp_pitcher_last_3_games_avg_launch_angle_allowed,
+    m.opp_pitcher_last_3_games_babip_allowed,
+    m.opp_pitcher_last_5_games_babip_allowed,
+
+    s.batter_split_games_before,
+    s.batter_split_at_bats_before,
+    s.batter_split_hits_before,
+    s.batter_split_home_runs_before,
+    s.batter_split_walks_before,
+    s.batter_split_strikeouts_before,
+    s.batter_split_total_bases_before,
+    s.batter_split_woba_numerator_before,
+    s.batter_split_woba_denom_before,
+    s.batter_split_hard_hit_balls_before,
+    s.batter_split_batted_balls_before,
+    s.batter_split_batting_avg_before,
+    s.batter_split_woba_before,
+    s.batter_split_xba_before,
+    s.batter_split_xslg_before,
+    s.batter_split_xwoba_before,
+    s.batter_split_hard_hit_rate_before,
+    s.batter_split_avg_exit_velocity_before,
+    s.batter_split_avg_launch_angle_before,
+
+    s.pitcher_split_games_before,
+    s.pitcher_split_batters_faced_before,
+    s.pitcher_split_at_bats_against_before,
+    s.pitcher_split_hits_allowed_before,
+    s.pitcher_split_home_runs_allowed_before,
+    s.pitcher_split_walks_allowed_before,
+    s.pitcher_split_strikeouts_before,
+    s.pitcher_split_sac_flies_allowed_before,
+    s.pitcher_split_total_bases_allowed_before,
+    s.pitcher_split_woba_allowed_numerator_before,
+    s.pitcher_split_woba_allowed_denom_before,
+    s.pitcher_split_hard_hit_balls_allowed_before,
+    s.pitcher_split_batted_balls_allowed_before,
+    s.pitcher_split_k_rate_before,
+    s.pitcher_split_walk_rate_before,
+    s.pitcher_split_batting_avg_allowed_before,
+    s.pitcher_split_babip_allowed_before,
+    s.pitcher_split_woba_allowed_before,
+    s.pitcher_split_xba_allowed_before,
+    s.pitcher_split_xslg_allowed_before,
+    s.pitcher_split_xwoba_allowed_before,
+    s.pitcher_split_hard_hit_rate_allowed_before,
+    s.pitcher_split_avg_exit_velocity_allowed_before,
+    s.pitcher_split_avg_launch_angle_allowed_before,
+
+    m.target_had_hit
+FROM batter_hit_matchup_training m
+LEFT JOIN batter_pitcher_split_features s
+    ON m.game_pk = s.game_pk
+    AND m.batter_id = s.batter_id
+WHERE m.batter_games_before >= 1
+AND m.game_date BETWEEN '2025-03-18' AND '2025-09-28';
+"""
+
+with engine.connect() as conn:
+    df = pd.read_sql(text(query), conn)
+
+print("Loaded combined matchup training data.")
+print(f"Rows: {len(df)}")
+print(f"Columns: {len(df.columns)}")
+print()
+
+if len(df) < 50:
+    print("Warning: this is a very small training dataset. Results are only a pipeline test.")
+    print()
+
+feature_columns = [
+    "is_lefty_batter",
+    "is_righty_batter",
+    "is_lefty_pitcher",
+    "is_righty_pitcher",
+    "is_same_side_matchup",
+    "is_opposite_side_matchup",
+
+    "batter_games_before",
+    "batter_season_at_bats_before",
+    "batter_season_hits_before",
+    "batter_season_home_runs_before",
+    "batter_season_walks_before",
+    "batter_season_strikeouts_before",
+    "batter_season_total_bases_before",
+    "batter_season_batting_avg_before",
+    "batter_season_woba_before",
+    "batter_season_xba_before",
+    "batter_season_xslg_before",
+    "batter_season_xwoba_before",
+    "batter_season_hard_hit_rate_before",
+    "batter_season_avg_exit_velocity_before",
+    "batter_season_avg_launch_angle_before",
+    "batter_season_total_bases_per_game_before",
+    "batter_season_home_runs_per_game_before",
+    "batter_season_walks_per_game_before",
+    "batter_season_strikeouts_per_game_before",
+    "batter_last_7_games_hit_rate",
+    "batter_last_14_games_hit_rate",
+    "batter_last_7_games_total_bases_avg",
+    "batter_last_7_games_strikeouts_avg",
+    "batter_last_7_games_walks_avg",
+    "batter_last_7_games_xba",
+    "batter_last_7_games_xslg",
+    "batter_last_7_games_xwoba",
+    "batter_last_7_games_avg_exit_velocity",
+    "batter_last_7_games_avg_launch_angle",
+
+    "opp_pitcher_games_before",
+    "opp_pitcher_season_pitches_before",
+    "opp_pitcher_season_batters_faced_before",
+    "opp_pitcher_season_at_bats_against_before",
+    "opp_pitcher_season_hits_allowed_before",
+    "opp_pitcher_season_home_runs_allowed_before",
+    "opp_pitcher_season_walks_allowed_before",
+    "opp_pitcher_season_strikeouts_before",
+    "opp_pitcher_season_sac_flies_allowed_before",
+    "opp_pitcher_season_total_bases_allowed_before",
+    "opp_pitcher_season_k_rate_before",
+    "opp_pitcher_season_walk_rate_before",
+    "opp_pitcher_season_batting_avg_allowed_before",
+    "opp_pitcher_season_babip_allowed_before",
+    "opp_pitcher_season_woba_allowed_before",
+    "opp_pitcher_season_xba_allowed_before",
+    "opp_pitcher_season_xslg_allowed_before",
+    "opp_pitcher_season_xwoba_allowed_before",
+    "opp_pitcher_season_hard_hit_rate_allowed_before",
+    "opp_pitcher_season_avg_exit_velocity_allowed_before",
+    "opp_pitcher_season_avg_launch_angle_allowed_before",
+    "opp_pitcher_season_total_bases_allowed_per_batter_before",
+    "opp_pitcher_season_pitches_per_game_before",
+    "opp_pitcher_season_strikeouts_per_game_before",
+    "opp_pitcher_season_hits_allowed_per_game_before",
+    "opp_pitcher_season_walks_allowed_per_game_before",
+    "opp_pitcher_last_3_games_pitches_avg",
+    "opp_pitcher_last_3_games_batters_faced_avg",
+    "opp_pitcher_last_3_games_strikeouts_avg",
+    "opp_pitcher_last_3_games_walks_allowed_avg",
+    "opp_pitcher_last_3_games_hits_allowed_avg",
+    "opp_pitcher_last_5_games_strikeouts_avg",
+    "opp_pitcher_last_5_games_5_plus_k_rate",
+    "opp_pitcher_last_3_games_xba_allowed",
+    "opp_pitcher_last_3_games_xslg_allowed",
+    "opp_pitcher_last_3_games_xwoba_allowed",
+    "opp_pitcher_last_3_games_avg_exit_velocity_allowed",
+    "opp_pitcher_last_3_games_avg_launch_angle_allowed",
+    "opp_pitcher_last_3_games_babip_allowed",
+    "opp_pitcher_last_5_games_babip_allowed",
+
+    "batter_split_games_before",
+    "batter_split_at_bats_before",
+    "batter_split_hits_before",
+    "batter_split_home_runs_before",
+    "batter_split_walks_before",
+    "batter_split_strikeouts_before",
+    "batter_split_total_bases_before",
+    "batter_split_woba_numerator_before",
+    "batter_split_woba_denom_before",
+    "batter_split_hard_hit_balls_before",
+    "batter_split_batted_balls_before",
+    "batter_split_batting_avg_before",
+    "batter_split_woba_before",
+    "batter_split_xba_before",
+    "batter_split_xslg_before",
+    "batter_split_xwoba_before",
+    "batter_split_hard_hit_rate_before",
+    "batter_split_avg_exit_velocity_before",
+    "batter_split_avg_launch_angle_before",
+
+    "pitcher_split_games_before",
+    "pitcher_split_batters_faced_before",
+    "pitcher_split_at_bats_against_before",
+    "pitcher_split_hits_allowed_before",
+    "pitcher_split_home_runs_allowed_before",
+    "pitcher_split_walks_allowed_before",
+    "pitcher_split_strikeouts_before",
+    "pitcher_split_sac_flies_allowed_before",
+    "pitcher_split_total_bases_allowed_before",
+    "pitcher_split_woba_allowed_numerator_before",
+    "pitcher_split_woba_allowed_denom_before",
+    "pitcher_split_hard_hit_balls_allowed_before",
+    "pitcher_split_batted_balls_allowed_before",
+    "pitcher_split_k_rate_before",
+    "pitcher_split_walk_rate_before",
+    "pitcher_split_batting_avg_allowed_before",
+    "pitcher_split_babip_allowed_before",
+    "pitcher_split_woba_allowed_before",
+    "pitcher_split_xba_allowed_before",
+    "pitcher_split_xslg_allowed_before",
+    "pitcher_split_xwoba_allowed_before",
+    "pitcher_split_hard_hit_rate_allowed_before",
+    "pitcher_split_avg_exit_velocity_allowed_before",
+    "pitcher_split_avg_launch_angle_allowed_before",
+]
+
+target_column = "target_had_hit"
+
+df = df.sort_values(["game_date", "batter_id"]).reset_index(drop=True)
+
+X = df[feature_columns]
+y = df[target_column]
+
+print("Target distribution")
+print(y.value_counts(normalize=True).rename("share"))
+print()
+
+majority_class = y.mode()[0]
+baseline_probability = y.mean()
+
+print("Baseline setup")
+print("=" * 60)
+print(f"Majority class: {majority_class}")
+print(f"Training-set hit rate used as baseline probability: {baseline_probability:.4f}")
+print()
+
+split_index = int(len(df) * 0.75)
+
+train_df = df.iloc[:split_index].copy()
+test_df = df.iloc[split_index:].copy()
+
+X_train = train_df[feature_columns]
+y_train = train_df[target_column]
+
+X_test = test_df[feature_columns]
+y_test = test_df[target_column]
+
+print("Time-based split")
+print("=" * 60)
+print(f"Training rows: {len(train_df)}")
+print(f"Testing rows: {len(test_df)}")
+print(f"Training date range: {train_df['game_date'].min()} to {train_df['game_date'].max()}")
+print(f"Testing date range: {test_df['game_date'].min()} to {test_df['game_date'].max()}")
+print()
+
+model = Pipeline(
+    steps=[
+        ("imputer", SimpleImputer(strategy="median")),
+        ("scaler", StandardScaler()),
+        ("classifier", LogisticRegression(max_iter=1000)),
+    ]
+)
+
+model.fit(X_train, y_train)
+
+predictions = model.predict(X_test)
+predicted_probabilities = model.predict_proba(X_test)[:, 1]
+
+calibrated_model = CalibratedClassifierCV(
+    estimator=model,
+    method="sigmoid",
+    cv=5,
+)
+
+calibrated_model.fit(X_train, y_train)
+
+calibrated_predictions = calibrated_model.predict(X_test)
+calibrated_probabilities = calibrated_model.predict_proba(X_test)[:, 1]
+
+baseline_predictions = [majority_class] * len(y_test)
+baseline_probabilities = [baseline_probability] * len(y_test)
+
+accuracy = accuracy_score(y_test, predictions)
+brier = brier_score_loss(y_test, predicted_probabilities)
+loss = log_loss(y_test, predicted_probabilities)
+
+calibrated_accuracy = accuracy_score(y_test, calibrated_predictions)
+calibrated_brier = brier_score_loss(y_test, calibrated_probabilities)
+calibrated_loss = log_loss(y_test, calibrated_probabilities)
+
+baseline_accuracy = accuracy_score(y_test, baseline_predictions)
+baseline_brier = brier_score_loss(y_test, baseline_probabilities)
+baseline_loss = log_loss(y_test, baseline_probabilities)
+
+print("Baseline evaluation")
+print("=" * 60)
+print(f"Baseline accuracy: {baseline_accuracy:.4f}")
+print(f"Baseline Brier score: {baseline_brier:.4f}")
+print(f"Baseline log loss: {baseline_loss:.4f}")
+print()
+
+print("Combined matchup model evaluation")
+print("=" * 60)
+print(f"Model accuracy: {accuracy:.4f}")
+print(f"Model Brier score: {brier:.4f}")
+print(f"Model log loss: {loss:.4f}")
+print()
+
+print("Calibrated combined matchup model evaluation")
+print("=" * 60)
+print(f"Calibrated accuracy: {calibrated_accuracy:.4f}")
+print(f"Calibrated Brier score: {calibrated_brier:.4f}")
+print(f"Calibrated log loss: {calibrated_loss:.4f}")
+print()
+
+print("Model minus baseline")
+print("=" * 60)
+print(f"Accuracy lift: {accuracy - baseline_accuracy:.4f}")
+print(f"Brier improvement: {baseline_brier - brier:.4f}")
+print(f"Log loss improvement: {baseline_loss - loss:.4f}")
+print()
+
+print("Calibrated model minus baseline")
+print("=" * 60)
+print(f"Calibrated accuracy lift: {calibrated_accuracy - baseline_accuracy:.4f}")
+print(f"Calibrated Brier improvement: {baseline_brier - calibrated_brier:.4f}")
+print(f"Calibrated log loss improvement: {baseline_loss - calibrated_loss:.4f}")
+print()
+
+print("Calibration effect")
+print("=" * 60)
+print(f"Accuracy change: {calibrated_accuracy - accuracy:.4f}")
+print(f"Brier change: {brier - calibrated_brier:.4f}")
+print(f"Log loss change: {loss - calibrated_loss:.4f}")
+print()
+
+calibration_df = pd.DataFrame(
+    {
+        "actual": y_test.values,
+        "predicted_probability": predicted_probabilities,
+        "calibrated_probability": calibrated_probabilities,
+    }
+)
+
+calibration_df["probability_bucket"] = pd.cut(
+    calibration_df["predicted_probability"],
+    bins=[0.0, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 1.0],
+    include_lowest=True,
+)
+
+calibration_summary = (
+    calibration_df
+    .groupby("probability_bucket", observed=False)
+    .agg(
+        prediction_count=("actual", "size"),
+        avg_predicted_probability=("predicted_probability", "mean"),
+        actual_hit_rate=("actual", "mean"),
+    )
+    .reset_index()
+)
+
+calibration_summary["actual_minus_predicted"] = (
+    calibration_summary["actual_hit_rate"]
+    - calibration_summary["avg_predicted_probability"]
+)
+
+print("Probability calibration by bucket")
+print("=" * 60)
+print(calibration_summary.to_string(index=False))
+print()
+
+calibration_df["calibrated_probability_bucket"] = pd.cut(
+    calibration_df["calibrated_probability"],
+    bins=[0.0, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 1.0],
+    include_lowest=True,
+)
+
+calibrated_summary = (
+    calibration_df
+    .groupby("calibrated_probability_bucket", observed=False)
+    .agg(
+        prediction_count=("actual", "size"),
+        avg_predicted_probability=("calibrated_probability", "mean"),
+        actual_hit_rate=("actual", "mean"),
+    )
+    .reset_index()
+)
+
+calibrated_summary["actual_minus_predicted"] = (
+    calibrated_summary["actual_hit_rate"]
+    - calibrated_summary["avg_predicted_probability"]
+)
+
+print("Calibrated probability calibration by bucket")
+print("=" * 60)
+print(calibrated_summary.to_string(index=False))
+print()
+
+print("Classification report")
+print("=" * 60)
+print(classification_report(y_test, predictions))
+
+print("Calibrated classification report")
+print("=" * 60)
+print(classification_report(y_test, calibrated_predictions))
+
+output_path = models_dir / "batter_hit_combined_matchup_logistic_regression.joblib"
+joblib.dump(
+    {
+        "model": model,
+        "calibrated_model": calibrated_model,
+        "feature_columns": feature_columns,
+        "target_column": target_column,
+    },
+    output_path,
+)
+
+print(f"Saved model to: {output_path}")

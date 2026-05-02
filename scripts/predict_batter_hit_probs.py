@@ -1,0 +1,483 @@
+
+
+from datetime import date
+from pathlib import Path
+import argparse
+import sys
+
+import joblib
+import pandas as pd
+from sqlalchemy import text
+
+
+project_root = Path(__file__).resolve().parents[1]
+sys.path.append(str(project_root))
+
+from backend.db import engine
+
+
+model_path = project_root / "models" / "batter_hit_combined_matchup_logistic_regression.joblib"
+
+if not model_path.exists():
+    raise FileNotFoundError(
+        f"Model file not found: {model_path}. Run scripts/train_batter_hit_matchup_model.py first."
+    )
+
+model_bundle = joblib.load(model_path)
+model = model_bundle["model"]
+calibrated_model = model_bundle["calibrated_model"]
+feature_columns = model_bundle["feature_columns"]
+
+
+def predict_batter_hit_probabilities(prediction_date):
+    query = """
+    WITH latest_batter_features AS (
+        SELECT DISTINCT ON (player_id)
+            player_id,
+            full_name,
+            player_game_number,
+            games_before,
+            season_at_bats_before,
+            season_hits_before,
+            season_home_runs_before,
+            season_walks_before,
+            season_strikeouts_before,
+            season_total_bases_before,
+            season_batting_avg_before,
+            season_woba_before,
+            season_xba_before,
+            season_xslg_before,
+            season_xwoba_before,
+            season_hard_hit_rate_before,
+            season_barrel_rate_before,
+            season_avg_exit_velocity_before,
+            season_avg_launch_angle_before,
+            season_total_bases_per_game_before,
+            season_home_runs_per_game_before,
+            season_walks_per_game_before,
+            season_strikeouts_per_game_before,
+            last_7_games_hit_rate,
+            last_14_games_hit_rate,
+            last_7_games_total_bases_avg,
+            last_7_games_strikeouts_avg,
+            last_7_games_walks_avg,
+            last_7_games_xba,
+            last_7_games_xslg,
+            last_7_games_xwoba,
+            last_7_games_hard_hit_rate,
+            last_7_games_barrel_rate,
+            last_7_games_avg_exit_velocity,
+            last_7_games_avg_launch_angle
+        FROM batter_rolling_features
+        WHERE game_date <= :prediction_date
+        ORDER BY player_id, game_date DESC, game_pk DESC
+    ),
+    latest_pitcher_features AS (
+        SELECT DISTINCT ON (player_id)
+            player_id,
+            player_name,
+            pitcher_game_number,
+            games_before,
+            season_pitches_before,
+            season_batters_faced_before,
+            season_at_bats_against_before,
+            season_hits_allowed_before,
+            season_home_runs_allowed_before,
+            season_walks_allowed_before,
+            season_strikeouts_before,
+            season_sac_flies_allowed_before,
+            season_total_bases_allowed_before,
+            season_k_rate_before,
+            season_walk_rate_before,
+            season_batting_avg_allowed_before,
+            season_babip_allowed_before,
+            season_woba_allowed_before,
+            season_xba_allowed_before,
+            season_xslg_allowed_before,
+            season_xwoba_allowed_before,
+            season_hard_hit_rate_allowed_before,
+            season_barrel_rate_allowed_before,
+            season_avg_exit_velocity_allowed_before,
+            season_avg_launch_angle_allowed_before,
+            season_total_bases_allowed_per_batter_before,
+            season_pitches_per_game_before,
+            season_strikeouts_per_game_before,
+            season_hits_allowed_per_game_before,
+            season_walks_allowed_per_game_before,
+            last_3_games_pitches_avg,
+            last_3_games_batters_faced_avg,
+            last_3_games_strikeouts_avg,
+            last_3_games_walks_allowed_avg,
+            last_3_games_hits_allowed_avg,
+            last_5_games_strikeouts_avg,
+            last_5_games_5_plus_k_rate,
+            last_3_games_xba_allowed,
+            last_3_games_xslg_allowed,
+            last_3_games_xwoba_allowed,
+            last_3_games_hard_hit_rate_allowed,
+            last_3_games_barrel_rate_allowed,
+            last_3_games_avg_exit_velocity_allowed,
+            last_3_games_avg_launch_angle_allowed,
+            last_3_games_babip_allowed,
+            last_5_games_babip_allowed
+        FROM pitcher_rolling_features
+        WHERE game_date <= :prediction_date
+        ORDER BY player_id, game_date DESC, game_pk DESC
+    ),
+    latest_batter_split_features AS (
+        SELECT DISTINCT ON (batter_id, opposing_starting_pitcher_throws)
+            batter_id,
+            opposing_starting_pitcher_throws AS pitcher_throws,
+            batter_split_games_before,
+            batter_split_at_bats_before,
+            batter_split_hits_before,
+            batter_split_home_runs_before,
+            batter_split_walks_before,
+            batter_split_strikeouts_before,
+            batter_split_total_bases_before,
+            batter_split_woba_numerator_before,
+            batter_split_woba_denom_before,
+            batter_split_hard_hit_balls_before,
+            batter_split_batted_balls_before,
+            batter_split_batting_avg_before,
+            batter_split_woba_before,
+            batter_split_xba_before,
+            batter_split_xslg_before,
+            batter_split_xwoba_before,
+            batter_split_hard_hit_rate_before,
+            batter_split_barrel_rate_before,
+            batter_split_avg_exit_velocity_before,
+            batter_split_avg_launch_angle_before
+        FROM batter_pitcher_split_features
+        WHERE game_date <= :prediction_date
+        ORDER BY batter_id, opposing_starting_pitcher_throws, game_date DESC, game_pk DESC
+    ),
+    latest_pitcher_split_features AS (
+        SELECT DISTINCT ON (opposing_starting_pitcher_id, batter_stand)
+            opposing_starting_pitcher_id,
+            batter_stand,
+            pitcher_split_games_before,
+            pitcher_split_batters_faced_before,
+            pitcher_split_at_bats_against_before,
+            pitcher_split_hits_allowed_before,
+            pitcher_split_home_runs_allowed_before,
+            pitcher_split_walks_allowed_before,
+            pitcher_split_strikeouts_before,
+            pitcher_split_sac_flies_allowed_before,
+            pitcher_split_total_bases_allowed_before,
+            pitcher_split_woba_allowed_numerator_before,
+            pitcher_split_woba_allowed_denom_before,
+            pitcher_split_hard_hit_balls_allowed_before,
+            pitcher_split_batted_balls_allowed_before,
+            pitcher_split_k_rate_before,
+            pitcher_split_walk_rate_before,
+            pitcher_split_batting_avg_allowed_before,
+            pitcher_split_babip_allowed_before,
+            pitcher_split_woba_allowed_before,
+            pitcher_split_xba_allowed_before,
+            pitcher_split_xslg_allowed_before,
+            pitcher_split_xwoba_allowed_before,
+            pitcher_split_hard_hit_rate_allowed_before,
+            pitcher_split_barrel_rate_allowed_before,
+            pitcher_split_avg_exit_velocity_allowed_before,
+            pitcher_split_avg_launch_angle_allowed_before
+        FROM batter_pitcher_split_features
+        WHERE game_date <= :prediction_date
+        ORDER BY opposing_starting_pitcher_id, batter_stand, game_date DESC, game_pk DESC
+    )
+    SELECT
+        d.game_date,
+        d.game_pk,
+        d.game_status,
+        d.lineup_status,
+        d.team,
+        d.opponent,
+        d.batter_id,
+        d.batter_name,
+        d.batting_order,
+        d.batter_stand,
+        CASE
+            WHEN d.batter_stand = 'S' AND d.opposing_starting_pitcher_throws = 'R' THEN 'L'
+            WHEN d.batter_stand = 'S' AND d.opposing_starting_pitcher_throws = 'L' THEN 'R'
+            ELSE d.batter_stand
+        END AS matchup_batter_stand,
+        d.opposing_starting_pitcher_id,
+        d.opposing_starting_pitcher_name,
+        d.opposing_starting_pitcher_throws,
+
+        CASE
+            WHEN (
+                CASE
+                    WHEN d.batter_stand = 'S' AND d.opposing_starting_pitcher_throws = 'R' THEN 'L'
+                    WHEN d.batter_stand = 'S' AND d.opposing_starting_pitcher_throws = 'L' THEN 'R'
+                    ELSE d.batter_stand
+                END
+            ) = 'L' THEN 1 ELSE 0
+        END AS is_lefty_batter,
+        CASE
+            WHEN (
+                CASE
+                    WHEN d.batter_stand = 'S' AND d.opposing_starting_pitcher_throws = 'R' THEN 'L'
+                    WHEN d.batter_stand = 'S' AND d.opposing_starting_pitcher_throws = 'L' THEN 'R'
+                    ELSE d.batter_stand
+                END
+            ) = 'R' THEN 1 ELSE 0
+        END AS is_righty_batter,
+        CASE WHEN d.opposing_starting_pitcher_throws = 'L' THEN 1 ELSE 0 END AS is_lefty_pitcher,
+        CASE WHEN d.opposing_starting_pitcher_throws = 'R' THEN 1 ELSE 0 END AS is_righty_pitcher,
+        CASE
+            WHEN (
+                CASE
+                    WHEN d.batter_stand = 'S' AND d.opposing_starting_pitcher_throws = 'R' THEN 'L'
+                    WHEN d.batter_stand = 'S' AND d.opposing_starting_pitcher_throws = 'L' THEN 'R'
+                    ELSE d.batter_stand
+                END
+            ) = d.opposing_starting_pitcher_throws THEN 1 ELSE 0
+        END AS is_same_side_matchup,
+        CASE
+            WHEN (
+                CASE
+                    WHEN d.batter_stand = 'S' AND d.opposing_starting_pitcher_throws = 'R' THEN 'L'
+                    WHEN d.batter_stand = 'S' AND d.opposing_starting_pitcher_throws = 'L' THEN 'R'
+                    ELSE d.batter_stand
+                END
+            ) <> d.opposing_starting_pitcher_throws THEN 1 ELSE 0
+        END AS is_opposite_side_matchup,
+
+        b.games_before AS batter_games_before,
+        b.season_at_bats_before AS batter_season_at_bats_before,
+        b.season_hits_before AS batter_season_hits_before,
+        b.season_home_runs_before AS batter_season_home_runs_before,
+        b.season_walks_before AS batter_season_walks_before,
+        b.season_strikeouts_before AS batter_season_strikeouts_before,
+        b.season_total_bases_before AS batter_season_total_bases_before,
+        b.season_batting_avg_before AS batter_season_batting_avg_before,
+        b.season_woba_before AS batter_season_woba_before,
+        b.season_xba_before AS batter_season_xba_before,
+        b.season_xslg_before AS batter_season_xslg_before,
+        b.season_xwoba_before AS batter_season_xwoba_before,
+        b.season_hard_hit_rate_before AS batter_season_hard_hit_rate_before,
+        b.season_barrel_rate_before AS batter_season_barrel_rate_before,
+        b.season_avg_exit_velocity_before AS batter_season_avg_exit_velocity_before,
+        b.season_avg_launch_angle_before AS batter_season_avg_launch_angle_before,
+        b.season_total_bases_per_game_before AS batter_season_total_bases_per_game_before,
+        b.season_home_runs_per_game_before AS batter_season_home_runs_per_game_before,
+        b.season_walks_per_game_before AS batter_season_walks_per_game_before,
+        b.season_strikeouts_per_game_before AS batter_season_strikeouts_per_game_before,
+        b.last_7_games_hit_rate AS batter_last_7_games_hit_rate,
+        b.last_14_games_hit_rate AS batter_last_14_games_hit_rate,
+        b.last_7_games_total_bases_avg AS batter_last_7_games_total_bases_avg,
+        b.last_7_games_strikeouts_avg AS batter_last_7_games_strikeouts_avg,
+        b.last_7_games_walks_avg AS batter_last_7_games_walks_avg,
+        b.last_7_games_xba AS batter_last_7_games_xba,
+        b.last_7_games_xslg AS batter_last_7_games_xslg,
+        b.last_7_games_xwoba AS batter_last_7_games_xwoba,
+        b.last_7_games_hard_hit_rate AS batter_last_7_games_hard_hit_rate,
+        b.last_7_games_barrel_rate AS batter_last_7_games_barrel_rate,
+        b.last_7_games_avg_exit_velocity AS batter_last_7_games_avg_exit_velocity,
+        b.last_7_games_avg_launch_angle AS batter_last_7_games_avg_launch_angle,
+
+        p.games_before AS opp_pitcher_games_before,
+        p.season_pitches_before AS opp_pitcher_season_pitches_before,
+        p.season_batters_faced_before AS opp_pitcher_season_batters_faced_before,
+        p.season_at_bats_against_before AS opp_pitcher_season_at_bats_against_before,
+        p.season_hits_allowed_before AS opp_pitcher_season_hits_allowed_before,
+        p.season_home_runs_allowed_before AS opp_pitcher_season_home_runs_allowed_before,
+        p.season_walks_allowed_before AS opp_pitcher_season_walks_allowed_before,
+        p.season_strikeouts_before AS opp_pitcher_season_strikeouts_before,
+        p.season_sac_flies_allowed_before AS opp_pitcher_season_sac_flies_allowed_before,
+        p.season_total_bases_allowed_before AS opp_pitcher_season_total_bases_allowed_before,
+        p.season_k_rate_before AS opp_pitcher_season_k_rate_before,
+        p.season_walk_rate_before AS opp_pitcher_season_walk_rate_before,
+        p.season_batting_avg_allowed_before AS opp_pitcher_season_batting_avg_allowed_before,
+        p.season_babip_allowed_before AS opp_pitcher_season_babip_allowed_before,
+        p.season_woba_allowed_before AS opp_pitcher_season_woba_allowed_before,
+        p.season_xba_allowed_before AS opp_pitcher_season_xba_allowed_before,
+        p.season_xslg_allowed_before AS opp_pitcher_season_xslg_allowed_before,
+        p.season_xwoba_allowed_before AS opp_pitcher_season_xwoba_allowed_before,
+        p.season_hard_hit_rate_allowed_before AS opp_pitcher_season_hard_hit_rate_allowed_before,
+        p.season_barrel_rate_allowed_before AS opp_pitcher_season_barrel_rate_allowed_before,
+        p.season_avg_exit_velocity_allowed_before AS opp_pitcher_season_avg_exit_velocity_allowed_before,
+        p.season_avg_launch_angle_allowed_before AS opp_pitcher_season_avg_launch_angle_allowed_before,
+        p.season_total_bases_allowed_per_batter_before AS opp_pitcher_season_total_bases_allowed_per_batter_before,
+        p.season_pitches_per_game_before AS opp_pitcher_season_pitches_per_game_before,
+        p.season_strikeouts_per_game_before AS opp_pitcher_season_strikeouts_per_game_before,
+        p.season_hits_allowed_per_game_before AS opp_pitcher_season_hits_allowed_per_game_before,
+        p.season_walks_allowed_per_game_before AS opp_pitcher_season_walks_allowed_per_game_before,
+        p.last_3_games_pitches_avg AS opp_pitcher_last_3_games_pitches_avg,
+        p.last_3_games_batters_faced_avg AS opp_pitcher_last_3_games_batters_faced_avg,
+        p.last_3_games_strikeouts_avg AS opp_pitcher_last_3_games_strikeouts_avg,
+        p.last_3_games_walks_allowed_avg AS opp_pitcher_last_3_games_walks_allowed_avg,
+        p.last_3_games_hits_allowed_avg AS opp_pitcher_last_3_games_hits_allowed_avg,
+        p.last_5_games_strikeouts_avg AS opp_pitcher_last_5_games_strikeouts_avg,
+        p.last_5_games_5_plus_k_rate AS opp_pitcher_last_5_games_5_plus_k_rate,
+        p.last_3_games_xba_allowed AS opp_pitcher_last_3_games_xba_allowed,
+        p.last_3_games_xslg_allowed AS opp_pitcher_last_3_games_xslg_allowed,
+        p.last_3_games_xwoba_allowed AS opp_pitcher_last_3_games_xwoba_allowed,
+        p.last_3_games_hard_hit_rate_allowed AS opp_pitcher_last_3_games_hard_hit_rate_allowed,
+        p.last_3_games_barrel_rate_allowed AS opp_pitcher_last_3_games_barrel_rate_allowed,
+        p.last_3_games_avg_exit_velocity_allowed AS opp_pitcher_last_3_games_avg_exit_velocity_allowed,
+        p.last_3_games_avg_launch_angle_allowed AS opp_pitcher_last_3_games_avg_launch_angle_allowed,
+        p.last_3_games_babip_allowed AS opp_pitcher_last_3_games_babip_allowed,
+        p.last_5_games_babip_allowed AS opp_pitcher_last_5_games_babip_allowed,
+
+        bs.batter_split_games_before,
+        bs.batter_split_at_bats_before,
+        bs.batter_split_hits_before,
+        bs.batter_split_home_runs_before,
+        bs.batter_split_walks_before,
+        bs.batter_split_strikeouts_before,
+        bs.batter_split_total_bases_before,
+        bs.batter_split_woba_numerator_before,
+        bs.batter_split_woba_denom_before,
+        bs.batter_split_hard_hit_balls_before,
+        bs.batter_split_batted_balls_before,
+        bs.batter_split_batting_avg_before,
+        bs.batter_split_woba_before,
+        bs.batter_split_xba_before,
+        bs.batter_split_xslg_before,
+        bs.batter_split_xwoba_before,
+        bs.batter_split_hard_hit_rate_before,
+        bs.batter_split_barrel_rate_before,
+        bs.batter_split_avg_exit_velocity_before,
+        bs.batter_split_avg_launch_angle_before,
+
+        ps.pitcher_split_games_before,
+        ps.pitcher_split_batters_faced_before,
+        ps.pitcher_split_at_bats_against_before,
+        ps.pitcher_split_hits_allowed_before,
+        ps.pitcher_split_home_runs_allowed_before,
+        ps.pitcher_split_walks_allowed_before,
+        ps.pitcher_split_strikeouts_before,
+        ps.pitcher_split_sac_flies_allowed_before,
+        ps.pitcher_split_total_bases_allowed_before,
+        ps.pitcher_split_woba_allowed_numerator_before,
+        ps.pitcher_split_woba_allowed_denom_before,
+        ps.pitcher_split_hard_hit_balls_allowed_before,
+        ps.pitcher_split_batted_balls_allowed_before,
+        ps.pitcher_split_k_rate_before,
+        ps.pitcher_split_walk_rate_before,
+        ps.pitcher_split_batting_avg_allowed_before,
+        ps.pitcher_split_babip_allowed_before,
+        ps.pitcher_split_woba_allowed_before,
+        ps.pitcher_split_xba_allowed_before,
+        ps.pitcher_split_xslg_allowed_before,
+        ps.pitcher_split_xwoba_allowed_before,
+        ps.pitcher_split_hard_hit_rate_allowed_before,
+        ps.pitcher_split_barrel_rate_allowed_before,
+        ps.pitcher_split_avg_exit_velocity_allowed_before,
+        ps.pitcher_split_avg_launch_angle_allowed_before
+    FROM daily_lineups d
+    LEFT JOIN latest_batter_features b
+        ON d.batter_id = b.player_id
+    LEFT JOIN latest_pitcher_features p
+        ON d.opposing_starting_pitcher_id = p.player_id
+    LEFT JOIN latest_batter_split_features bs
+        ON d.batter_id = bs.batter_id
+        AND d.opposing_starting_pitcher_throws = bs.pitcher_throws
+    LEFT JOIN latest_pitcher_split_features ps
+        ON d.opposing_starting_pitcher_id = ps.opposing_starting_pitcher_id
+        AND CASE
+            WHEN d.batter_stand = 'S' AND d.opposing_starting_pitcher_throws = 'R' THEN 'L'
+            WHEN d.batter_stand = 'S' AND d.opposing_starting_pitcher_throws = 'L' THEN 'R'
+            ELSE d.batter_stand
+        END = ps.batter_stand
+    WHERE d.game_date = :prediction_date
+    ORDER BY d.game_pk, d.team, d.batting_order;
+    """
+
+    with engine.connect() as conn:
+        df = pd.read_sql(text(query), conn, params={"prediction_date": prediction_date})
+
+    print("Loaded prediction rows from daily_lineups.")
+    print(f"Prediction date: {prediction_date}")
+    print(f"Rows: {len(df)}")
+    print()
+
+    if len(df) == 0:
+        print("No prediction rows found. Import daily lineups first.")
+        sys.exit()
+
+    missing_columns = [column for column in feature_columns if column not in df.columns]
+
+    if missing_columns:
+        raise ValueError(f"Missing model feature columns: {missing_columns}")
+
+    X = df[feature_columns]
+
+    df["raw_hit_probability"] = model.predict_proba(X)[:, 1]
+    df["calibrated_hit_probability"] = calibrated_model.predict_proba(X)[:, 1]
+
+    df["calibrated_hit_probability_pct"] = (
+        df["calibrated_hit_probability"] * 100
+    ).round(1)
+
+    df["raw_hit_probability_pct"] = (
+        df["raw_hit_probability"] * 100
+    ).round(1)
+
+    report_columns = [
+        "game_date",
+        "batter_id",
+        "batter_name",
+        "team",
+        "opponent",
+        "batting_order",
+        "opposing_starting_pitcher_name",
+        "batter_stand",
+        "matchup_batter_stand",
+        "opposing_starting_pitcher_throws",
+        "calibrated_hit_probability_pct",
+        "raw_hit_probability_pct",
+        "batter_season_xba_before",
+        "batter_last_7_games_xba",
+        "batter_season_xwoba_before",
+        "batter_last_7_games_xwoba",
+        "batter_season_hard_hit_rate_before",
+        "batter_last_7_games_hard_hit_rate",
+        "batter_season_barrel_rate_before",
+        "batter_last_7_games_barrel_rate",
+        "batter_season_avg_exit_velocity_before",
+        "batter_last_7_games_avg_exit_velocity",
+        "opp_pitcher_season_xba_allowed_before",
+        "pitcher_split_xba_allowed_before",
+        "opp_pitcher_season_xwoba_allowed_before",
+        "pitcher_split_xwoba_allowed_before",
+        "opp_pitcher_season_hard_hit_rate_allowed_before",
+        "pitcher_split_hard_hit_rate_allowed_before",
+        "opp_pitcher_season_barrel_rate_allowed_before",
+        "pitcher_split_barrel_rate_allowed_before",
+        "opp_pitcher_season_avg_exit_velocity_allowed_before",
+        "pitcher_split_avg_exit_velocity_allowed_before",
+    ]
+
+    report_df = (
+        df[report_columns]
+        .sort_values("calibrated_hit_probability_pct", ascending=False)
+        .reset_index(drop=True)
+    )
+
+    print_df = report_df.head(30)
+
+    print("Top calibrated batter hit probabilities")
+    print("=" * 100)
+    print(print_df.to_string(index=False))
+    print()
+
+    output_path = project_root / "reports" / f"batter_hit_predictions_{prediction_date}.csv"
+    output_path.parent.mkdir(exist_ok=True)
+    report_df.to_csv(output_path, index=False)
+
+    print(f"Saved all {len(report_df)} prediction rows to: {output_path}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--date",
+        default=date.today().strftime("%Y-%m-%d"),
+        help="Prediction date in YYYY-MM-DD format. Defaults to today.",
+    )
+    args = parser.parse_args()
+
+    predict_batter_hit_probabilities(args.date)

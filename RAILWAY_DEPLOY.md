@@ -1,0 +1,75 @@
+# Railway Deployment
+
+This project can run on Railway as one Docker-backed web service that serves both the FastAPI API and the built React dashboard.
+
+## Services
+
+Create these Railway services in one project:
+
+1. `mlb-dashboard`
+   - Source: this GitHub repository
+   - Builder: Dockerfile
+   - Public domain: enabled
+   - Health check path: `/api/health`
+
+2. `Postgres`
+   - Use Railway's Postgres template/service.
+
+3. `daily-db-update` cron service
+   - Source: same GitHub repository
+   - Start command: `python scripts/run_daily_update.py`
+   - Cron schedule: `30 12 * * *`
+   - This is 8:30 AM ET during daylight saving time.
+
+4. `lineup-pick-refresh` cron service
+   - Source: same GitHub repository
+   - Start command: `python scripts/run_if_ready.py`
+   - Cron schedule: `*/15 * * * *`
+   - Narrow this window later if free-tier usage is too high.
+
+Railway cron schedules are UTC.
+
+## Variables
+
+Set these variables on the web service and both cron services:
+
+```text
+DATABASE_URL=${{ Postgres.DATABASE_URL }}
+THE_ODDS_API_KEY=...
+SPORTSGAMEODDS_API_KEY=...
+DASHBOARD_USERNAME=admin
+DASHBOARD_PASSWORD=use-a-long-random-password
+```
+
+Set this after Railway gives the web service a public domain:
+
+```text
+ALLOWED_ORIGINS=https://your-service.up.railway.app
+```
+
+Do not set `VITE_API_BASE_URL` for the Railway build. The frontend should call the API on the same origin as the dashboard.
+
+## First Run
+
+After the database is attached and variables are set, run a one-off command from the web service or a temporary Railway job:
+
+```bash
+python scripts/run_daily_update.py
+python scripts/run_if_ready.py --force
+```
+
+The model file `models/batter_hit_combined_matchup_logistic_regression.joblib` must be present in the deployed repo.
+
+## Local Checks
+
+```bash
+docker build -t mlb-model-railway .
+docker run --rm -p 8000:8000 --env-file .env mlb-model-railway
+```
+
+Then open:
+
+```text
+http://localhost:8000
+http://localhost:8000/api/health
+```

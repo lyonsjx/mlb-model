@@ -1,0 +1,489 @@
+from pathlib import Path
+import sys
+
+from sqlalchemy import text
+
+
+project_root = Path(__file__).resolve().parents[1]
+sys.path.append(str(project_root))
+
+from backend.db import engine
+
+
+create_table_sql = """
+DROP TABLE IF EXISTS pitcher_rolling_features;
+
+CREATE TABLE pitcher_rolling_features AS
+WITH pitcher_game_advanced AS (
+    SELECT
+        p.game_date,
+        p.game_pk,
+        p.player_id,
+        p.player_name,
+        p.team,
+        p.opponent,
+        p.pitches_thrown,
+        p.innings_appeared,
+        p.batters_faced,
+        p.at_bats_against,
+        p.hits_allowed,
+        p.home_runs_allowed,
+        p.walks_allowed,
+        p.strikeouts,
+        p.hit_batters,
+        p.sac_flies_allowed,
+        p.total_bases_allowed,
+        p.had_4_plus_strikeouts,
+        p.had_5_plus_strikeouts,
+        p.had_6_plus_strikeouts,
+        p.had_7_plus_strikeouts,
+
+        SUM(r.woba_value) AS game_woba_allowed_numerator,
+        SUM(r.woba_denom) AS game_woba_allowed_denom,
+        AVG(r.estimated_ba_using_speedangle) AS game_xba_allowed,
+        AVG(r.estimated_slg_using_speedangle) AS game_xslg_allowed,
+        AVG(r.estimated_woba_using_speedangle) AS game_xwoba_allowed,
+        AVG(r.launch_speed) AS game_avg_exit_velocity_allowed,
+        AVG(r.launch_angle) AS game_avg_launch_angle_allowed,
+        SUM(CASE WHEN r.launch_speed >= 95 THEN 1 ELSE 0 END) AS game_hard_hit_balls_allowed,
+        SUM(CASE WHEN r.launch_speed >= 98 AND r.launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END) AS game_barrels_allowed,
+        COUNT(r.launch_speed) AS game_batted_balls_allowed
+    FROM pitcher_game_view p
+    LEFT JOIN raw_statcast r
+        ON p.game_pk = r.game_pk
+        AND p.player_id = r.pitcher
+        AND r.events IS NOT NULL
+    GROUP BY
+        p.game_date,
+        p.game_pk,
+        p.player_id,
+        p.player_name,
+        p.team,
+        p.opponent,
+        p.pitches_thrown,
+        p.innings_appeared,
+        p.batters_faced,
+        p.at_bats_against,
+        p.hits_allowed,
+        p.home_runs_allowed,
+        p.walks_allowed,
+        p.strikeouts,
+        p.hit_batters,
+        p.sac_flies_allowed,
+        p.total_bases_allowed,
+        p.had_4_plus_strikeouts,
+        p.had_5_plus_strikeouts,
+        p.had_6_plus_strikeouts,
+        p.had_7_plus_strikeouts
+),
+ordered_games AS (
+    SELECT
+        *,
+        ROW_NUMBER() OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+        ) AS pitcher_game_number
+    FROM pitcher_game_advanced
+),
+rolling AS (
+    SELECT
+        *,
+
+        COUNT(*) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS games_before,
+
+        SUM(pitches_thrown) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_pitches_before,
+
+        SUM(batters_faced) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_batters_faced_before,
+
+        SUM(at_bats_against) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_at_bats_against_before,
+
+        SUM(hits_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_hits_allowed_before,
+
+        SUM(home_runs_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_home_runs_allowed_before,
+
+        SUM(walks_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_walks_allowed_before,
+
+        SUM(strikeouts) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_strikeouts_before,
+
+        SUM(sac_flies_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_sac_flies_allowed_before,
+
+        SUM(total_bases_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_total_bases_allowed_before,
+
+        SUM(game_woba_allowed_numerator) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_woba_allowed_numerator_before,
+
+        SUM(game_woba_allowed_denom) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_woba_allowed_denom_before,
+
+        SUM(game_hard_hit_balls_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_hard_hit_balls_allowed_before,
+
+        SUM(game_barrels_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_barrels_allowed_before,
+
+        SUM(game_batted_balls_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_batted_balls_allowed_before,
+
+        AVG(game_xba_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_xba_allowed_before,
+
+        AVG(game_xslg_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_xslg_allowed_before,
+
+        AVG(game_xwoba_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_xwoba_allowed_before,
+
+        AVG(game_avg_exit_velocity_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_avg_exit_velocity_allowed_before,
+
+        AVG(game_avg_launch_angle_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_avg_launch_angle_allowed_before,
+
+        AVG(pitches_thrown::numeric) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+        ) AS last_3_games_pitches_avg,
+
+        AVG(batters_faced::numeric) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+        ) AS last_3_games_batters_faced_avg,
+
+        AVG(strikeouts::numeric) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+        ) AS last_3_games_strikeouts_avg,
+
+        AVG(walks_allowed::numeric) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+        ) AS last_3_games_walks_allowed_avg,
+
+        AVG(hits_allowed::numeric) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+        ) AS last_3_games_hits_allowed_avg,
+
+        AVG(strikeouts::numeric) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING
+        ) AS last_5_games_strikeouts_avg,
+
+        AVG(had_5_plus_strikeouts::numeric) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING
+        ) AS last_5_games_5_plus_k_rate,
+
+        AVG(game_xba_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+        ) AS last_3_games_xba_allowed,
+
+        AVG(game_xslg_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+        ) AS last_3_games_xslg_allowed,
+
+        AVG(game_xwoba_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+        ) AS last_3_games_xwoba_allowed,
+
+        CASE
+            WHEN SUM(game_batted_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_hard_hit_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_batted_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_3_games_hard_hit_rate_allowed,
+
+        CASE
+            WHEN SUM(game_batted_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_barrels_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_batted_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_3_games_barrel_rate_allowed,
+
+        AVG(game_avg_exit_velocity_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+        ) AS last_3_games_avg_exit_velocity_allowed,
+
+        AVG(game_avg_launch_angle_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+        ) AS last_3_games_avg_launch_angle_allowed,
+
+        AVG(
+            CASE
+                WHEN (at_bats_against - strikeouts - home_runs_allowed + sac_flies_allowed) > 0
+                THEN (hits_allowed - home_runs_allowed)::numeric
+                     / (at_bats_against - strikeouts - home_runs_allowed + sac_flies_allowed)
+                ELSE NULL
+            END
+        ) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+        ) AS last_3_games_babip_allowed,
+
+        AVG(
+            CASE
+                WHEN (at_bats_against - strikeouts - home_runs_allowed + sac_flies_allowed) > 0
+                THEN (hits_allowed - home_runs_allowed)::numeric
+                     / (at_bats_against - strikeouts - home_runs_allowed + sac_flies_allowed)
+                ELSE NULL
+            END
+        ) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING
+        ) AS last_5_games_babip_allowed
+    FROM ordered_games
+)
+SELECT
+    game_date,
+    game_pk,
+    player_id,
+    player_name,
+    team,
+    opponent,
+    pitcher_game_number,
+    games_before,
+
+    COALESCE(season_pitches_before, 0) AS season_pitches_before,
+    COALESCE(season_batters_faced_before, 0) AS season_batters_faced_before,
+    COALESCE(season_at_bats_against_before, 0) AS season_at_bats_against_before,
+    COALESCE(season_hits_allowed_before, 0) AS season_hits_allowed_before,
+    COALESCE(season_home_runs_allowed_before, 0) AS season_home_runs_allowed_before,
+    COALESCE(season_walks_allowed_before, 0) AS season_walks_allowed_before,
+    COALESCE(season_strikeouts_before, 0) AS season_strikeouts_before,
+    COALESCE(season_sac_flies_allowed_before, 0) AS season_sac_flies_allowed_before,
+    COALESCE(season_total_bases_allowed_before, 0) AS season_total_bases_allowed_before,
+    COALESCE(season_woba_allowed_numerator_before, 0) AS season_woba_allowed_numerator_before,
+    COALESCE(season_woba_allowed_denom_before, 0) AS season_woba_allowed_denom_before,
+    COALESCE(season_hard_hit_balls_allowed_before, 0) AS season_hard_hit_balls_allowed_before,
+    COALESCE(season_barrels_allowed_before, 0) AS season_barrels_allowed_before,
+    COALESCE(season_batted_balls_allowed_before, 0) AS season_batted_balls_allowed_before,
+
+    CASE
+        WHEN season_batters_faced_before > 0
+        THEN season_strikeouts_before::numeric / season_batters_faced_before
+        ELSE NULL
+    END AS season_k_rate_before,
+
+    CASE
+        WHEN season_batters_faced_before > 0
+        THEN season_walks_allowed_before::numeric / season_batters_faced_before
+        ELSE NULL
+    END AS season_walk_rate_before,
+
+    CASE
+        WHEN season_at_bats_against_before > 0
+        THEN season_hits_allowed_before::numeric / season_at_bats_against_before
+        ELSE NULL
+    END AS season_batting_avg_allowed_before,
+
+    CASE
+        WHEN (season_at_bats_against_before - season_strikeouts_before - season_home_runs_allowed_before + season_sac_flies_allowed_before) > 0
+        THEN (season_hits_allowed_before - season_home_runs_allowed_before)::numeric
+             / (season_at_bats_against_before - season_strikeouts_before - season_home_runs_allowed_before + season_sac_flies_allowed_before)
+        ELSE NULL
+    END AS season_babip_allowed_before,
+
+    CASE
+        WHEN season_woba_allowed_denom_before > 0
+        THEN season_woba_allowed_numerator_before::numeric / season_woba_allowed_denom_before
+        ELSE NULL
+    END AS season_woba_allowed_before,
+
+    season_xba_allowed_before,
+    season_xslg_allowed_before,
+    season_xwoba_allowed_before,
+
+    CASE
+        WHEN season_batted_balls_allowed_before > 0
+        THEN season_hard_hit_balls_allowed_before::numeric / season_batted_balls_allowed_before
+        ELSE NULL
+    END AS season_hard_hit_rate_allowed_before,
+
+    CASE
+        WHEN season_batted_balls_allowed_before > 0
+        THEN season_barrels_allowed_before::numeric / season_batted_balls_allowed_before
+        ELSE NULL
+    END AS season_barrel_rate_allowed_before,
+
+    season_avg_exit_velocity_allowed_before,
+    season_avg_launch_angle_allowed_before,
+
+    CASE
+        WHEN season_batters_faced_before > 0
+        THEN season_total_bases_allowed_before::numeric / season_batters_faced_before
+        ELSE NULL
+    END AS season_total_bases_allowed_per_batter_before,
+
+    CASE
+        WHEN games_before > 0
+        THEN season_pitches_before::numeric / games_before
+        ELSE NULL
+    END AS season_pitches_per_game_before,
+
+    CASE
+        WHEN games_before > 0
+        THEN season_strikeouts_before::numeric / games_before
+        ELSE NULL
+    END AS season_strikeouts_per_game_before,
+
+    CASE
+        WHEN games_before > 0
+        THEN season_hits_allowed_before::numeric / games_before
+        ELSE NULL
+    END AS season_hits_allowed_per_game_before,
+
+    CASE
+        WHEN games_before > 0
+        THEN season_walks_allowed_before::numeric / games_before
+        ELSE NULL
+    END AS season_walks_allowed_per_game_before,
+
+    last_3_games_pitches_avg,
+    last_3_games_batters_faced_avg,
+    last_3_games_strikeouts_avg,
+    last_3_games_walks_allowed_avg,
+    last_3_games_hits_allowed_avg,
+    last_5_games_strikeouts_avg,
+    last_5_games_5_plus_k_rate,
+    last_3_games_xba_allowed,
+    last_3_games_xslg_allowed,
+    last_3_games_xwoba_allowed,
+    last_3_games_hard_hit_rate_allowed,
+    last_3_games_barrel_rate_allowed,
+    last_3_games_avg_exit_velocity_allowed,
+    last_3_games_avg_launch_angle_allowed,
+    last_3_games_babip_allowed,
+    last_5_games_babip_allowed,
+
+    strikeouts AS target_strikeouts,
+    had_4_plus_strikeouts AS target_had_4_plus_strikeouts,
+    had_5_plus_strikeouts AS target_had_5_plus_strikeouts,
+    had_6_plus_strikeouts AS target_had_6_plus_strikeouts,
+    had_7_plus_strikeouts AS target_had_7_plus_strikeouts
+FROM rolling;
+
+CREATE INDEX IF NOT EXISTS idx_pitcher_rolling_features_date
+ON pitcher_rolling_features (game_date);
+
+CREATE INDEX IF NOT EXISTS idx_pitcher_rolling_features_player
+ON pitcher_rolling_features (player_id);
+
+CREATE INDEX IF NOT EXISTS idx_pitcher_rolling_features_game
+ON pitcher_rolling_features (game_pk);
+"""
+
+with engine.begin() as conn:
+    conn.execute(text(create_table_sql))
+
+print("Created pitcher_rolling_features table.")

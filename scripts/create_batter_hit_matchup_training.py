@@ -1,0 +1,181 @@
+
+
+from pathlib import Path
+import sys
+
+from sqlalchemy import text
+
+
+project_root = Path(__file__).resolve().parents[1]
+sys.path.append(str(project_root))
+
+from backend.db import engine
+
+
+create_table_sql = """
+DROP TABLE IF EXISTS batter_hit_matchup_training;
+
+CREATE TABLE batter_hit_matchup_training AS
+WITH pitcher_first_pitch AS (
+    SELECT
+        game_pk,
+        CASE
+            WHEN inning_topbot = 'Top' THEN home_team
+            ELSE away_team
+        END AS pitcher_team,
+        pitcher AS starting_pitcher_id,
+        player_name AS starting_pitcher_name,
+        p_throws AS starting_pitcher_throws,
+        ROW_NUMBER() OVER (
+            PARTITION BY
+                game_pk,
+                CASE
+                    WHEN inning_topbot = 'Top' THEN home_team
+                    ELSE away_team
+                END
+            ORDER BY inning, at_bat_number, pitch_number
+        ) AS pitcher_order
+    FROM raw_statcast
+    WHERE pitcher IS NOT NULL
+),
+starting_pitchers AS (
+    SELECT
+        game_pk,
+        pitcher_team,
+        starting_pitcher_id,
+        starting_pitcher_name,
+        starting_pitcher_throws
+    FROM pitcher_first_pitch
+    WHERE pitcher_order = 1
+),
+batter_handedness AS (
+    SELECT
+        game_pk,
+        batter AS batter_id,
+        MAX(stand) AS batter_stand
+    FROM raw_statcast
+    WHERE batter IS NOT NULL
+    GROUP BY game_pk, batter
+)
+SELECT
+    b.game_date,
+    b.game_pk,
+    b.player_id AS batter_id,
+    b.full_name AS batter_name,
+    b.team,
+    b.opponent,
+
+    sp.starting_pitcher_id AS opposing_starting_pitcher_id,
+    sp.starting_pitcher_name AS opposing_starting_pitcher_name,
+    bh.batter_stand,
+    sp.starting_pitcher_throws AS opposing_starting_pitcher_throws,
+    CASE WHEN bh.batter_stand = 'L' THEN 1 ELSE 0 END AS is_lefty_batter,
+    CASE WHEN bh.batter_stand = 'R' THEN 1 ELSE 0 END AS is_righty_batter,
+    CASE WHEN sp.starting_pitcher_throws = 'L' THEN 1 ELSE 0 END AS is_lefty_pitcher,
+    CASE WHEN sp.starting_pitcher_throws = 'R' THEN 1 ELSE 0 END AS is_righty_pitcher,
+    CASE WHEN bh.batter_stand = sp.starting_pitcher_throws THEN 1 ELSE 0 END AS is_same_side_matchup,
+    CASE WHEN bh.batter_stand <> sp.starting_pitcher_throws THEN 1 ELSE 0 END AS is_opposite_side_matchup,
+
+    b.player_game_number AS batter_game_number,
+    b.games_before AS batter_games_before,
+    b.season_at_bats_before AS batter_season_at_bats_before,
+    b.season_hits_before AS batter_season_hits_before,
+    b.season_home_runs_before AS batter_season_home_runs_before,
+    b.season_walks_before AS batter_season_walks_before,
+    b.season_strikeouts_before AS batter_season_strikeouts_before,
+    b.season_total_bases_before AS batter_season_total_bases_before,
+    b.season_batting_avg_before AS batter_season_batting_avg_before,
+    b.season_woba_before AS batter_season_woba_before,
+    b.season_xba_before AS batter_season_xba_before,
+    b.season_xslg_before AS batter_season_xslg_before,
+    b.season_xwoba_before AS batter_season_xwoba_before,
+    b.season_hard_hit_rate_before AS batter_season_hard_hit_rate_before,
+    b.season_avg_exit_velocity_before AS batter_season_avg_exit_velocity_before,
+    b.season_avg_launch_angle_before AS batter_season_avg_launch_angle_before,
+    b.season_total_bases_per_game_before AS batter_season_total_bases_per_game_before,
+    b.season_home_runs_per_game_before AS batter_season_home_runs_per_game_before,
+    b.season_walks_per_game_before AS batter_season_walks_per_game_before,
+    b.season_strikeouts_per_game_before AS batter_season_strikeouts_per_game_before,
+    b.last_7_games_hit_rate AS batter_last_7_games_hit_rate,
+    b.last_14_games_hit_rate AS batter_last_14_games_hit_rate,
+    b.last_7_games_total_bases_avg AS batter_last_7_games_total_bases_avg,
+    b.last_7_games_strikeouts_avg AS batter_last_7_games_strikeouts_avg,
+    b.last_7_games_walks_avg AS batter_last_7_games_walks_avg,
+    b.last_7_games_xba AS batter_last_7_games_xba,
+    b.last_7_games_xslg AS batter_last_7_games_xslg,
+    b.last_7_games_xwoba AS batter_last_7_games_xwoba,
+    b.last_7_games_avg_exit_velocity AS batter_last_7_games_avg_exit_velocity,
+    b.last_7_games_avg_launch_angle AS batter_last_7_games_avg_launch_angle,
+
+    p.pitcher_game_number AS opp_pitcher_game_number,
+    p.games_before AS opp_pitcher_games_before,
+    p.season_pitches_before AS opp_pitcher_season_pitches_before,
+    p.season_batters_faced_before AS opp_pitcher_season_batters_faced_before,
+    p.season_at_bats_against_before AS opp_pitcher_season_at_bats_against_before,
+    p.season_hits_allowed_before AS opp_pitcher_season_hits_allowed_before,
+    p.season_home_runs_allowed_before AS opp_pitcher_season_home_runs_allowed_before,
+    p.season_walks_allowed_before AS opp_pitcher_season_walks_allowed_before,
+    p.season_strikeouts_before AS opp_pitcher_season_strikeouts_before,
+    p.season_sac_flies_allowed_before AS opp_pitcher_season_sac_flies_allowed_before,
+    p.season_total_bases_allowed_before AS opp_pitcher_season_total_bases_allowed_before,
+    p.season_k_rate_before AS opp_pitcher_season_k_rate_before,
+    p.season_walk_rate_before AS opp_pitcher_season_walk_rate_before,
+    p.season_batting_avg_allowed_before AS opp_pitcher_season_batting_avg_allowed_before,
+    p.season_babip_allowed_before AS opp_pitcher_season_babip_allowed_before,
+    p.season_woba_allowed_before AS opp_pitcher_season_woba_allowed_before,
+    p.season_xba_allowed_before AS opp_pitcher_season_xba_allowed_before,
+    p.season_xslg_allowed_before AS opp_pitcher_season_xslg_allowed_before,
+    p.season_xwoba_allowed_before AS opp_pitcher_season_xwoba_allowed_before,
+    p.season_hard_hit_rate_allowed_before AS opp_pitcher_season_hard_hit_rate_allowed_before,
+    p.season_avg_exit_velocity_allowed_before AS opp_pitcher_season_avg_exit_velocity_allowed_before,
+    p.season_avg_launch_angle_allowed_before AS opp_pitcher_season_avg_launch_angle_allowed_before,
+    p.season_total_bases_allowed_per_batter_before AS opp_pitcher_season_total_bases_allowed_per_batter_before,
+    p.season_pitches_per_game_before AS opp_pitcher_season_pitches_per_game_before,
+    p.season_strikeouts_per_game_before AS opp_pitcher_season_strikeouts_per_game_before,
+    p.season_hits_allowed_per_game_before AS opp_pitcher_season_hits_allowed_per_game_before,
+    p.season_walks_allowed_per_game_before AS opp_pitcher_season_walks_allowed_per_game_before,
+    p.last_3_games_pitches_avg AS opp_pitcher_last_3_games_pitches_avg,
+    p.last_3_games_batters_faced_avg AS opp_pitcher_last_3_games_batters_faced_avg,
+    p.last_3_games_strikeouts_avg AS opp_pitcher_last_3_games_strikeouts_avg,
+    p.last_3_games_walks_allowed_avg AS opp_pitcher_last_3_games_walks_allowed_avg,
+    p.last_3_games_hits_allowed_avg AS opp_pitcher_last_3_games_hits_allowed_avg,
+    p.last_5_games_strikeouts_avg AS opp_pitcher_last_5_games_strikeouts_avg,
+    p.last_5_games_5_plus_k_rate AS opp_pitcher_last_5_games_5_plus_k_rate,
+    p.last_3_games_xba_allowed AS opp_pitcher_last_3_games_xba_allowed,
+    p.last_3_games_xslg_allowed AS opp_pitcher_last_3_games_xslg_allowed,
+    p.last_3_games_xwoba_allowed AS opp_pitcher_last_3_games_xwoba_allowed,
+    p.last_3_games_avg_exit_velocity_allowed AS opp_pitcher_last_3_games_avg_exit_velocity_allowed,
+    p.last_3_games_avg_launch_angle_allowed AS opp_pitcher_last_3_games_avg_launch_angle_allowed,
+    p.last_3_games_babip_allowed AS opp_pitcher_last_3_games_babip_allowed,
+    p.last_5_games_babip_allowed AS opp_pitcher_last_5_games_babip_allowed,
+
+    b.target_had_hit
+FROM batter_rolling_features b
+LEFT JOIN starting_pitchers sp
+    ON b.game_pk = sp.game_pk
+    AND b.opponent = sp.pitcher_team
+LEFT JOIN batter_handedness bh
+    ON b.game_pk = bh.game_pk
+    AND b.player_id = bh.batter_id
+LEFT JOIN pitcher_rolling_features p
+    ON sp.game_pk = p.game_pk
+    AND sp.starting_pitcher_id = p.player_id
+WHERE b.game_date BETWEEN '2025-03-18' AND '2025-09-28';
+
+CREATE INDEX IF NOT EXISTS idx_batter_hit_matchup_training_date
+ON batter_hit_matchup_training (game_date);
+
+CREATE INDEX IF NOT EXISTS idx_batter_hit_matchup_training_batter
+ON batter_hit_matchup_training (batter_id);
+
+CREATE INDEX IF NOT EXISTS idx_batter_hit_matchup_training_pitcher
+ON batter_hit_matchup_training (opposing_starting_pitcher_id);
+
+CREATE INDEX IF NOT EXISTS idx_batter_hit_matchup_training_game
+ON batter_hit_matchup_training (game_pk);
+"""
+
+with engine.begin() as conn:
+    conn.execute(text(create_table_sql))
+
+print("Created batter_hit_matchup_training table.")

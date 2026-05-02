@@ -1,0 +1,310 @@
+from datetime import date
+from pathlib import Path
+import argparse
+import shutil
+import sys
+
+import pandas as pd
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+
+from backend.project_paths import (
+    DEFAULT_MIN_EDGE,
+    DEFAULT_MIN_RECOMMENDED_PROBABILITY,
+    PROJECT_ROOT,
+    REPORTS_PATH,
+)
+
+project_root = PROJECT_ROOT
+reports_path = REPORTS_PATH
+
+REQUIRED_COMPLETE_COLUMNS = [
+    "missing_batter_features",
+    "missing_pitcher_features",
+]
+
+PICK_COLUMNS = [
+    "game_date",
+    "batter_id",
+    "batter_name",
+    "team",
+    "opponent",
+    "batting_order",
+    "opposing_starting_pitcher_name",
+    "sportsbook",
+    "american_odds",
+    "sportsbook_implied_probability_pct",
+    "calibrated_hit_probability_pct",
+    "raw_hit_probability_pct",
+    "model_edge_pct",
+    "data_quality_flag",
+    "event_matchup_matches_prediction",
+    "available_books_count",
+    "other_books",
+]
+
+
+def format_pct(value):
+    if pd.isna(value):
+        return "N/A"
+    return f"{float(value):.1f}%"
+
+
+def format_odds(value):
+    if pd.isna(value):
+        return "N/A"
+    value = int(float(value))
+    return f"+{value}" if value > 0 else str(value)
+
+
+def bool_series_is_false(series):
+    return series.astype(str).str.lower().isin(["false", "0", "nan", "none", ""])
+
+
+def markdown_table_from_dataframe(df):
+    if len(df) == 0:
+        return "No rows found."
+
+    display_df = df.copy().fillna("")
+    headers = list(display_df.columns)
+    lines = ["| " + " | ".join(headers) + " |"]
+    lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
+
+    for _, row in display_df.iterrows():
+        values = [str(row[column]).replace("|", "/") for column in headers]
+        lines.append("| " + " | ".join(values) + " |")
+
+    return "\n".join(lines)
+
+
+def copy_latest_report(source_path, latest_path):
+    source_path = Path(source_path)
+    latest_path = Path(latest_path)
+
+    if not source_path.exists():
+        print(f"Latest copy skipped. Source file not found: {source_path}")
+        return
+
+    latest_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source_path, latest_path)
+    print(f"Updated latest report: {latest_path}")
+
+
+def build_other_books(group, best_index):
+    other_rows = group[group.index != best_index].copy()
+
+    if len(other_rows) == 0:
+        return ""
+
+    parts = []
+    for _, row in other_rows.sort_values("model_edge_pct", ascending=False).iterrows():
+        parts.append(
+            f"{row['sportsbook']} {format_odds(row['american_odds'])} "
+            f"edge {format_pct(row['model_edge_pct'])}"
+        )
+
+    return "; ".join(parts)
+
+
+def dedupe_to_best_pick_rows(df):
+    group_columns = [
+        "game_date",
+        "batter_id",
+        "batter_name",
+        "team",
+        "opponent",
+        "market",
+        "line",
+    ]
+    available_group_columns = [column for column in group_columns if column in df.columns]
+    best_rows = []
+
+    for _, group in df.groupby(available_group_columns, dropna=False):
+        unique_book_group = (
+            group.sort_values("model_edge_pct", ascending=False)
+            .drop_duplicates(subset=["sportsbook"], keep="first")
+            .copy()
+        )
+        best_index = unique_book_group["model_edge_pct"].idxmax()
+        best_row = unique_book_group.loc[best_index].copy()
+        best_row["available_books_count"] = len(unique_book_group)
+        best_row["other_books"] = build_other_books(unique_book_group, best_index)
+        best_rows.append(best_row)
+
+    if not best_rows:
+        return pd.DataFrame()
+
+    return pd.DataFrame(best_rows).sort_values("model_edge_pct", ascending=False).reset_index(drop=True)
+
+
+def apply_recommended_filters(df, min_edge, min_probability, max_implied_probability):
+    filtered_df = df.copy()
+    filtered_df = filtered_df[filtered_df["model_edge_pct"] >= min_edge].copy()
+    filtered_df = filtered_df[filtered_df["calibrated_hit_probability_pct"] >= min_probability].copy()
+
+    if max_implied_probability is not None:
+        filtered_df = filtered_df[
+            filtered_df["sportsbook_implied_probability_pct"] <= max_implied_probability
+        ].copy()
+
+    if "data_quality_flag" in filtered_df.columns:
+        filtered_df = filtered_df[
+            filtered_df["data_quality_flag"].isin(["complete_matchup", "missing_pitcher_split"])
+        ].copy()
+
+    if "event_matchup_matches_prediction" in filtered_df.columns:
+        filtered_df = filtered_df[
+            filtered_df["event_matchup_matches_prediction"].astype(str).str.lower().isin(["true", "1"])
+        ].copy()
+
+    for column in REQUIRED_COMPLETE_COLUMNS:
+        if column in filtered_df.columns:
+            filtered_df = filtered_df[bool_series_is_false(filtered_df[column])].copy()
+
+    return filtered_df
+
+
+def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min_probability, max_implied_probability):
+    lines = [
+        f"# Recommended Batter Hit Picks — {report_date}",
+        "",
+        "This report is a stricter subset of the daily batter hit card.",
+        "",
+        "**Important:** This is still a screening report, not betting advice. Manually review odds, lineup status, weather, and late scratches before using any pick.",
+        "",
+        "## Filters",
+        "",
+        f"- Minimum model edge: **{min_edge:.1f}%**",
+        f"- Minimum calibrated hit probability: **{min_probability:.1f}%**",
+        f"- Maximum sportsbook implied probability: **{format_pct(max_implied_probability) if max_implied_probability is not None else 'None'}**",
+        "- `data_quality_flag == complete_matchup`",
+        "- `event_matchup_matches_prediction == True`",
+        "- No missing batter or pitcher features",
+        "- Pitcher-split features may be missing if the overall matchup still shows a strong edge",
+        "- One best sportsbook row per batter/market/line",
+        "",
+        "## Run QA",
+        "",
+        f"- Source matched odds rows: **{source_rows}**",
+        f"- Recommended pick rows: **{len(picks_df)}**",
+        f"- Sportsbooks represented: **{picks_df['sportsbook'].nunique() if len(picks_df) and 'sportsbook' in picks_df.columns else 0}**",
+        f"- Max edge: **{format_pct(picks_df['model_edge_pct'].max()) if len(picks_df) else 'N/A'}**",
+        f"- Average edge: **{format_pct(picks_df['model_edge_pct'].mean()) if len(picks_df) else 'N/A'}**",
+        f"- Average calibrated hit probability: **{format_pct(picks_df['calibrated_hit_probability_pct'].mean()) if len(picks_df) else 'N/A'}**",
+        "",
+    ]
+
+    if len(picks_df) == 0:
+        lines.extend(["## Picks", "", "No recommended picks passed the current filters.", ""])
+        return "\n".join(lines)
+
+    display_df = picks_df.copy()
+    display_df.insert(0, "rank", range(1, len(display_df) + 1))
+    display_df["american_odds_display"] = display_df["american_odds"].apply(format_odds)
+    display_df["calibrated_hit_probability_display"] = display_df["calibrated_hit_probability_pct"].apply(format_pct)
+    display_df["sportsbook_implied_probability_display"] = display_df["sportsbook_implied_probability_pct"].apply(format_pct)
+    display_df["model_edge_display"] = display_df["model_edge_pct"].apply(format_pct)
+
+    display_columns = [
+        "rank",
+        "batter_name",
+        "team",
+        "opponent",
+        "batting_order",
+        "opposing_starting_pitcher_name",
+        "sportsbook",
+        "american_odds_display",
+        "calibrated_hit_probability_display",
+        "sportsbook_implied_probability_display",
+        "model_edge_display",
+        "available_books_count",
+    ]
+    lines.extend(["## Picks", "", markdown_table_from_dataframe(display_df[display_columns]), ""])
+
+    if "other_books" in picks_df.columns:
+        other_books_df = picks_df[["batter_name", "team", "opponent", "sportsbook", "other_books"]].copy()
+        other_books_df = other_books_df[other_books_df["other_books"].fillna("") != ""]
+        if len(other_books_df) > 0:
+            lines.extend(["## Other Available Prices", "", markdown_table_from_dataframe(other_books_df), ""])
+
+    return "\n".join(lines)
+
+
+def create_recommended_batter_hit_picks(report_date, min_edge, min_probability, max_implied_probability):
+    source_path = reports_path / f"batter_hit_predictions_with_odds_{report_date}.csv"
+
+    if not source_path.exists():
+        raise FileNotFoundError(f"Could not find source odds report: {source_path}")
+
+    source_df = pd.read_csv(source_path)
+    if len(source_df) == 0:
+        raise ValueError(f"Source odds report is empty: {source_path}")
+
+    for column in [
+        "model_edge_pct",
+        "calibrated_hit_probability_pct",
+        "sportsbook_implied_probability_pct",
+        "american_odds",
+    ]:
+        if column in source_df.columns:
+            source_df[column] = pd.to_numeric(source_df[column], errors="coerce")
+
+    filtered_df = apply_recommended_filters(
+        df=source_df,
+        min_edge=min_edge,
+        min_probability=min_probability,
+        max_implied_probability=max_implied_probability,
+    )
+    picks_df = dedupe_to_best_pick_rows(filtered_df)
+
+    available_columns = [column for column in PICK_COLUMNS if column in picks_df.columns]
+    if len(picks_df) > 0:
+        picks_df = picks_df[available_columns].copy()
+    else:
+        picks_df = pd.DataFrame(columns=PICK_COLUMNS)
+
+    output_csv_path = reports_path / f"recommended_batter_hit_picks_{report_date}.csv"
+    output_md_path = reports_path / f"recommended_batter_hit_picks_{report_date}.md"
+    latest_csv_path = reports_path / "latest_recommended_batter_hit_picks.csv"
+    latest_md_path = reports_path / "latest_recommended_batter_hit_picks.md"
+
+    if len(picks_df) == 0:
+        print("No recommended picks passed the filters. Writing empty CSV with headers.")
+    picks_df.to_csv(output_csv_path, index=False)
+    output_md_path.write_text(
+        build_recommended_markdown(
+            report_date=report_date,
+            picks_df=picks_df,
+            source_rows=len(source_df),
+            min_edge=min_edge,
+            min_probability=min_probability,
+            max_implied_probability=max_implied_probability,
+        )
+    )
+
+    copy_latest_report(output_csv_path, latest_csv_path)
+    copy_latest_report(output_md_path, latest_md_path)
+
+    print(f"Source rows: {len(source_df)}")
+    print(f"Filtered rows before best-price dedupe: {len(filtered_df)}")
+    print(f"Recommended pick rows: {len(picks_df)}")
+    print(f"Saved recommended picks CSV to: {output_csv_path}")
+    print(f"Saved recommended picks Markdown to: {output_md_path}")
+    print(f"Latest recommended picks CSV: {latest_csv_path}")
+    print(f"Latest recommended picks Markdown: {latest_md_path}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--date", default=date.today().strftime("%Y-%m-%d"))
+    parser.add_argument("--min-edge", type=float, default=DEFAULT_MIN_EDGE)
+    parser.add_argument("--min-probability", type=float, default=DEFAULT_MIN_RECOMMENDED_PROBABILITY)
+    parser.add_argument("--max-implied-probability", type=float, default=None)
+    args = parser.parse_args()
+
+    create_recommended_batter_hit_picks(
+        report_date=args.date,
+        min_edge=args.min_edge,
+        min_probability=args.min_probability,
+        max_implied_probability=args.max_implied_probability,
+    )

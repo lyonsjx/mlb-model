@@ -1,0 +1,187 @@
+
+
+import { useState } from 'react'
+import { Activity, BarChart3, CalendarDays, RotateCcw, ShieldCheck, Table2 } from 'lucide-react'
+import MetricCard from '../components/MetricCard'
+import PickCard from '../components/PickCard'
+import TeamBadge from '../components/TeamBadge'
+import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
+import type { PickRow } from '../types/dashboard'
+
+export default function RecommendedPicksPage({ picks }: { picks: PickRow[] }) {
+  const [selectedTeam, setSelectedTeam] = useState('All')
+  const [selectedSportsbook, setSelectedSportsbook] = useState('All')
+  const [minEdge, setMinEdge] = useState(0)
+  const [minProbability, setMinProbability] = useState(0)
+  const [showRawTable, setShowRawTable] = useState(false)
+
+  const teamOptions = Array.from(new Set(picks.map((pick) => pick.team).filter(Boolean))).sort()
+  const sportsbookOptions = Array.from(new Set(picks.map((pick) => pick.sportsbook).filter(Boolean))).sort()
+
+  const filteredPicks = picks
+    .filter((pick) => selectedTeam === 'All' || pick.team === selectedTeam)
+    .filter((pick) => selectedSportsbook === 'All' || pick.sportsbook === selectedSportsbook)
+    .filter((pick) => (pick.model_edge_pct ?? -999) >= minEdge)
+    .filter((pick) => (pick.calibrated_hit_probability_pct ?? -999) >= minProbability)
+    .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
+
+  const avgEdge = filteredPicks.length
+    ? filteredPicks.reduce((total, pick) => total + (pick.model_edge_pct ?? 0), 0) / filteredPicks.length
+    : null
+
+  const maxEdge = filteredPicks.length
+    ? Math.max(...filteredPicks.map((pick) => pick.model_edge_pct ?? -999))
+    : null
+
+  const totalSuggestedStake = filteredPicks.reduce(
+    (total, pick) => total + (pick.suggested_stake_dollars ?? 0),
+    0,
+  )
+
+  return (
+    <>
+      <section className="metric-grid">
+        <MetricCard label="Filtered Picks" value={filteredPicks.length} icon={<Activity size={22} />} tone="green" />
+        <MetricCard label="Max Edge" value={formatPercent(maxEdge)} icon={<ShieldCheck size={22} />} tone="green" />
+        <MetricCard label="Avg Edge" value={formatPercent(avgEdge)} icon={<BarChart3 size={22} />} tone="neutral" />
+        <MetricCard
+          label="Suggested Stake"
+          value={formatCurrency(totalSuggestedStake)}
+          icon={<CalendarDays size={22} />}
+          tone="amber"
+        />
+      </section>
+
+      <section className="panel filters-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Filters</h2>
+            <p>Refine the recommended-picks card before adding bet-tracking actions.</p>
+          </div>
+          <button
+            className="secondary-button"
+            onClick={() => {
+              setSelectedTeam('All')
+              setSelectedSportsbook('All')
+              setMinEdge(0)
+              setMinProbability(0)
+            }}
+          >
+            <RotateCcw size={16} />
+            Reset filters
+          </button>
+        </div>
+
+        <div className="filter-grid">
+          <label className="filter-control">
+            <span>Team</span>
+            <select value={selectedTeam} onChange={(event) => setSelectedTeam(event.target.value)}>
+              <option value="All">All teams</option>
+              {teamOptions.map((team) => (
+                <option key={team} value={team}>
+                  {team}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="filter-control">
+            <span>Sportsbook</span>
+            <select value={selectedSportsbook} onChange={(event) => setSelectedSportsbook(event.target.value)}>
+              <option value="All">All sportsbooks</option>
+              {sportsbookOptions.map((sportsbook) => (
+                <option key={sportsbook} value={sportsbook}>
+                  {sportsbook}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="filter-control">
+            <span>Minimum edge: {minEdge.toFixed(1)}%</span>
+            <input
+              type="range"
+              min="0"
+              max="20"
+              step="0.5"
+              value={minEdge}
+              onChange={(event) => setMinEdge(Number(event.target.value))}
+            />
+          </label>
+
+          <label className="filter-control">
+            <span>Minimum model probability: {minProbability.toFixed(0)}%</span>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={minProbability}
+              onChange={(event) => setMinProbability(Number(event.target.value))}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <h2>Recommended Picks</h2>
+            <p>
+              Showing {filteredPicks.length} of {picks.length} recommended picks.
+            </p>
+          </div>
+          <button className="secondary-button" onClick={() => setShowRawTable((current) => !current)}>
+            <Table2 size={16} />
+            {showRawTable ? 'Hide raw table' : 'Show raw table'}
+          </button>
+        </div>
+
+        {filteredPicks.length ? (
+          <div className="pick-grid">
+            {filteredPicks.map((pick, index) => (
+              <PickCard key={`${pick.batter_name}-${pick.team}-${pick.sportsbook}-${index}`} pick={pick} />
+            ))}
+          </div>
+        ) : (
+          <p className="muted">No picks match the selected filters.</p>
+        )}
+
+        {showRawTable ? (
+          <div className="table-card raw-table-card">
+            <table>
+              <thead>
+                <tr>
+                  <th>Batter</th>
+                  <th>Team</th>
+                  <th>Opponent</th>
+                  <th>Book</th>
+                  <th>Odds</th>
+                  <th>Model</th>
+                  <th>Implied</th>
+                  <th>Edge</th>
+                  <th>Stake</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredPicks.map((pick, index) => (
+                  <tr key={`${pick.batter_name}-raw-${index}`}>
+                    <td>{pick.batter_name ?? 'N/A'}</td>
+                    <td><TeamBadge team={pick.team} /></td>
+                    <td><TeamBadge team={pick.opponent} /></td>
+                    <td>{pick.sportsbook ?? 'N/A'}</td>
+                    <td>{formatOdds(pick.american_odds)}</td>
+                    <td>{formatPercent(pick.calibrated_hit_probability_pct)}</td>
+                    <td>{formatPercent(pick.sportsbook_implied_probability_pct)}</td>
+                    <td>{formatPercent(pick.model_edge_pct)}</td>
+                    <td>{formatCurrency(pick.suggested_stake_dollars)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </section>
+    </>
+  )
+}

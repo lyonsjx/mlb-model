@@ -1,0 +1,130 @@
+from datetime import date, timedelta
+from pathlib import Path
+import json
+import subprocess
+import sys
+
+import pandas as pd
+
+
+project_root = Path(__file__).resolve().parents[1]
+config_path = project_root / "config"
+data_path = project_root / "data"
+
+yesterday = (date.today() - timedelta(days=1)).strftime("%Y-%m-%d")
+yesterday_edge_report = project_root / "reports" / f"batter_hit_predictions_with_odds_{yesterday}.csv"
+
+
+def sync_bankroll_from_settled_bets():
+    """
+    Updates current bankroll from starting bankroll plus settled bet P/L.
+    """
+    settings_path = config_path / "bankroll_settings.json"
+    bet_log_path = data_path / "bet_log.csv"
+
+    if not settings_path.exists():
+        print(f"Skipping bankroll sync. Settings file not found: {settings_path}")
+        return
+
+    if not bet_log_path.exists():
+        print(f"Skipping bankroll sync. Bet log not found: {bet_log_path}")
+        return
+
+    settings = json.loads(settings_path.read_text())
+    bet_log_df = pd.read_csv(bet_log_path)
+
+    if len(bet_log_df) == 0 or "status" not in bet_log_df.columns or "profit_loss_dollars" not in bet_log_df.columns:
+        settled_profit_loss = 0.0
+    else:
+        settled_df = bet_log_df[bet_log_df["status"] == "Settled"].copy()
+        settled_profit_loss = float(pd.to_numeric(settled_df["profit_loss_dollars"], errors="coerce").fillna(0).sum())
+
+    settings["current_bankroll"] = round(float(settings.get("starting_bankroll", 0)) + settled_profit_loss, 2)
+    settings_path.write_text(json.dumps(settings, indent=2) + "\n")
+    print(f"Synced current bankroll to ${settings['current_bankroll']:.2f} from settled bet P/L.")
+
+scripts_to_run = [
+    "scripts/import_statcast_yesterday.py",
+    "scripts/rebuild_derived_tables.py",
+]
+
+for script_path in scripts_to_run:
+    full_path = project_root / script_path
+
+    print("=" * 80)
+    print(f"Running {script_path}")
+    print("=" * 80)
+
+    subprocess.run(
+        [sys.executable, str(full_path)],
+        cwd=project_root,
+        check=True,
+    )
+
+print("=" * 80)
+print(f"Evaluating yesterday's batter hit predictions: {yesterday}")
+print("=" * 80)
+
+if yesterday_edge_report.exists():
+    subprocess.run(
+        [
+            sys.executable,
+            str(project_root / "scripts/evaluate_batter_hit_predictions.py"),
+            "--date",
+            yesterday,
+        ],
+        cwd=project_root,
+        check=True,
+    )
+else:
+    print(f"Skipping evaluation. Odds edge report not found: {yesterday_edge_report}")
+
+print("=" * 80)
+print("Settling bet log")
+print("=" * 80)
+
+subprocess.run(
+    [
+        sys.executable,
+        str(project_root / "scripts/settle_bet_log.py"),
+        "--all-results",
+    ],
+    cwd=project_root,
+    check=True,
+)
+
+print("=" * 80)
+print("Syncing bankroll from settled bets")
+print("=" * 80)
+
+sync_bankroll_from_settled_bets()
+
+print("=" * 80)
+print("Updating batter hit evaluation history")
+print("=" * 80)
+
+subprocess.run(
+    [
+        sys.executable,
+        str(project_root / "scripts/summarize_batter_hit_evaluation_history.py"),
+    ],
+    cwd=project_root,
+    check=True,
+)
+
+print("=" * 80)
+print("Updating batter hit calibration report")
+print("=" * 80)
+
+subprocess.run(
+    [
+        sys.executable,
+        str(project_root / "scripts/create_batter_hit_calibration_report.py"),
+    ],
+    cwd=project_root,
+    check=True,
+)
+
+print("=" * 80)
+print("Daily update finished successfully.")
+print("=" * 80)

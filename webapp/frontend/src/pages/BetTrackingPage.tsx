@@ -1,0 +1,554 @@
+
+
+import { useEffect, useMemo, useState } from 'react'
+import {
+  Activity,
+  CircleDollarSign,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ReceiptText,
+  Save,
+  Trash2,
+  TrendingUp,
+  X,
+} from 'lucide-react'
+import MetricCard from '../components/MetricCard'
+import TeamBadge from '../components/TeamBadge'
+import { API_BASE_URL } from '../lib/api'
+import { formatCurrency, formatOdds, formatPercent, getLocalDateString } from '../lib/formatters'
+import type { BetLogRow, BetSummary, PickRow } from '../types/dashboard'
+
+export default function BetTrackingPage({
+  picks,
+  betRows,
+  betSummary,
+  onRefresh,
+}: {
+  picks: PickRow[]
+  betRows: BetLogRow[]
+  betSummary: BetSummary
+  onRefresh: () => Promise<void>
+}) {
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([])
+  const [betDate, setBetDate] = useState(getLocalDateString())
+  const [notes, setNotes] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
+  const [isEditMode, setIsEditMode] = useState(false)
+  const [actionMessage, setActionMessage] = useState<string | null>(null)
+  const [editableBetRows, setEditableBetRows] = useState<BetLogRow[]>([])
+  const [deleteIndexes, setDeleteIndexes] = useState<number[]>([])
+
+  useEffect(() => {
+    const sortedBetRows = [...betRows].sort((a, b) => {
+      const dateA = new Date(a.bet_date || a.game_date || '1900-01-01').getTime()
+      const dateB = new Date(b.bet_date || b.game_date || '1900-01-01').getTime()
+      return dateB - dateA
+    })
+
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setEditableBetRows(sortedBetRows)
+    setDeleteIndexes([])
+    setIsEditMode(false)
+  }, [betRows])
+
+  const sortedPicks = useMemo(
+    () => [...picks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
+    [picks],
+  )
+  const selectedPickCount = selectedKeys.length
+  const selectedDeleteCount = deleteIndexes.length
+
+  function pickKey(pick: PickRow, index: number) {
+    return `${pick.batter_id ?? pick.batter_name}-${pick.team}-${pick.sportsbook}-${pick.american_odds}-${index}`
+  }
+
+  function togglePick(key: string) {
+    setSelectedKeys((currentKeys) =>
+      currentKeys.includes(key) ? currentKeys.filter((currentKey) => currentKey !== key) : [...currentKeys, key],
+    )
+  }
+
+  async function addSelectedPicks() {
+    setIsSaving(true)
+    setActionMessage(null)
+
+    try {
+      const rows = sortedPicks
+        .map((pick, index) => ({ pick, key: pickKey(pick, index) }))
+        .filter((item) => selectedKeys.includes(item.key))
+        .map(({ pick }) => ({
+          bet_date: betDate,
+          game_date: '',
+          batter_id: pick.batter_id ? String(pick.batter_id) : '',
+          batter_name: pick.batter_name ?? '',
+          team: pick.team ?? '',
+          opponent: pick.opponent ?? '',
+          sportsbook: pick.sportsbook ?? '',
+          market: 'over_hits',
+          line: 0.5,
+          american_odds: pick.american_odds ?? 0,
+          stake_units: pick.suggested_units ?? 0,
+          stake_dollars: pick.suggested_stake_dollars ?? 0,
+          status: 'Pending',
+          result: 'Pending',
+          profit_loss_dollars: 0,
+          notes,
+        }))
+
+      if (!rows.length) {
+        setActionMessage('Select at least one pick first.')
+        return
+      }
+
+      const existingKeys = new Set(
+        betRows.map(
+          (bet) =>
+            `${bet.bet_date}|${bet.batter_id}|${bet.team}|${bet.sportsbook}|${bet.market}|${bet.line}|${bet.american_odds}`,
+        ),
+      )
+
+      const duplicateRows = rows.filter((row) =>
+        existingKeys.has(
+          `${row.bet_date}|${row.batter_id}|${row.team}|${row.sportsbook}|${row.market}|${row.line}|${row.american_odds}`,
+        ),
+      )
+
+      if (duplicateRows.length > 0) {
+        setActionMessage(`Skipped add: ${duplicateRows.length} selected bet(s) already exist in the bet log.`)
+        return
+      }
+
+      const response = await fetch(`${API_BASE_URL}/api/bet-log/add`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rows }),
+      })
+
+      if (!response.ok) {
+        throw new Error(`Add bets failed with ${response.status}`)
+      }
+
+      setSelectedKeys([])
+      setNotes('')
+      setActionMessage(`Added ${rows.length} pending bet(s).`)
+      await onRefresh()
+    } catch (error) {
+      setActionMessage(error instanceof Error ? error.message : 'Unknown add-bets error')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function settlePendingBets() {
+    setIsSaving(true)
+    setActionMessage(null)
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/bet-log/settle`, { method: 'POST' })
+
+      if (!response.ok) {
+        throw new Error(`Settlement failed with ${response.status}`)
+      }
+
+      const payload = await response.json()
+      setActionMessage(payload.output || 'Settlement complete.')
+      await onRefresh()
+    } catch (error) {
+      setActionMessage(error instanceof Error ? error.message : 'Unknown settlement error')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function syncBankroll() {
+    setIsSaving(true)
+    setActionMessage(null)
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/bankroll/sync-from-bets`, { method: 'POST' })
+
+      if (!response.ok) {
+        throw new Error(`Bankroll sync failed with ${response.status}`)
+      }
+
+      setActionMessage('Bankroll synced from settled bets.')
+      await onRefresh()
+    } catch (error) {
+      setActionMessage(error instanceof Error ? error.message : 'Unknown bankroll sync error')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  function updateBetRow(index: number, key: keyof BetLogRow, value: string | number) {
+    setEditableBetRows((currentRows) =>
+      currentRows.map((row, rowIndex) =>
+        rowIndex === index
+          ? {
+              ...row,
+              [key]: value,
+            }
+          : row,
+      ),
+    )
+  }
+
+  function toggleDeleteIndex(index: number) {
+    setDeleteIndexes((currentIndexes) =>
+      currentIndexes.includes(index)
+        ? currentIndexes.filter((currentIndex) => currentIndex !== index)
+        : [...currentIndexes, index],
+    )
+  }
+
+  function resultBadgeClass(result: string) {
+    const normalizedResult = String(result).toLowerCase()
+    if (normalizedResult === 'win') {
+      return 'status-badge ok'
+    }
+    if (normalizedResult === 'loss') {
+      return 'status-badge danger'
+    }
+    if (normalizedResult === 'push/void') {
+      return 'status-badge warn'
+    }
+    return 'status-badge'
+  }
+
+  async function saveBetLogChanges() {
+    setIsSaving(true)
+    setActionMessage(null)
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/bet-log`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rows: editableBetRows }),
+      })
+
+      if (!response.ok) {
+        throw new Error(`Save bet log failed with ${response.status}`)
+      }
+
+      setActionMessage('Bet log changes saved.')
+      setIsEditMode(false)
+      await onRefresh()
+    } catch (error) {
+      setActionMessage(error instanceof Error ? error.message : 'Unknown bet-log save error')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function deleteSelectedBets() {
+    setIsSaving(true)
+    setActionMessage(null)
+
+    try {
+      if (!deleteIndexes.length) {
+        setActionMessage('Select at least one bet to delete first.')
+        return
+      }
+
+      const shouldDelete = window.confirm(`Delete ${deleteIndexes.length} selected bet(s)? This cannot be undone.`)
+      if (!shouldDelete) {
+        setActionMessage('Delete canceled.')
+        return
+      }
+
+      const rowsToKeep = editableBetRows.filter((_, index) => !deleteIndexes.includes(index))
+
+      const response = await fetch(`${API_BASE_URL}/api/bet-log`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rows: rowsToKeep }),
+      })
+
+      if (!response.ok) {
+        throw new Error(`Delete bets failed with ${response.status}`)
+      }
+
+      setActionMessage(`Deleted ${deleteIndexes.length} bet(s).`)
+      setIsEditMode(false)
+      await onRefresh()
+    } catch (error) {
+      setActionMessage(error instanceof Error ? error.message : 'Unknown delete-bets error')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <>
+      <section className="metric-grid">
+        <MetricCard label="Logged Bets" value={betSummary.logged_bets} icon={<ReceiptText size={22} />} tone="neutral" />
+        <MetricCard label="Pending Bets" value={betSummary.pending_bets} icon={<Activity size={22} />} tone="amber" />
+        <MetricCard label="Pending Exposure" value={formatCurrency(betSummary.pending_exposure)} icon={<CircleDollarSign size={22} />} tone="amber" />
+        <MetricCard label="Settled P/L" value={formatCurrency(betSummary.settled_profit_loss)} icon={<TrendingUp size={22} />} tone="green" />
+      </section>
+
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <h2>Add Bets from Recommended Picks</h2>
+            <p>Select the picks you actually bet, then add them to the bet log as pending bets.</p>
+          </div>
+        </div>
+
+        <div className="filter-grid bet-entry-controls">
+          <label className="filter-control">
+            <span>Bet date</span>
+            <input value={betDate} onChange={(event) => setBetDate(event.target.value)} type="date" />
+          </label>
+          <label className="filter-control wide-control">
+            <span>Notes for selected bets</span>
+            <input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Optional notes" />
+          </label>
+          <button
+            className="primary-button add-selected-button"
+            onClick={addSelectedPicks}
+            disabled={isSaving || selectedPickCount === 0}
+          >
+            <Plus size={16} />
+            {selectedPickCount > 0 ? `Add ${selectedPickCount} selected` : 'Select picks to add'}
+          </button>
+        </div>
+
+        {actionMessage ? <p className="action-message">{actionMessage}</p> : null}
+
+        <div className="table-card raw-table-card">
+          <table>
+            <thead>
+              <tr>
+                <th>Add</th>
+                <th>Batter</th>
+                <th>Team</th>
+                <th>Opponent</th>
+                <th>Book</th>
+                <th>Odds</th>
+                <th>Edge</th>
+                <th>Stake</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sortedPicks.map((pick, index) => {
+                const key = pickKey(pick, index)
+                return (
+                  <tr key={key}>
+                    <td>
+                      <input checked={selectedKeys.includes(key)} onChange={() => togglePick(key)} type="checkbox" />
+                    </td>
+                    <td>{pick.batter_name ?? 'N/A'}</td>
+                    <td><TeamBadge team={pick.team} /></td>
+                    <td><TeamBadge team={pick.opponent} /></td>
+                    <td>{pick.sportsbook ?? 'N/A'}</td>
+                    <td>{formatOdds(pick.american_odds)}</td>
+                    <td>{formatPercent(pick.model_edge_pct)}</td>
+                    <td>
+                      {pick.suggested_units?.toFixed(2) ?? '0.00'}u · {formatCurrency(pick.suggested_stake_dollars)}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <h2>Bet Log</h2>
+            <p>Current saved bets from data/bet_log.csv.</p>
+          </div>
+
+          <div className="button-row">
+            <button
+              className="secondary-button"
+              onClick={settlePendingBets}
+              disabled={isSaving || isEditMode || betSummary.pending_bets === 0}
+            >
+              <ReceiptText size={16} />
+              {isSaving
+                ? 'Working...'
+                : betSummary.pending_bets === 0
+                  ? 'No pending bets'
+                  : `Settle ${betSummary.pending_bets} pending`}
+            </button>
+            <button className="secondary-button" onClick={syncBankroll} disabled={isSaving || isEditMode}>
+              <RefreshCw className={isSaving ? 'spin-icon-small' : undefined} size={16} />
+              {isSaving ? 'Working...' : 'Sync bankroll'}
+            </button>
+            <button
+              className="secondary-button"
+              onClick={() => {
+                setIsEditMode((current) => {
+                  const next = !current
+                  if (!next) {
+                    const sortedBetRows = [...betRows].sort((a, b) => {
+                      const dateA = new Date(a.bet_date || a.game_date || '1900-01-01').getTime()
+                      const dateB = new Date(b.bet_date || b.game_date || '1900-01-01').getTime()
+                      return dateB - dateA
+                    })
+                    setEditableBetRows(sortedBetRows)
+                    setDeleteIndexes([])
+                    setActionMessage('Editing canceled.')
+                  }
+                  return next
+                })
+              }}
+              disabled={isSaving}
+            >
+              {isEditMode ? <X size={16} /> : <Pencil size={16} />}
+              {isEditMode ? 'Cancel editing' : 'Edit bet log'}
+            </button>
+          </div>
+        </div>
+
+        {editableBetRows.length ? (
+          <>
+            {isEditMode ? (
+              <div className="button-row bet-log-actions">
+                <button className="primary-button" onClick={saveBetLogChanges} disabled={isSaving}>
+                  <Save size={16} />
+                  {isSaving ? 'Saving...' : 'Save bet log changes'}
+                </button>
+                <button
+                  className="danger-button"
+                  onClick={deleteSelectedBets}
+                  disabled={isSaving || selectedDeleteCount === 0}
+                >
+                  <Trash2 size={16} />
+                  {selectedDeleteCount > 0 ? `Delete ${selectedDeleteCount} selected` : 'Select bets to delete'}
+                </button>
+              </div>
+            ) : null}
+
+            <div className="table-card raw-table-card">
+              <table>
+                <thead>
+                  <tr>
+                    {isEditMode ? <th>Delete</th> : null}
+                    <th>Bet Date</th>
+                    <th>Batter</th>
+                    <th>Team</th>
+                    <th>Book</th>
+                    <th>Odds</th>
+                    <th>Units</th>
+                    <th>Stake $</th>
+                    <th>Status</th>
+                    <th>Result</th>
+                    <th>P/L</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {editableBetRows.map((bet, index) => (
+                    <tr key={`${bet.batter_name}-${bet.bet_date}-${index}`}>
+                      {isEditMode ? (
+                        <td>
+                          <input
+                            checked={deleteIndexes.includes(index)}
+                            onChange={() => toggleDeleteIndex(index)}
+                            type="checkbox"
+                          />
+                        </td>
+                      ) : null}
+                      <td>
+                        {isEditMode ? (
+                          <input
+                            className="table-input"
+                            value={bet.bet_date ?? ''}
+                            onChange={(event) => updateBetRow(index, 'bet_date', event.target.value)}
+                          />
+                        ) : (
+                          bet.bet_date
+                        )}
+                      </td>
+                      <td>{bet.batter_name}</td>
+                      <td><TeamBadge team={bet.team} /></td>
+                      <td>{bet.sportsbook}</td>
+                      <td>
+                        {isEditMode ? (
+                          <input
+                            className="table-input small-input"
+                            type="number"
+                            value={Number(bet.american_odds)}
+                            onChange={(event) => updateBetRow(index, 'american_odds', Number(event.target.value))}
+                          />
+                        ) : (
+                          formatOdds(bet.american_odds)
+                        )}
+                      </td>
+                      <td>
+                        {isEditMode ? (
+                          <input
+                            className="table-input small-input"
+                            type="number"
+                            step="0.25"
+                            value={Number(bet.stake_units)}
+                            onChange={(event) => updateBetRow(index, 'stake_units', Number(event.target.value))}
+                          />
+                        ) : (
+                          Number(bet.stake_units).toFixed(2)
+                        )}
+                      </td>
+                      <td>
+                        {isEditMode ? (
+                          <input
+                            className="table-input small-input"
+                            type="number"
+                            step="1"
+                            value={Number(bet.stake_dollars)}
+                            onChange={(event) => updateBetRow(index, 'stake_dollars', Number(event.target.value))}
+                          />
+                        ) : (
+                          formatCurrency(Number(bet.stake_dollars))
+                        )}
+                      </td>
+                      <td>
+                        {isEditMode ? (
+                          <select
+                            className="table-input"
+                            value={bet.status}
+                            onChange={(event) => updateBetRow(index, 'status', event.target.value)}
+                          >
+                            <option value="Pending">Pending</option>
+                            <option value="Settled">Settled</option>
+                          </select>
+                        ) : (
+                          <span className={bet.status === 'Settled' ? 'status-badge ok' : 'status-badge warn'}>
+                            {bet.status}
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        {isEditMode ? (
+                          <select
+                            className="table-input"
+                            value={bet.result}
+                            onChange={(event) => updateBetRow(index, 'result', event.target.value)}
+                          >
+                            <option value="Pending">Pending</option>
+                            <option value="Win">Win</option>
+                            <option value="Loss">Loss</option>
+                            <option value="Push/Void">Push/Void</option>
+                          </select>
+                        ) : (
+                          <span className={resultBadgeClass(bet.result)}>{bet.result}</span>
+                        )}
+                      </td>
+                      <td>{formatCurrency(Number(bet.profit_loss_dollars))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <p className="muted">No bets logged yet.</p>
+        )}
+      </section>
+    </>
+  )
+}

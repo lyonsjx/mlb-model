@@ -1,0 +1,124 @@
+# MLB Batter Hit Model
+
+Local MLB batter-hit prediction pipeline and dashboard.
+
+The project imports Statcast/results data, builds derived batter and pitcher
+features, predicts over 0.5 hit probabilities, joins sportsbook odds, writes
+daily reports, and exposes the latest outputs through a FastAPI backend and
+React dashboard.
+
+## Project Layout
+
+- `scripts/` - data import, feature generation, prediction, odds joining, report generation, and daily workflow scripts.
+- `backend/` - shared database configuration and SQLAlchemy engine.
+- `webapp/backend/` - FastAPI app for the dashboard and pipeline actions.
+- `webapp/frontend/` - Vite/React dashboard.
+- `config/` - local dashboard settings, such as bankroll configuration.
+- `data/`, `reports/`, `logs/`, `models/` - generated/local runtime artifacts.
+
+Generated artifacts, local logs, model files, virtual environments, node
+dependencies, and `.env` secrets are intentionally ignored by git.
+
+## Requirements
+
+Python dependencies are pinned in `requirements.txt`. The project expects a
+local `.env` containing the values shown in `.env.example`:
+
+```text
+DATABASE_URL=...
+THE_ODDS_API_KEY=...
+SPORTSGAMEODDS_API_KEY=...
+VITE_API_BASE_URL=http://127.0.0.1:8001
+```
+
+The checked-in scripts assume the project lives at:
+
+```text
+/Users/jameslyons/projects/mlb-model
+```
+
+Several automation scripts and dashboard endpoints use `.venv/bin/python`
+inside that directory.
+
+## Common Commands
+
+Create or refresh the Python environment:
+
+```bash
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+Run the morning data/results update:
+
+```bash
+.venv/bin/python scripts/run_daily_update.py
+```
+
+Generate today's batter-hit card and recommended picks with SportsGameOdds:
+
+```bash
+.venv/bin/python scripts/run_daily_predictions_with_sgo_odds.py
+```
+
+Check pipeline freshness and automation status:
+
+```bash
+.venv/bin/python scripts/check_daily_pipeline_status.py
+```
+
+Run smoke tests:
+
+```bash
+.venv/bin/python -m unittest discover -s tests
+```
+
+Run the API locally:
+
+```bash
+.venv/bin/uvicorn webapp.backend.main:app --reload --port 8001
+```
+
+Run the React dashboard:
+
+```bash
+cd webapp/frontend
+npm install
+npm run dev
+```
+
+## Daily Workflow
+
+The full daily path is:
+
+1. Import yesterday's Statcast data.
+2. Rebuild derived batter/pitcher tables and views.
+3. Evaluate yesterday's predictions and update calibration history.
+4. Import today's posted lineups.
+5. Generate calibrated batter-hit probabilities.
+6. Import SportsGameOdds batter-hit odds.
+7. Join predictions to odds, calculate edge, and write reports.
+8. Create the stricter recommended-picks report.
+
+The latest dashboard files are written under `reports/latest_*`.
+
+## Scheduled Automation
+
+Two `launchd` jobs are the canonical automation path:
+
+- `com.james.mlb-model.db-update` runs at 8:30 AM and executes `scripts/run_daily_update.py`.
+- `com.james.mlb-model.pick-refresh` runs every 15 minutes and executes `scripts/run_if_ready.py`.
+
+`run_if_ready.py` checks lineup readiness before refreshing picks. It keeps per-date state in `logs/lineup_state_YYYY-MM-DD.json`, runs when a game first gets complete posted lineups, retries if a prior lineup-triggered workflow failed, and does one late pregame odds refresh inside 90 minutes of first pitch. When it runs the pick workflow, it calls `scripts/run_daily_predictions_with_sgo_odds.py --skip-db-update` so daytime refreshes do not rebuild the database.
+
+The daily update also syncs `config/bankroll_settings.json` from settled bet-log profit and loss after settlement.
+
+Check automation health with:
+
+```bash
+.venv/bin/python scripts/check_daily_pipeline_status.py
+```
+
+This project is a screening and research tool, not betting advice. Manually
+review odds, lineup status, weather, and late scratches before acting on any
+output.

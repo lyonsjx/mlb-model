@@ -1,0 +1,478 @@
+from datetime import date
+from pathlib import Path
+import argparse
+import sys
+
+import pandas as pd
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+
+from backend.project_paths import PROJECT_ROOT, REPORTS_PATH
+
+project_root = PROJECT_ROOT
+
+TEAM_ABBR_FIXES = {
+    "ARI": "ARI",
+    "ARIZONA": "ARI",
+    "ARIZONA DIAMONDBACKS": "ARI",
+    "ATL": "ATL",
+    "ATLANTA": "ATL",
+    "ATLANTA BRAVES": "ATL",
+    "BAL": "BAL",
+    "BALTIMORE": "BAL",
+    "BALTIMORE ORIOLES": "BAL",
+    "BOS": "BOS",
+    "BOSTON": "BOS",
+    "BOSTON RED SOX": "BOS",
+    "CHC": "CHC",
+    "CHICAGO CUBS": "CHC",
+    "CIN": "CIN",
+    "CINCINNATI": "CIN",
+    "CINCINNATI REDS": "CIN",
+    "CLE": "CLE",
+    "CLEVELAND": "CLE",
+    "CLEVELAND GUARDIANS": "CLE",
+    "COL": "COL",
+    "COLORADO": "COL",
+    "COLORADO ROCKIES": "COL",
+    "CWS": "CWS",
+    "CHW": "CWS",
+    "CHICAGO WHITE SOX": "CWS",
+    "DET": "DET",
+    "DETROIT": "DET",
+    "DETROIT TIGERS": "DET",
+    "HOU": "HOU",
+    "HOUSTON": "HOU",
+    "HOUSTON ASTROS": "HOU",
+    "KC": "KCR",
+    "KCR": "KCR",
+    "KANSAS CITY": "KCR",
+    "KANSAS CITY ROYALS": "KCR",
+    "LAA": "LAA",
+    "ANA": "LAA",
+    "LOS ANGELES ANGELS": "LAA",
+    "LAD": "LAD",
+    "LOS ANGELES DODGERS": "LAD",
+    "MIA": "MIA",
+    "MIAMI": "MIA",
+    "MIAMI MARLINS": "MIA",
+    "MIL": "MIL",
+    "MILWAUKEE": "MIL",
+    "MILWAUKEE BREWERS": "MIL",
+    "MIN": "MIN",
+    "MINNESOTA": "MIN",
+    "MINNESOTA TWINS": "MIN",
+    "NYM": "NYM",
+    "NEW YORK METS": "NYM",
+    "NYY": "NYY",
+    "NEW YORK YANKEES": "NYY",
+    "OAK": "ATH",
+    "ATH": "ATH",
+    "ATHLETICS": "ATH",
+    "AS": "ATH",
+    "A'S": "ATH",
+    "PHI": "PHI",
+    "PHILADELPHIA": "PHI",
+    "PHILADELPHIA PHILLIES": "PHI",
+    "PIT": "PIT",
+    "PITTSBURGH": "PIT",
+    "PITTSBURGH PIRATES": "PIT",
+    "SD": "SDP",
+    "SDP": "SDP",
+    "SAN DIEGO": "SDP",
+    "SAN DIEGO PADRES": "SDP",
+    "SEA": "SEA",
+    "SEATTLE": "SEA",
+    "SEATTLE MARINERS": "SEA",
+    "SF": "SFG",
+    "SFG": "SFG",
+    "SAN FRANCISCO": "SFG",
+    "SAN FRANCISCO GIANTS": "SFG",
+    "STL": "STL",
+    "ST LOUIS": "STL",
+    "ST LOUIS CARDINALS": "STL",
+    "ST. LOUIS": "STL",
+    "ST. LOUIS CARDINALS": "STL",
+    "TB": "TBR",
+    "TBR": "TBR",
+    "TAMPA BAY": "TBR",
+    "TAMPA BAY RAYS": "TBR",
+    "TEX": "TEX",
+    "TEXAS": "TEX",
+    "TEXAS RANGERS": "TEX",
+    "TOR": "TOR",
+    "TORONTO": "TOR",
+    "TORONTO BLUE JAYS": "TOR",
+    "WSH": "WSH",
+    "WAS": "WSH",
+    "WSN": "WSH",
+    "WASHINGTON": "WSH",
+    "WASHINGTON NATIONALS": "WSH",
+}
+
+
+def american_odds_to_implied_probability(american_odds):
+    """
+    Converts American odds into implied probability before vig adjustment.
+    Examples:
+    -250 -> 0.7143
+    +150 -> 0.4000
+    """
+    odds = float(american_odds)
+
+    if odds < 0:
+        return abs(odds) / (abs(odds) + 100)
+
+    return 100 / (odds + 100)
+
+
+def normalize_name(name):
+    """
+    Normalizes player names for a simple CSV join.
+    """
+    if pd.isna(name):
+        return None
+
+    return (
+        str(name)
+        .strip()
+        .lower()
+        .replace(".", "")
+        .replace("'", "")
+        .replace("’", "")
+    )
+
+
+def normalize_team(team):
+    """
+    Normalizes team abbreviations across prediction and odds sources.
+    """
+    if pd.isna(team):
+        return ""
+
+    normalized_team = str(team).strip().upper().replace(".", "")
+    return TEAM_ABBR_FIXES.get(normalized_team, normalized_team)
+
+
+def add_odds_to_predictions(prediction_date, odds_file):
+    predictions_path = REPORTS_PATH / f"batter_hit_predictions_{prediction_date}.csv"
+
+    if not predictions_path.exists():
+        raise FileNotFoundError(
+            f"Prediction report not found: {predictions_path}. Run scripts/run_daily_predictions.py first."
+        )
+
+    odds_path = Path(odds_file)
+
+    if not odds_path.is_absolute():
+        odds_path = project_root / odds_path
+
+    if not odds_path.exists():
+        raise FileNotFoundError(
+            f"Odds file not found: {odds_path}. Create a CSV with columns: "
+            "game_date,batter_name,team,market,line,american_odds,sportsbook"
+        )
+
+    predictions_df = pd.read_csv(predictions_path)
+    odds_df = pd.read_csv(odds_path)
+
+    required_odds_columns = [
+        "game_date",
+        "batter_name",
+        "team",
+        "market",
+        "line",
+        "american_odds",
+        "sportsbook",
+    ]
+
+    missing_columns = [
+        column for column in required_odds_columns
+        if column not in odds_df.columns
+    ]
+
+    if missing_columns:
+        raise ValueError(f"Odds file is missing required columns: {missing_columns}")
+
+    predictions_df["join_batter_name"] = predictions_df["batter_name"].apply(normalize_name)
+    predictions_df["join_team"] = predictions_df["team"].apply(normalize_team)
+    predictions_df["join_opponent"] = predictions_df["opponent"].apply(normalize_team)
+    predictions_df["game_date"] = predictions_df["game_date"].astype(str)
+
+    odds_df["join_batter_name"] = odds_df["batter_name"].apply(normalize_name)
+    odds_df["join_team"] = odds_df["team"].apply(normalize_team)
+    odds_df["game_date"] = odds_df["game_date"].astype(str)
+
+    if "home_team" in odds_df.columns and "away_team" in odds_df.columns:
+        odds_df["join_home_team"] = odds_df["home_team"].apply(normalize_team)
+        odds_df["join_away_team"] = odds_df["away_team"].apply(normalize_team)
+    else:
+        odds_df["join_home_team"] = ""
+        odds_df["join_away_team"] = ""
+
+    odds_rows_before_line_filter = len(odds_df)
+    odds_df["line"] = pd.to_numeric(odds_df["line"], errors="coerce")
+    odds_df = odds_df[odds_df["line"] == 0.5].copy()
+    odds_rows_removed_by_line_filter = odds_rows_before_line_filter - len(odds_df)
+
+    if len(odds_df) == 0:
+        print("No odds rows remain after filtering to line == 0.5.")
+        print("The current model only supports hit/no-hit, which corresponds to over 0.5 hits.")
+        sys.exit()
+
+    odds_df["sportsbook_implied_probability"] = odds_df["american_odds"].apply(
+        american_odds_to_implied_probability
+    )
+
+    odds_df["sportsbook_implied_probability_pct"] = (
+        odds_df["sportsbook_implied_probability"] * 100
+    ).round(1)
+
+    joined_df = predictions_df.merge(
+        odds_df,
+        how="inner",
+        on=["game_date", "join_batter_name"],
+        suffixes=("", "_odds"),
+    )
+
+    matched_rows_before_event_filter = len(joined_df)
+
+    joined_df["same_team_match"] = joined_df["join_team"] == joined_df["join_team_odds"]
+
+    joined_df["event_matchup_matches_prediction"] = (
+        joined_df["same_team_match"]
+        | (
+            (
+                (joined_df["join_team"] == joined_df["join_home_team"])
+                & (joined_df["join_opponent"] == joined_df["join_away_team"])
+            )
+            | (
+                (joined_df["join_team"] == joined_df["join_away_team"])
+                & (joined_df["join_opponent"] == joined_df["join_home_team"])
+            )
+        )
+    )
+
+    joined_df = joined_df[joined_df["event_matchup_matches_prediction"]].copy()
+    matched_rows_removed_by_event_filter = matched_rows_before_event_filter - len(joined_df)
+
+    rows_before_deduplication = len(joined_df)
+    dedupe_keys = [
+        "game_date",
+        "batter_id",
+        "sportsbook",
+        "market",
+        "line",
+        "american_odds",
+    ]
+    available_dedupe_keys = [column for column in dedupe_keys if column in joined_df.columns]
+
+    if available_dedupe_keys:
+        joined_df = joined_df.drop_duplicates(subset=available_dedupe_keys).copy()
+
+    duplicate_rows_removed = rows_before_deduplication - len(joined_df)
+
+    if len(joined_df) == 0:
+        print("No prediction rows matched the odds file after event matchup validation.")
+        print("Check that batter_name, team, opponent, game_date, home_team, and away_team align between predictions and odds.")
+        sys.exit()
+
+    joined_df["model_edge_pct"] = (
+        joined_df["calibrated_hit_probability_pct"]
+        - joined_df["sportsbook_implied_probability_pct"]
+    ).round(1)
+
+    joined_df["missing_batter_features"] = joined_df[
+        [
+            "batter_season_xba_before",
+            "batter_last_7_games_xba",
+            "batter_season_xwoba_before",
+            "batter_last_7_games_xwoba",
+            "batter_season_hard_hit_rate_before",
+            "batter_last_7_games_hard_hit_rate",
+            "batter_season_barrel_rate_before",
+            "batter_last_7_games_barrel_rate",
+            "batter_season_avg_exit_velocity_before",
+            "batter_last_7_games_avg_exit_velocity",
+        ]
+    ].isna().any(axis=1)
+
+    joined_df["missing_pitcher_features"] = joined_df[
+        [
+            "opp_pitcher_season_xba_allowed_before",
+            "opp_pitcher_season_xwoba_allowed_before",
+            "opp_pitcher_season_hard_hit_rate_allowed_before",
+            "opp_pitcher_season_barrel_rate_allowed_before",
+            "opp_pitcher_season_avg_exit_velocity_allowed_before",
+        ]
+    ].isna().any(axis=1)
+
+    joined_df["missing_pitcher_split_features"] = joined_df[
+        [
+            "pitcher_split_xba_allowed_before",
+            "pitcher_split_xwoba_allowed_before",
+            "pitcher_split_hard_hit_rate_allowed_before",
+            "pitcher_split_barrel_rate_allowed_before",
+            "pitcher_split_avg_exit_velocity_allowed_before",
+        ]
+    ].isna().any(axis=1)
+
+    joined_df["data_quality_flag"] = "complete_matchup"
+
+    joined_df.loc[
+        joined_df["missing_batter_features"],
+        "data_quality_flag",
+    ] = "missing_batter_history"
+
+    joined_df.loc[
+        joined_df["missing_pitcher_features"],
+        "data_quality_flag",
+    ] = "missing_pitcher_history"
+
+    joined_df.loc[
+        joined_df["missing_pitcher_split_features"],
+        "data_quality_flag",
+    ] = "missing_pitcher_split"
+
+    joined_df.loc[
+        joined_df["missing_pitcher_features"] & joined_df["missing_pitcher_split_features"],
+        "data_quality_flag",
+    ] = "missing_pitcher_history_and_split"
+
+    output_columns = [
+        "game_date",
+        "batter_id",
+        "batter_name",
+        "team",
+        "opponent",
+        "batting_order",
+        "opposing_starting_pitcher_name",
+        "batter_stand",
+        "matchup_batter_stand",
+        "opposing_starting_pitcher_throws",
+        "market",
+        "line",
+        "sportsbook",
+        "american_odds",
+        "sportsbook_implied_probability_pct",
+        "event_matchup_matches_prediction",
+        "calibrated_hit_probability_pct",
+        "raw_hit_probability_pct",
+        "model_edge_pct",
+        "data_quality_flag",
+        "missing_batter_features",
+        "missing_pitcher_features",
+        "missing_pitcher_split_features",
+        "join_batter_name",
+        "join_team",
+        "join_opponent",
+        "join_home_team",
+        "join_away_team",
+        "same_team_match",
+        "batter_season_xba_before",
+        "batter_last_7_games_xba",
+        "batter_season_xslg_before",
+        "batter_last_7_games_xslg",
+        "batter_season_xwoba_before",
+        "batter_last_7_games_xwoba",
+        "batter_season_hard_hit_rate_before",
+        "batter_last_7_games_hard_hit_rate",
+        "batter_season_barrel_rate_before",
+        "batter_last_7_games_barrel_rate",
+        "batter_season_avg_exit_velocity_before",
+        "batter_last_7_games_avg_exit_velocity",
+        "batter_season_avg_launch_angle_before",
+        "batter_last_7_games_avg_launch_angle",
+        "opp_pitcher_season_xba_allowed_before",
+        "opp_pitcher_last_3_games_xba_allowed",
+        "opp_pitcher_season_xslg_allowed_before",
+        "opp_pitcher_last_3_games_xslg_allowed",
+        "opp_pitcher_season_xwoba_allowed_before",
+        "opp_pitcher_last_3_games_xwoba_allowed",
+        "opp_pitcher_season_hard_hit_rate_allowed_before",
+        "opp_pitcher_last_3_games_hard_hit_rate_allowed",
+        "opp_pitcher_season_barrel_rate_allowed_before",
+        "opp_pitcher_last_3_games_barrel_rate_allowed",
+        "opp_pitcher_season_avg_exit_velocity_allowed_before",
+        "opp_pitcher_last_3_games_avg_exit_velocity_allowed",
+        "opp_pitcher_season_avg_launch_angle_allowed_before",
+        "opp_pitcher_last_3_games_avg_launch_angle_allowed",
+        "batter_split_xba_before",
+        "batter_split_xslg_before",
+        "batter_split_xwoba_before",
+        "batter_split_hard_hit_rate_before",
+        "batter_split_barrel_rate_before",
+        "batter_split_avg_exit_velocity_before",
+        "batter_split_avg_launch_angle_before",
+        "pitcher_split_xba_allowed_before",
+        "pitcher_split_xslg_allowed_before",
+        "pitcher_split_xwoba_allowed_before",
+        "pitcher_split_hard_hit_rate_allowed_before",
+        "pitcher_split_barrel_rate_allowed_before",
+        "pitcher_split_avg_exit_velocity_allowed_before",
+        "pitcher_split_avg_launch_angle_allowed_before",
+    ]
+
+    available_output_columns = [column for column in output_columns if column in joined_df.columns]
+    missing_output_columns = [column for column in output_columns if column not in joined_df.columns]
+
+    if missing_output_columns:
+        print("Warning: these expected output columns were not present and were skipped:")
+        for column in missing_output_columns:
+            print(f"  - {column}")
+        print()
+
+    output_df = (
+        joined_df[available_output_columns]
+        .sort_values("model_edge_pct", ascending=False)
+        .reset_index(drop=True)
+    )
+
+    output_path = REPORTS_PATH / f"batter_hit_predictions_with_odds_{prediction_date}.csv"
+    output_df.to_csv(output_path, index=False)
+
+    print("Matched prediction rows to odds.")
+    print(f"Prediction rows: {len(predictions_df)}")
+    print(f"Odds rows after 0.5-hit filter: {len(odds_df)}")
+    print(f"Odds rows removed because line was not 0.5: {odds_rows_removed_by_line_filter}")
+    print(f"Matched rows before event matchup filter: {matched_rows_before_event_filter}")
+    print(f"Matched rows removed by event matchup filter: {matched_rows_removed_by_event_filter}")
+    print(f"Duplicate matched rows removed: {duplicate_rows_removed}")
+    print(f"Matched rows: {len(output_df)}")
+    print()
+
+    print("Top model edges")
+    print("=" * 120)
+    print(output_df.head(30).to_string(index=False))
+    print()
+
+    complete_matchup_df = output_df[output_df["data_quality_flag"] == "complete_matchup"]
+
+    print("Top complete-matchup model edges")
+    print("=" * 120)
+
+    if len(complete_matchup_df) == 0:
+        print("No complete-matchup rows found.")
+    else:
+        print(complete_matchup_df.head(30).to_string(index=False))
+
+    print()
+
+    print(f"Saved odds report to: {output_path}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--date",
+        default=date.today().strftime("%Y-%m-%d"),
+        help="Prediction date in YYYY-MM-DD format. Defaults to today.",
+    )
+    parser.add_argument(
+        "--odds-file",
+        default="data/batter_hit_odds.csv",
+        help="Path to odds CSV. Defaults to data/batter_hit_odds.csv.",
+    )
+    args = parser.parse_args()
+
+    add_odds_to_predictions(args.date, args.odds_file)

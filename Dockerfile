@@ -1,0 +1,25 @@
+FROM node:22-slim AS frontend-builder
+
+WORKDIR /app/webapp/frontend
+
+COPY webapp/frontend/package*.json ./
+RUN npm ci
+
+COPY webapp/frontend ./
+RUN npm run build
+
+
+FROM python:3.12-slim AS app
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+COPY --from=frontend-builder /app/webapp/frontend/dist ./webapp/frontend/dist
+
+CMD uvicorn webapp.backend.main:app --host 0.0.0.0 --port ${PORT:-8000}

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.james.mlb-model.pick-refresh</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/jameslyons/projects/mlb-model/.venv/bin/python</string>
+    <string>scripts/run_if_ready.py</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>/Users/jameslyons/projects/mlb-model</string>
+
+  <key>StartInterval</key>
+  <integer>900</integer>
+
+  <key>StandardOutPath</key>
+  <string>/Users/jameslyons/projects/mlb-model/logs/pick_refresh.out.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>/Users/jameslyons/projects/mlb-model/logs/pick_refresh.err.log</string>
+
+  <key>RunAtLoad</key>
+  <false/>
+</dict>
+</plist>

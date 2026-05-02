@@ -1,0 +1,34 @@
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# JavaScript
+node_modules/
+dist/
+build/
+
+# Generated local artifacts
+config/bankroll_settings.json
+logs/
+data/*.csv
+reports/*.csv
+reports/*.md
+models/*.joblib
+!models/batter_hit_combined_matchup_logistic_regression.joblib
+
+# Exploratory notebooks may contain local debug output.
+notebooks/
+
+# Local/editor noise
+.DS_Store
+.idea/
+.vscode/
