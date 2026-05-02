@@ -1,0 +1,18 @@
+game_date,batter_id,batter_name,team,opponent,batting_order,opposing_starting_pitcher_name,sportsbook,american_odds,sportsbook_implied_probability_pct,calibrated_hit_probability_pct,raw_hit_probability_pct,model_edge_pct,data_quality_flag,event_matchup_matches_prediction,available_books_count,other_books
+2026-04-29,672640,Otto Lopez,MIA,LAD,3,Tyler Glasnow,betmgm,-175,63.6,74.4,76.8,10.8,complete_matchup,True,5,espnbet -190 edge 8.9%; bovada -200 edge 7.7%; draftkings -215 edge 6.1%; fanduel -220 edge 5.6%
+2026-04-29,592518,Manny Machado,SD,CHC,3,Jameson Taillon,espnbet,-190,65.5,75.9,78.5,10.4,complete_matchup,True,5,fanduel -200 edge 9.2%; bovada -204 edge 8.8%; draftkings -212 edge 8.0%; betmgm -220 edge 7.1%
+2026-04-29,647304,Josh Naylor,SEA,MIN,4,Taj Bradley,espnbet,-200,66.7,74.1,76.4,7.4,complete_matchup,True,4,betmgm -200 edge 7.4%; fanduel -220 edge 5.3%; draftkings -241 edge 3.4%
+2026-04-29,592206,Nick Castellanos,SD,CHC,8,Jameson Taillon,betmgm,-155,60.8,67.7,69.4,6.9,complete_matchup,True,2,fanduel -170 edge 4.7%
+2026-04-29,669364,Xavier Edwards,MIA,LAD,4,Tyler Glasnow,espnbet,-190,65.5,71.9,73.9,6.4,complete_matchup,True,5,bovada -196 edge 5.7%; betmgm -200 edge 5.2%; fanduel -200 edge 5.2%; draftkings -202 edge 5.0%
+2026-04-29,691406,Junior Caminero,TB,CLE,2,Gavin Williams,espnbet,-200,66.7,72.4,74.6,5.7,complete_matchup,True,4,betmgm -200 edge 5.7%; bovada -217 edge 3.9%; fanduel -220 edge 3.6%
+2026-04-29,608070,José Ramírez,CLE,TB,3,Drew Rasmussen,espnbet,-190,65.5,70.2,71.8,4.7,complete_matchup,True,3,betmgm -190 edge 4.7%; bovada -200 edge 3.5%
+2026-04-29,663656,Kyle Tucker,LAD,MIA,4,Sandy Alcantara,betmgm,-190,65.5,70.1,72.2,4.6,complete_matchup,True,3,espnbet -190 edge 4.6%; bovada -200 edge 3.4%
+2026-04-29,677594,Julio Rodríguez,SEA,MIN,3,Taj Bradley,fanduel,-240,70.6,75.2,77.7,4.6,complete_matchup,True,3,espnbet -250 edge 3.8%; draftkings -251 edge 3.7%
+2026-04-29,680757,Steven Kwan,CLE,TB,1,Drew Rasmussen,espnbet,-190,65.5,69.9,71.7,4.4,complete_matchup,True,2,fanduel -200 edge 3.2%
+2026-04-29,641487,J.P. Crawford,SEA,MIN,1,Taj Bradley,draftkings,-171,63.1,67.5,68.9,4.4,complete_matchup,True,3,espnbet -180 edge 3.2%; bovada -182 edge 3.0%
+2026-04-29,665487,Fernando Tatis Jr.,SD,CHC,2,Jameson Taillon,betmgm,-275,73.3,77.7,80.5,4.4,complete_matchup,True,1,
+2026-04-29,668227,Randy Arozarena,SEA,MIN,5,Taj Bradley,betmgm,-165,62.3,66.4,67.7,4.1,complete_matchup,True,1,
+2026-04-29,650490,Yandy Díaz,TB,CLE,4,Gavin Williams,betmgm,-200,66.7,70.6,72.6,3.9,complete_matchup,True,2,espnbet -200 edge 3.9%
+2026-04-29,681393,Connor Norby,MIA,LAD,6,Tyler Glasnow,betmgm,-120,54.5,57.9,57.8,3.4,complete_matchup,True,1,
+2026-04-29,686797,Brooks Lee,MIN,SEA,8,George Kirby,betmgm,-155,60.8,64.0,64.7,3.2,complete_matchup,True,1,
+2026-04-29,701538,Jackson Merrill,SD,CHC,1,Jameson Taillon,espnbet,-220,68.8,71.9,74.3,3.1,complete_matchup,True,1,

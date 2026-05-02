@@ -1,0 +1,12 @@
+game_date,game_pk,game_status,away_team,home_team,away_lineup_posted,home_lineup_posted,any_lineup_posted,both_lineups_posted,posted_lineup_teams_count,away_batters_imported,home_batters_imported
+2026-04-30,824929,Final,DET,ATL,True,True,True,True,2,9,9
+2026-04-30,824848,Final,HOU,BAL,True,True,True,True,2,9,9
+2026-04-30,824850,In Progress,HOU,BAL,True,True,True,True,2,9,9
+2026-04-30,823391,Final,STL,PIT,True,True,True,True,2,9,9
+2026-04-30,823472,Final,SF,PHI,True,True,True,True,2,9,9
+2026-04-30,823471,In Progress,SF,PHI,True,True,True,True,2,9,9
+2026-04-30,824524,Final,COL,CIN,True,True,True,True,2,9,9
+2026-04-30,823634,Final,WSH,NYM,True,True,True,True,2,9,9
+2026-04-30,823795,Final,AZ,MIL,True,True,True,True,2,9,9
+2026-04-30,825016,Final,KC,ATH,True,True,True,True,2,9,9
+2026-04-30,823714,Pre-Game,TOR,MIN,True,True,True,True,2,9,9

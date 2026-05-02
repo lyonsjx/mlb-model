@@ -1,0 +1,13 @@
+game_date,batter_id,batter_name,team,opponent,batting_order,opposing_starting_pitcher_name,sportsbook,american_odds,sportsbook_implied_probability_pct,calibrated_hit_probability_pct,raw_hit_probability_pct,model_edge_pct,data_quality_flag,event_matchup_matches_prediction,available_books_count,other_books
+2026-04-27,596115,Trevor Story,BOS,TOR,5,Dylan Cease,betmgm,-130,56.5,69.5,71.4,13.0,complete_matchup,True,6,espnbet -130 edge 13.0%; caesars -136 edge 11.9%; bovada -141 edge 11.0%; draftkings -152 edge 9.2%; fanduel -160 edge 8.0%
+2026-04-27,678882,Ceddanne Rafaela,BOS,TOR,7,Dylan Cease,betmgm,-140,58.3,68.3,69.7,10.0,complete_matchup,True,6,espnbet -140 edge 10.0%; fanduel -145 edge 9.1%; caesars -145 edge 9.1%; bovada -147 edge 8.8%; draftkings -175 edge 4.7%
+2026-04-27,680776,Jarren Duran,BOS,TOR,1,Dylan Cease,fanduel,-165,62.3,71.7,74.0,9.4,complete_matchup,True,6,espnbet -165 edge 9.4%; bovada -175 edge 8.1%; caesars -179 edge 7.5%; draftkings -181 edge 7.3%; betmgm -185 edge 6.8%
+2026-04-27,670764,Taylor Walls,TB,CLE,9,Parker Messick,betmgm,-110,52.4,60.8,61.2,8.4,complete_matchup,True,6,fanduel -110 edge 8.4%; bovada -111 edge 8.2%; caesars -113 edge 7.7%; draftkings -114 edge 7.5%; espnbet -115 edge 7.3%
+2026-04-27,605137,Josh Bell,MIN,SEA,4,Luis Castillo,espnbet,-190,65.5,73.7,75.8,8.2,complete_matchup,True,6,betmgm -190 edge 8.2%; bovada -208 edge 6.2%; caesars -213 edge 5.6%; draftkings -230 edge 4.0%; fanduel -230 edge 4.0%
+2026-04-27,665966,Carlos Narváez,BOS,TOR,8,Dylan Cease,bovada,100,50.0,57.2,56.5,7.2,complete_matchup,True,6,betmgm +100 edge 7.2%; fanduel +100 edge 7.2%; espnbet +100 edge 7.2%; caesars -103 edge 6.5%; draftkings -107 edge 5.5%
+2026-04-27,691406,Junior Caminero,TB,CLE,3,Parker Messick,betmgm,-250,71.4,78.3,81.3,6.9,complete_matchup,True,1,
+2026-04-27,670242,Matt Wallner,MIN,SEA,8,Luis Castillo,draftkings,-118,54.1,59.7,59.8,5.6,complete_matchup,True,6,fanduel -120 edge 5.2%; bovada -122 edge 4.7%; caesars -124 edge 4.3%; betmgm -125 edge 4.1%; espnbet -130 edge 3.2%
+2026-04-27,686797,Brooks Lee,MIN,SEA,2,Luis Castillo,espnbet,-180,64.3,69.9,71.5,5.6,complete_matchup,True,5,draftkings -194 edge 3.9%; fanduel -195 edge 3.8%; caesars -197 edge 3.6%; bovada -200 edge 3.2%
+2026-04-27,665019,Kody Clemens,MIN,SEA,6,Luis Castillo,betmgm,-150,60.0,64.3,65.0,4.3,complete_matchup,True,3,espnbet -150 edge 4.3%; draftkings -151 edge 4.1%
+2026-04-27,664040,Brandon Lowe,PIT,STL,2,Dustin May,betmgm,-190,65.5,69.4,71.7,3.9,complete_matchup,True,1,
+2026-04-27,663616,Trevor Larnach,MIN,SEA,3,Luis Castillo,espnbet,-180,64.3,67.8,69.2,3.5,complete_matchup,True,1,

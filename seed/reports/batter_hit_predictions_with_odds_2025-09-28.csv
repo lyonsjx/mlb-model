@@ -1,0 +1,4 @@
+game_date,batter_name,team,opponent,batting_order,opposing_starting_pitcher_name,batter_stand,matchup_batter_stand,opposing_starting_pitcher_throws,market,line,sportsbook,american_odds,sportsbook_implied_probability_pct,calibrated_hit_probability_pct,raw_hit_probability_pct,model_edge_pct,batter_season_xwoba_before,batter_last_7_games_xwoba,opp_pitcher_season_xwoba_allowed_before,pitcher_split_xwoba_allowed_before
+2025-09-28,Xavier Edwards,MIA,NYM,1,Sean Manaea,S,R,L,over_hits,0.5,DraftKings,-210,67.7,78.7,81.7,11.0,0.2893020819628972,0.3082183333333333,0.3089240422026418,0.3124222803237258
+2025-09-28,Francisco Lindor,NYM,MIA,1,Edward Cabrera,S,L,R,over_hits,0.5,FanDuel,-220,68.8,78.4,81.4,9.6,0.3445381666009226,0.4896584446170587,0.3138496943387705,0.3418709084666476
+2025-09-28,José Ramírez,CLE,TEX,3,Patrick Corbin,S,R,L,over_hits,0.5,FanDuel,-250,71.4,80.4,83.5,9.0,0.3395764539441317,0.3793966492346939,0.3408084731710816,0.3382459133949558

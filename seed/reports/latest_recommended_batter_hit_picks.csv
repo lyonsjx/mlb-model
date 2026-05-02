@@ -1,0 +1,2 @@
+game_date,batter_id,batter_name,team,opponent,batting_order,opposing_starting_pitcher_name,sportsbook,american_odds,sportsbook_implied_probability_pct,calibrated_hit_probability_pct,raw_hit_probability_pct,model_edge_pct,data_quality_flag,event_matchup_matches_prediction,available_books_count,other_books
+2026-05-02,682663,Agustín Ramírez,MIA,PHI,6,Andrew Painter,espnbet,-180,64.3,77.4,80.6,13.1,missing_pitcher_split,True,6,draftkings -185 edge 12.5%; bovada -189 edge 12.0%; betmgm -190 edge 11.9%; caesars -193 edge 11.5%; fanduel -200 edge 10.7%

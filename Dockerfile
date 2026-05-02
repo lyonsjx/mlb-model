@@ -21,5 +21,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 COPY --from=frontend-builder /app/webapp/frontend/dist ./webapp/frontend/dist
+RUN mkdir -p data reports \
+  && if [ -d seed/data ]; then cp -R seed/data/. data/; fi \
+  && if [ -d seed/reports ]; then cp -R seed/reports/. reports/; fi
 
 CMD uvicorn webapp.backend.main:app --host 0.0.0.0 --port ${PORT:-8000}

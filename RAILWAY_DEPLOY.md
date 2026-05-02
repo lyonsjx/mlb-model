@@ -60,6 +60,8 @@ python scripts/run_if_ready.py --force
 
 The model file `models/batter_hit_combined_matchup_logistic_regression.joblib` must be present in the deployed repo.
 
+The Docker image also seeds recent local `data/` and `reports/` artifacts from `seed/` so the hosted dashboard starts with recent history instead of an empty report directory.
+
 ## Local Checks
 
 ```bash

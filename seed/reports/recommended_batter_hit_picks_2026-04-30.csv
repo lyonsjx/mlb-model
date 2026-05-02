@@ -1,0 +1,15 @@
+game_date,batter_id,batter_name,team,opponent,batting_order,opposing_starting_pitcher_name,sportsbook,american_odds,sportsbook_implied_probability_pct,calibrated_hit_probability_pct,raw_hit_probability_pct,model_edge_pct,data_quality_flag,event_matchup_matches_prediction,available_books_count,other_books
+2026-04-30,671218,Heliot Ramos,SF,PHI,1,Cristopher Sánchez,betmgm,-165,62.3,72.5,75.0,10.2,complete_matchup,True,6,fanduel -170 edge 9.5%; espnbet -190 edge 7.0%; bovada -192 edge 6.7%; caesars -200 edge 5.8%; draftkings -220 edge 3.7%
+2026-04-30,642715,Willy Adames,SF,PHI,6,Cristopher Sánchez,betmgm,-135,57.4,67.4,69.0,10.0,complete_matchup,True,5,espnbet -140 edge 9.1%; caesars -148 edge 7.7%; draftkings -148 edge 7.7%; bovada -152 edge 7.1%
+2026-04-30,646240,Rafael Devers,SF,PHI,5,Cristopher Sánchez,betmgm,-135,57.4,65.7,67.2,8.3,complete_matchup,True,5,espnbet -140 edge 7.4%; caesars -141 edge 7.2%; bovada -149 edge 5.9%; draftkings -152 edge 5.4%
+2026-04-30,656941,Kyle Schwarber,PHI,SF,2,Logan Webb,betmgm,-150,60.0,67.7,69.1,7.7,complete_matchup,True,5,bovada -164 edge 5.6%; espnbet -165 edge 5.4%; caesars -170 edge 4.7%; fanduel -175 edge 4.1%
+2026-04-30,666969,Adolis García,PHI,SF,4,Logan Webb,draftkings,-161,61.7,68.9,71.1,7.2,complete_matchup,True,6,fanduel -165 edge 6.6%; bovada -169 edge 6.1%; betmgm -175 edge 5.3%; caesars -176 edge 5.1%; espnbet -180 edge 4.6%
+2026-04-30,543760,Marcus Semien,NYM,WSH,6,Miles Mikolas,betmgm,-185,64.9,71.8,74.0,6.9,complete_matchup,True,6,espnbet -190 edge 6.3%; bovada -204 edge 4.7%; caesars -209 edge 4.2%; draftkings -220 edge 3.0%; fanduel -220 edge 3.0%
+2026-04-30,682928,CJ Abrams,WSH,NYM,4,Freddy Peralta,espnbet,-140,58.3,64.8,66.1,6.5,complete_matchup,True,4,caesars -148 edge 5.1%; betmgm -150 edge 4.8%; bovada -161 edge 3.1%
+2026-04-30,607208,Trea Turner,PHI,SF,1,Logan Webb,espnbet,-250,71.4,77.2,80.4,5.8,complete_matchup,True,4,caesars -260 edge 5.0%; fanduel -260 edge 5.0%; draftkings -269 edge 4.3%
+2026-04-30,670770,TJ Friedl,CIN,COL,1,Michael Lorenzen,betmgm,-190,65.5,70.4,72.5,4.9,complete_matchup,True,3,espnbet -200 edge 3.7%; bovada -204 edge 3.3%
+2026-04-30,693304,Nick Gonzales,PIT,STL,5,Hunter Dobbins,espnbet,-200,66.7,71.5,73.8,4.8,complete_matchup,True,1,
+2026-04-30,665742,Juan Soto,NYM,WSH,2,Miles Mikolas,espnbet,-240,70.6,75.0,77.3,4.4,complete_matchup,True,5,bovada -244 edge 4.1%; draftkings -244 edge 4.1%; betmgm -250 edge 3.6%; caesars -250 edge 3.6%
+2026-04-30,664040,Brandon Lowe,PIT,STL,2,Hunter Dobbins,espnbet,-200,66.7,71.0,73.2,4.3,complete_matchup,True,5,betmgm -200 edge 4.3%; bovada -204 edge 3.9%; caesars -209 edge 3.4%; fanduel -210 edge 3.3%
+2026-04-30,673237,Yainer Diaz,HOU,BAL,6,Chris Bassitt,espnbet,-200,66.7,71.0,73.1,4.3,complete_matchup,True,1,
+2026-04-30,679529,Spencer Torkelson,DET,ATL,5,Bryce Elder,fanduel,-150,60.0,63.2,63.9,3.2,complete_matchup,True,1,

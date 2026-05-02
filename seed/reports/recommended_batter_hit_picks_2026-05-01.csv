@@ -1,0 +1,2 @@
+game_date,batter_id,batter_name,team,opponent,batting_order,opposing_starting_pitcher_name,sportsbook,american_odds,sportsbook_implied_probability_pct,calibrated_hit_probability_pct,raw_hit_probability_pct,model_edge_pct,data_quality_flag,event_matchup_matches_prediction,available_books_count,other_books
+2026-05-01,668939,Adley Rutschman,BAL,NYY,3,Will Warren,DraftKings,-184,64.8,67.8,68.2,3.0,complete_matchup,True,1,

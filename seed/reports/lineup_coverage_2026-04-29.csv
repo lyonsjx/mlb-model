@@ -1,0 +1,16 @@
+game_date,game_pk,game_status,away_team,home_team,away_lineup_posted,home_lineup_posted,any_lineup_posted,both_lineups_posted,posted_lineup_teams_count,away_batters_imported,home_batters_imported
+2026-04-29,824445,Delayed Start,TB,CLE,True,True,True,True,2,9,9
+2026-04-29,824608,Warmup,LAA,CWS,True,True,True,True,2,9,9
+2026-04-29,823717,Pre-Game,SEA,MIN,True,True,True,True,2,9,9
+2026-04-29,822907,Pre-Game,NYY,TEX,True,True,True,True,2,9,9
+2026-04-29,822821,Pre-Game,BOS,TOR,True,True,True,True,2,9,9
+2026-04-29,823958,Pre-Game,MIA,LAD,True,True,True,True,2,9,9
+2026-04-29,823312,Pre-Game,CHC,SD,True,True,True,True,2,9,9
+2026-04-29,824850,Scheduled,HOU,BAL,False,False,False,False,0,0,0
+2026-04-29,824525,Pre-Game,COL,CIN,True,False,True,False,1,9,0
+2026-04-29,823392,Scheduled,STL,PIT,False,False,False,False,0,0,0
+2026-04-29,823471,Scheduled,SF,PHI,False,False,False,False,0,0,0
+2026-04-29,823633,Scheduled,WSH,NYM,False,False,False,False,0,0,0
+2026-04-29,824930,Scheduled,DET,ATL,False,False,False,False,0,0,0
+2026-04-29,823796,Scheduled,AZ,MIL,False,False,False,False,0,0,0
+2026-04-29,825015,Scheduled,KC,ATH,False,False,False,False,0,0,0

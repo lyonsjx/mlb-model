@@ -1,0 +1,172 @@
+# Batter Hit Feature Table
+
+Source file: `/Users/jameslyons/projects/mlb-model/reports/latest_batter_hit_prediction_results.csv`
+
+Rows: 407
+Columns: 154
+
+## Identity / Context Columns
+
+- `game_date`
+- `batter_id`
+- `batter_name`
+- `team`
+- `opponent`
+- `batting_order`
+- `batter_stand`
+- `matchup_batter_stand`
+- `opposing_starting_pitcher_name`
+- `opposing_starting_pitcher_throws`
+
+## Base Source Feature Columns
+
+- `batter_season_xwoba_before`
+- `batter_last_7_games_xwoba`
+- `batter_season_xba_before`
+- `batter_last_7_games_xba`
+- `batter_season_hard_hit_rate_before`
+- `batter_last_7_games_hard_hit_rate`
+- `batter_season_barrel_rate_before`
+- `batter_last_7_games_barrel_rate`
+- `batter_season_avg_exit_velocity_before`
+- `batter_last_7_games_avg_exit_velocity`
+- `opp_pitcher_season_xwoba_allowed_before`
+- `pitcher_split_xwoba_allowed_before`
+- `opp_pitcher_season_xba_allowed_before`
+- `pitcher_split_xba_allowed_before`
+- `opp_pitcher_season_hard_hit_rate_allowed_before`
+- `pitcher_split_hard_hit_rate_allowed_before`
+- `opp_pitcher_season_barrel_rate_allowed_before`
+- `pitcher_split_barrel_rate_allowed_before`
+- `opp_pitcher_season_avg_exit_velocity_allowed_before`
+- `pitcher_split_avg_exit_velocity_allowed_before`
+
+## Target Columns
+
+- `actual_hit`
+
+## Derived Feature Columns
+
+- `source_results_file`
+- `batter_recent_avg_exit_velocity_10game_avg`
+- `batter_recent_avg_exit_velocity_3game_avg`
+- `batter_recent_avg_exit_velocity_3game_std`
+- `batter_recent_avg_exit_velocity_5game_avg`
+- `batter_recent_avg_exit_velocity_5game_std`
+- `batter_recent_avg_exit_velocity_trend_3_vs_10`
+- `batter_recent_barrel_rate_10game_avg`
+- `batter_recent_barrel_rate_3game_avg`
+- `batter_recent_barrel_rate_3game_std`
+- `batter_recent_barrel_rate_5game_avg`
+- `batter_recent_barrel_rate_5game_std`
+- `batter_recent_barrel_rate_trend_3_vs_10`
+- `batter_recent_hard_hit_rate_10game_avg`
+- `batter_recent_hard_hit_rate_3game_avg`
+- `batter_recent_hard_hit_rate_3game_std`
+- `batter_recent_hard_hit_rate_5game_avg`
+- `batter_recent_hard_hit_rate_5game_std`
+- `batter_recent_hard_hit_rate_trend_3_vs_10`
+- `batter_recent_vs_season_avg_exit_velocity_gap`
+- `batter_recent_vs_season_barrel_rate_gap`
+- `batter_recent_vs_season_hard_hit_rate_gap`
+- `batter_recent_vs_season_xba_gap`
+- `batter_recent_vs_season_xwoba_gap`
+- `batter_recent_weighted_avg_exit_velocity`
+- `batter_recent_weighted_barrel_rate`
+- `batter_recent_weighted_hard_hit_rate`
+- `batter_recent_weighted_xba`
+- `batter_recent_weighted_xwoba`
+- `batter_recent_xba_10game_avg`
+- `batter_recent_xba_3game_avg`
+- `batter_recent_xba_3game_std`
+- `batter_recent_xba_5game_avg`
+- `batter_recent_xba_5game_std`
+- `batter_recent_xba_trend_3_vs_10`
+- `batter_recent_xwoba_10game_avg`
+- `batter_recent_xwoba_3game_avg`
+- `batter_recent_xwoba_3game_std`
+- `batter_recent_xwoba_5game_avg`
+- `batter_recent_xwoba_5game_std`
+- `batter_recent_xwoba_trend_3_vs_10`
+- `batter_season_avg_exit_velocity_10game_avg`
+- `batter_season_avg_exit_velocity_3game_avg`
+- `batter_season_avg_exit_velocity_3game_std`
+- `batter_season_avg_exit_velocity_5game_avg`
+- `batter_season_avg_exit_velocity_5game_std`
+- `batter_season_avg_exit_velocity_trend_3_vs_10`
+- `batter_season_barrel_rate_10game_avg`
+- `batter_season_barrel_rate_3game_avg`
+- `batter_season_barrel_rate_3game_std`
+- `batter_season_barrel_rate_5game_avg`
+- `batter_season_barrel_rate_5game_std`
+- `batter_season_barrel_rate_trend_3_vs_10`
+- `batter_season_hard_hit_rate_10game_avg`
+- `batter_season_hard_hit_rate_3game_avg`
+- `batter_season_hard_hit_rate_3game_std`
+- `batter_season_hard_hit_rate_5game_avg`
+- `batter_season_hard_hit_rate_5game_std`
+- `batter_season_hard_hit_rate_trend_3_vs_10`
+- `batter_season_xba_10game_avg`
+- `batter_season_xba_3game_avg`
+- `batter_season_xba_3game_std`
+- `batter_season_xba_5game_avg`
+- `batter_season_xba_5game_std`
+- `batter_season_xba_trend_3_vs_10`
+- `batter_season_xwoba_10game_avg`
+- `batter_season_xwoba_3game_avg`
+- `batter_season_xwoba_3game_std`
+- `batter_season_xwoba_5game_avg`
+- `batter_season_xwoba_5game_std`
+- `batter_season_xwoba_trend_3_vs_10`
+- `is_bottom_4_batter`
+- `is_top_3_batter`
+- `is_top_5_batter`
+- `matchup_batter_recent_vs_pitcher_season_xba_minus`
+- `matchup_batter_recent_vs_pitcher_season_xba_plus`
+- `matchup_batter_recent_vs_pitcher_season_xba_times`
+- `matchup_batter_recent_vs_pitcher_season_xwoba_minus`
+- `matchup_batter_recent_vs_pitcher_season_xwoba_plus`
+- `matchup_batter_recent_vs_pitcher_season_xwoba_times`
+- `matchup_batter_recent_vs_pitcher_split_avg_exit_velocity_minus`
+- `matchup_batter_recent_vs_pitcher_split_avg_exit_velocity_plus`
+- `matchup_batter_recent_vs_pitcher_split_avg_exit_velocity_times`
+- `matchup_batter_recent_vs_pitcher_split_barrel_rate_minus`
+- `matchup_batter_recent_vs_pitcher_split_barrel_rate_plus`
+- `matchup_batter_recent_vs_pitcher_split_barrel_rate_times`
+- `matchup_batter_recent_vs_pitcher_split_hard_hit_rate_minus`
+- `matchup_batter_recent_vs_pitcher_split_hard_hit_rate_plus`
+- `matchup_batter_recent_vs_pitcher_split_hard_hit_rate_times`
+- `matchup_batter_recent_vs_pitcher_split_xba_minus`
+- `matchup_batter_recent_vs_pitcher_split_xba_plus`
+- `matchup_batter_recent_vs_pitcher_split_xba_times`
+- `matchup_batter_recent_vs_pitcher_split_xwoba_minus`
+- `matchup_batter_recent_vs_pitcher_split_xwoba_plus`
+- `matchup_batter_recent_vs_pitcher_split_xwoba_times`
+- `matchup_batter_season_vs_pitcher_season_xba_minus`
+- `matchup_batter_season_vs_pitcher_season_xba_plus`
+- `matchup_batter_season_vs_pitcher_season_xba_times`
+- `matchup_batter_season_vs_pitcher_season_xwoba_minus`
+- `matchup_batter_season_vs_pitcher_season_xwoba_plus`
+- `matchup_batter_season_vs_pitcher_season_xwoba_times`
+- `matchup_batter_season_vs_pitcher_split_xba_minus`
+- `matchup_batter_season_vs_pitcher_split_xba_plus`
+- `matchup_batter_season_vs_pitcher_split_xba_times`
+- `matchup_batter_season_vs_pitcher_split_xwoba_minus`
+- `matchup_batter_season_vs_pitcher_split_xwoba_plus`
+- `matchup_batter_season_vs_pitcher_split_xwoba_times`
+- `pitcher_avg_exit_velocity_allowed_split_minus_season`
+- `pitcher_avg_exit_velocity_allowed_weighted`
+- `pitcher_barrel_rate_allowed_split_minus_season`
+- `pitcher_barrel_rate_allowed_weighted`
+- `pitcher_hard_hit_rate_allowed_split_minus_season`
+- `pitcher_hard_hit_rate_allowed_weighted`
+- `pitcher_is_contact_friendly`
+- `pitcher_is_contact_suppressor`
+- `pitcher_split_is_contact_friendly`
+- `pitcher_split_is_contact_suppressor`
+- `pitcher_xba_allowed_split_minus_season`
+- `pitcher_xba_allowed_weighted`
+- `pitcher_xwoba_allowed_split_minus_season`
+- `pitcher_xwoba_allowed_weighted`
+- `platoon_advantage`
+- `same_hand_matchup`
