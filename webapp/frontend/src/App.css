@@ -838,7 +838,8 @@ h3 {
   display: none;
 }
 
-.already-logged-panel {
+.already-logged-panel,
+.manual-bet-panel {
   display: grid;
   gap: 12px;
   margin: 14px 0;
@@ -848,10 +849,15 @@ h3 {
   background: var(--bg-subtle);
 }
 
-.already-logged-panel p {
+.already-logged-panel p,
+.manual-bet-panel p {
   margin: 3px 0 0;
   color: var(--text-muted);
   font-size: 0.82rem;
+}
+
+.manual-bet-grid {
+  margin-top: 0;
 }
 
 .already-logged-list {
