@@ -25,6 +25,42 @@ import { formatCurrency, formatOdds, formatPercent, getLocalDateString } from '.
 import { getPickConfidence } from '../lib/pickConfidence'
 import type { BetLogRow, BetSummary, PickRow } from '../types/dashboard'
 
+type BetIdentityInput = {
+  gameDate?: string | null
+  batterId?: string | number | null
+  batterName?: string | null
+  team?: string | null
+  sportsbook?: string | null
+  market?: string | null
+  line?: string | number | null
+  americanOdds?: string | number | null
+}
+
+function betIdentity({
+  gameDate,
+  batterId,
+  batterName,
+  team,
+  sportsbook,
+  market,
+  line,
+  americanOdds,
+}: BetIdentityInput) {
+  return [
+    gameDate ?? '',
+    batterId ? String(batterId) : batterName ?? '',
+    team ?? '',
+    sportsbook ?? '',
+    market ?? 'over_hits',
+    Number(line ?? 0.5),
+    Number(americanOdds ?? 0),
+  ].join('|')
+}
+
+function pickKey(pick: PickRow, index: number) {
+  return `${pick.batter_id ?? pick.batter_name}-${pick.team}-${pick.sportsbook}-${pick.american_odds}-${index}`
+}
+
 export default function BetTrackingPage({
   picks,
   betRows,
@@ -60,21 +96,57 @@ export default function BetTrackingPage({
     setIsEditMode(false)
   }, [betRows])
 
-  const sortedPicks = useMemo(
-    () => [...picks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
-    [picks],
+  const loggedBetKeys = useMemo(
+    () =>
+      new Set(
+        betRows.map((bet) =>
+          betIdentity({
+            gameDate: bet.game_date,
+            batterId: bet.batter_id,
+            batterName: bet.batter_name,
+            team: bet.team,
+            sportsbook: bet.sportsbook,
+            market: bet.market,
+            line: bet.line,
+            americanOdds: bet.american_odds,
+          }),
+        ),
+      ),
+    [betRows],
   )
-  const watchlistPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Watchlist').length
-  const selectedPickCount = selectedKeys.length
-  const selectedDeleteCount = deleteIndexes.length
 
-  function pickKey(pick: PickRow, index: number) {
-    return `${pick.batter_id ?? pick.batter_name}-${pick.team}-${pick.sportsbook}-${pick.american_odds}-${index}`
-  }
+  const visiblePicks = useMemo(
+    () =>
+      picks.filter(
+        (pick) =>
+          !loggedBetKeys.has(
+            betIdentity({
+              gameDate: pick.game_date,
+              batterId: pick.batter_id,
+              batterName: pick.batter_name,
+              team: pick.team,
+              sportsbook: pick.sportsbook,
+              market: pick.market,
+              line: pick.line,
+              americanOdds: pick.american_odds,
+            }),
+          ),
+      ),
+    [loggedBetKeys, picks],
+  )
+
+  const sortedPicks = useMemo(
+    () => [...visiblePicks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
+    [visiblePicks],
+  )
+  const hiddenLoggedPickCount = picks.length - visiblePicks.length
+  const watchlistPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Watchlist').length
+  const selectedDeleteCount = deleteIndexes.length
 
   const selectedPickItems = sortedPicks
     .map((pick, index) => ({ pick, key: pickKey(pick, index) }))
     .filter((item) => selectedKeys.includes(item.key))
+  const selectedPickCount = selectedPickItems.length
   const selectedStakeTotal = selectedPickItems.reduce(
     (total, item) => total + (item.pick.suggested_stake_dollars ?? 0),
     0,
@@ -128,16 +200,20 @@ export default function BetTrackingPage({
         return
       }
 
-      const existingKeys = new Set(
-        betRows.map(
-          (bet) =>
-            `${bet.bet_date}|${bet.batter_id}|${bet.team}|${bet.sportsbook}|${bet.market}|${bet.line}|${bet.american_odds}`,
-        ),
-      )
+      const existingKeys = loggedBetKeys
 
       const duplicateRows = rows.filter((row) =>
         existingKeys.has(
-          `${row.bet_date}|${row.batter_id}|${row.team}|${row.sportsbook}|${row.market}|${row.line}|${row.american_odds}`,
+          betIdentity({
+            gameDate: row.game_date,
+            batterId: row.batter_id,
+            batterName: row.batter_name,
+            team: row.team,
+            sportsbook: row.sportsbook,
+            market: row.market,
+            line: row.line,
+            americanOdds: row.american_odds,
+          }),
         ),
       )
 
@@ -322,6 +398,7 @@ export default function BetTrackingPage({
             <p>
               Select official recommendations or manually reviewed watchlist rows, then add them as pending bets.
               {watchlistPickCount ? ` ${watchlistPickCount} watchlist row(s) available.` : ''}
+              {hiddenLoggedPickCount ? ` ${hiddenLoggedPickCount} already-logged pick(s) hidden.` : ''}
             </p>
           </div>
         </div>
