@@ -43,6 +43,34 @@ def sync_bankroll_from_settled_bets():
     settings_path.write_text(json.dumps(settings, indent=2) + "\n")
     print(f"Synced current bankroll to ${settings['current_bankroll']:.2f} from settled bet P/L.")
 
+
+def run_optional_step(step_name, command):
+    """
+    Runs a non-critical daily maintenance step and continues on fresh-deploy gaps.
+    """
+    print("=" * 80)
+    print(step_name)
+    print("=" * 80)
+
+    result = subprocess.run(
+        command,
+        cwd=project_root,
+        text=True,
+        capture_output=True,
+    )
+
+    if result.stdout:
+        print(result.stdout)
+
+    if result.returncode == 0:
+        return
+
+    if result.stderr:
+        print(result.stderr)
+
+    print(f"Skipping optional step after exit code {result.returncode}: {step_name}")
+
+
 scripts_to_run = [
     "scripts/create_import_logs_table.py",
     "scripts/import_statcast_yesterday.py",
@@ -100,30 +128,20 @@ print("=" * 80)
 
 sync_bankroll_from_settled_bets()
 
-print("=" * 80)
-print("Updating batter hit evaluation history")
-print("=" * 80)
-
-subprocess.run(
+run_optional_step(
+    "Updating batter hit evaluation history",
     [
         sys.executable,
         str(project_root / "scripts/summarize_batter_hit_evaluation_history.py"),
     ],
-    cwd=project_root,
-    check=True,
 )
 
-print("=" * 80)
-print("Updating batter hit calibration report")
-print("=" * 80)
-
-subprocess.run(
+run_optional_step(
+    "Updating batter hit calibration report",
     [
         sys.executable,
         str(project_root / "scripts/create_batter_hit_calibration_report.py"),
     ],
-    cwd=project_root,
-    check=True,
 )
 
 print("=" * 80)
