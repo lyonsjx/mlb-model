@@ -1,6 +1,7 @@
 
 
 from pathlib import Path
+import argparse
 import sys
 
 from sqlalchemy import text
@@ -12,7 +13,28 @@ sys.path.append(str(project_root))
 from backend.db import engine
 
 
-create_table_sql = """
+parser = argparse.ArgumentParser()
+parser.add_argument("--start-date", default=None, help="Optional matchup training start date in YYYY-MM-DD format.")
+parser.add_argument("--end-date", default=None, help="Optional matchup training end date in YYYY-MM-DD format.")
+args = parser.parse_args()
+
+date_filters = []
+query_params = {}
+
+if args.start_date:
+    date_filters.append("b.game_date >= :start_date")
+    query_params["start_date"] = args.start_date
+
+if args.end_date:
+    date_filters.append("b.game_date <= :end_date")
+    query_params["end_date"] = args.end_date
+
+date_filter_sql = ""
+if date_filters:
+    date_filter_sql = "\nWHERE " + "\nAND ".join(date_filters)
+
+
+create_table_sql = f"""
 DROP TABLE IF EXISTS batter_hit_matchup_training;
 
 CREATE TABLE batter_hit_matchup_training AS
@@ -160,7 +182,7 @@ LEFT JOIN batter_handedness bh
 LEFT JOIN pitcher_rolling_features p
     ON sp.game_pk = p.game_pk
     AND sp.starting_pitcher_id = p.player_id
-WHERE b.game_date BETWEEN '2025-03-18' AND '2025-09-28';
+{date_filter_sql};
 
 CREATE INDEX IF NOT EXISTS idx_batter_hit_matchup_training_date
 ON batter_hit_matchup_training (game_date);
@@ -176,6 +198,10 @@ ON batter_hit_matchup_training (game_pk);
 """
 
 with engine.begin() as conn:
-    conn.execute(text(create_table_sql))
+    conn.execute(text(create_table_sql), query_params)
 
 print("Created batter_hit_matchup_training table.")
+if query_params:
+    print(f"Date filters: {query_params}")
+else:
+    print("Date filters: all available game rows")

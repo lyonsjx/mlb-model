@@ -79,6 +79,12 @@ Check pipeline freshness and automation status:
 .venv/bin/python scripts/check_daily_pipeline_status.py
 ```
 
+Build the production matchup training table for all available game rows:
+
+```bash
+.venv/bin/python scripts/create_batter_hit_matchup_training.py
+```
+
 Run smoke tests:
 
 ```bash
