@@ -68,6 +68,7 @@ function App() {
   const [performance, setPerformance] = useState<PerformancePayload | null>(null)
   const [preferences, setPreferences] = useState<PreferencesPayload | null>(null)
   const [recommendedPicks, setRecommendedPicks] = useState<PickRow[]>([])
+  const [watchlistPicks, setWatchlistPicks] = useState<PickRow[]>([])
   const [betRows, setBetRows] = useState<BetLogRow[]>([])
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -191,6 +192,7 @@ function App() {
 
       const recommendedPicksPayload = await recommendedPicksResponse.json()
       setRecommendedPicks(recommendedPicksPayload.rows ?? [])
+      setWatchlistPicks(recommendedPicksPayload.watchlist_rows ?? [])
 
       const betLogPayload = await betLogResponse.json()
       setBetRows(betLogPayload.rows ?? [])
@@ -395,6 +397,7 @@ function App() {
         {activePage === 'recommended-picks' ? (
           <RecommendedPicksPage
             picks={recommendedPicks}
+            watchlistPicks={watchlistPicks}
             preferences={preferences?.preferences}
             onRefresh={() => loadDashboard({ showFullScreen: false })}
           />

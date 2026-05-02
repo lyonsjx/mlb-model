@@ -7,6 +7,8 @@ export type PickRow = {
   opponent?: string
   game_date?: string
   sportsbook?: string
+  market?: string
+  line?: number
   american_odds?: number
   sportsbook_implied_probability_pct?: number
   calibrated_hit_probability_pct?: number
@@ -19,6 +21,8 @@ export type PickRow = {
   pick_key?: string
   workflow_status?: string
   lineup_impact_status?: string
+  watchlist_reason?: string
+  recommendation_tier?: 'Recommended' | 'Watchlist' | string
   suggested_units?: number
   suggested_stake_dollars?: number
   batting_order?: number | string
@@ -43,6 +47,7 @@ export type GameSummaryRow = {
   matchup: string
   recommended_picks: number
   recommendation_candidate_rows?: number
+  watchlist_rows?: number
   recommendation_block_reason?: string | null
   top_edge_rows?: GameTopEdgeRow[]
   edge_rows: number

@@ -14,10 +14,12 @@ import type { DashboardPreferences, PickRow } from '../types/dashboard'
 
 export default function RecommendedPicksPage({
   picks,
+  watchlistPicks,
   preferences,
   onRefresh,
 }: {
   picks: PickRow[]
+  watchlistPicks: PickRow[]
   preferences?: DashboardPreferences | null
   onRefresh: () => Promise<void>
 }) {
@@ -33,6 +35,19 @@ export default function RecommendedPicksPage({
   const sportsbookOptions = Array.from(new Set(picks.map((pick) => pick.sportsbook).filter(Boolean))).sort()
 
   const filteredPicks = picks
+    .filter((pick) => selectedTeam === 'All' || pick.team === selectedTeam)
+    .filter((pick) => selectedSportsbook === 'All' || pick.sportsbook === selectedSportsbook)
+    .filter(
+      (pick) =>
+        !preferences?.hide_unpreferred_books ||
+        !preferences.preferred_sportsbooks.length ||
+        preferences.preferred_sportsbooks.includes(pick.sportsbook ?? ''),
+    )
+    .filter((pick) => (pick.model_edge_pct ?? -999) >= minEdge)
+    .filter((pick) => (pick.calibrated_hit_probability_pct ?? -999) >= minProbability)
+    .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
+
+  const filteredWatchlist = watchlistPicks
     .filter((pick) => selectedTeam === 'All' || pick.team === selectedTeam)
     .filter((pick) => selectedSportsbook === 'All' || pick.sportsbook === selectedSportsbook)
     .filter(
@@ -88,6 +103,7 @@ export default function RecommendedPicksPage({
     <>
       <section className="metric-grid">
         <MetricCard label="Filtered Picks" value={filteredPicks.length} icon={<Activity size={22} />} tone="green" />
+        <MetricCard label="Watchlist" value={filteredWatchlist.length} icon={<ShieldCheck size={22} />} tone="amber" />
         <MetricCard label="Max Edge" value={formatPercent(maxEdge)} icon={<ShieldCheck size={22} />} tone="green" />
         <MetricCard label="Avg Edge" value={formatPercent(avgEdge)} icon={<BarChart3 size={22} />} tone="neutral" />
         <MetricCard
@@ -252,6 +268,33 @@ export default function RecommendedPicksPage({
             </table>
           </div>
         ) : null}
+      </section>
+
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <h2>Watchlist</h2>
+            <p>High-edge rows with a model prediction, but blocked from official recommendations by data-quality gates.</p>
+          </div>
+        </div>
+        {filteredWatchlist.length ? (
+          <div className="pick-grid">
+            {filteredWatchlist.map((pick, index) => (
+              <div className="pick-workflow-card watchlist-card" key={`${pick.batter_name}-${pick.team}-${pick.sportsbook}-watch-${index}`}>
+                <PickCard pick={pick} onOpenDetails={setSelectedPick} />
+                <div className="pick-workflow-row">
+                  <span className="status-badge warn">Watchlist</span>
+                  <span className="pick-reason-text">{pick.watchlist_reason ?? 'Manual review'}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title="No watchlist rows"
+            body="High-edge partial-data rows will appear here for manual review."
+          />
+        )}
       </section>
 
       <PickDetailDrawer pick={selectedPick} onClose={() => setSelectedPick(null)} />

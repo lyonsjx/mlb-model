@@ -126,6 +126,7 @@ export default function TodaysGamesPage({
                   <th>First Pitch</th>
                   <th>Recommended Picks</th>
                   <th>Qualified Rows</th>
+                  <th>Watchlist</th>
                   <th>Edge Rows</th>
                   <th>Max Edge</th>
                   <th>Avg Edge</th>
@@ -140,6 +141,9 @@ export default function TodaysGamesPage({
                     <td data-label="First Pitch">{formatTime(game.first_pitch_time_utc)}</td>
                     <td data-label="Recommended Picks">{game.recommended_picks}</td>
                     <td data-label="Qualified Rows">{game.recommendation_candidate_rows ?? 0}</td>
+                    <td data-label="Watchlist">
+                      {game.watchlist_rows ? <span className="status-badge warn">{game.watchlist_rows}</span> : 0}
+                    </td>
                     <td data-label="Edge Rows">{game.edge_rows}</td>
                     <td data-label="Max Edge">{formatPercent(game.max_edge_pct)}</td>
                     <td data-label="Avg Edge">{formatPercent(game.avg_edge_pct)}</td>

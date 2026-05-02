@@ -60,6 +60,9 @@ export default function PickDetailDrawer({
 
         <div className="drawer-section">
           <h3>Recommendation</h3>
+          {pick.recommendation_tier === 'Watchlist' ? (
+            <span className="status-badge warn">Watchlist: {pick.watchlist_reason ?? 'Manual review'}</span>
+          ) : null}
           <p>{confidence.description}</p>
           <div className="mini-metric-row">
             <span>{pick.sportsbook ?? 'Sportsbook unavailable'}</span>
@@ -74,6 +77,7 @@ export default function PickDetailDrawer({
             <div><span>Batting order</span><strong>{pick.batting_order ?? 'N/A'}</strong></div>
             <div><span>Opposing SP</span><strong>{pick.opposing_starting_pitcher_name ?? 'N/A'}</strong></div>
             <div><span>Data quality</span><strong>{pick.data_quality_flag ?? 'N/A'}</strong></div>
+            {pick.watchlist_reason ? <div><span>Review reason</span><strong>{pick.watchlist_reason}</strong></div> : null}
             <div><span>Books found</span><strong>{pick.available_books_count ?? 'N/A'}</strong></div>
           </div>
         </div>

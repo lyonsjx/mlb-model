@@ -46,13 +46,19 @@ export default function GameDrilldownDrawer({
         <div className="drawer-stat-grid">
           <div><span>Picks</span><strong>{game.recommended_picks}</strong></div>
           <div><span>Qualified</span><strong>{game.recommendation_candidate_rows ?? 0}</strong></div>
+          <div><span>Watchlist</span><strong>{game.watchlist_rows ?? 0}</strong></div>
           <div><span>Edge Rows</span><strong>{game.edge_rows}</strong></div>
           <div><span>Max Edge</span><strong>{formatPercent(game.max_edge_pct)}</strong></div>
         </div>
 
         <div className="drawer-section">
           <h3>Why No Picks</h3>
-          <p>{game.recommendation_block_reason ?? 'This game has at least one recommended pick.'}</p>
+          <p>
+            {game.recommendation_block_reason ??
+              (game.watchlist_rows
+                ? 'This game has review-only watchlist rows plus at least one clean recommendation.'
+                : 'This game has at least one recommended pick.')}
+          </p>
         </div>
 
         <div className="drawer-section">

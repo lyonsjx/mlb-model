@@ -1379,6 +1379,67 @@ def add_pick_workflow_status(
     return working_df
 
 
+def build_watchlist_rows(edge_df: pd.DataFrame, username: str) -> list[dict[str, Any]]:
+    watch_df = build_watchlist_candidate_df(edge_df)
+    if len(watch_df) == 0:
+        return []
+
+    settings = read_bankroll_settings(username)
+    watch_df = add_bet_sizing(watch_df, settings)
+
+    for column in ["game_date", "batter_id", "batter_name", "team", "opponent", "market", "line"]:
+        if column not in watch_df.columns:
+            watch_df[column] = pd.NA
+
+    best_rows = []
+    for _, group in watch_df.groupby(
+        ["game_date", "batter_id", "batter_name", "team", "opponent", "market", "line"],
+        dropna=False,
+    ):
+        best_row = group.sort_values("model_edge_pct", ascending=False).iloc[0].copy()
+        best_row["watchlist_reason"] = row_recommendation_block_reason(best_row) or "Manual review"
+        best_row["recommendation_tier"] = "Watchlist"
+        best_rows.append(best_row)
+
+    if not best_rows:
+        return []
+
+    output_df = pd.DataFrame(best_rows).sort_values("model_edge_pct", ascending=False)
+    available_columns = [
+        "game_date",
+        "batter_id",
+        "batter_name",
+        "team",
+        "opponent",
+        "batting_order",
+        "opposing_starting_pitcher_name",
+        "market",
+        "line",
+        "sportsbook",
+        "american_odds",
+        "sportsbook_implied_probability_pct",
+        "calibrated_hit_probability_pct",
+        "raw_hit_probability_pct",
+        "model_edge_pct",
+        "data_quality_flag",
+        "event_matchup_matches_prediction",
+        "suggested_units",
+        "suggested_stake_dollars",
+        "watchlist_reason",
+        "recommendation_tier",
+        "pick_key",
+        "workflow_status",
+        "lineup_impact_status",
+    ]
+    output_df = add_pick_workflow_status(
+        output_df,
+        read_bet_log(username),
+        read_pick_states(username),
+        get_current_file_statuses(username),
+    )
+    return dataframe_to_records(output_df[[column for column in available_columns if column in output_df.columns]])
+
+
 def get_current_file_statuses(username: str) -> dict[str, Any]:
     statuses = {
         "recommended_picks_csv": get_file_status(LATEST_FILES["recommended_picks_csv"]),
@@ -1409,6 +1470,25 @@ def build_first_pitch_lookup(coverage_df: pd.DataFrame) -> dict[str, Any]:
 
 def bool_series_is_false(series: pd.Series) -> pd.Series:
     return series.astype(str).str.lower().isin(["false", "0", "nan", "none", ""])
+
+
+def data_quality_label(value: Any) -> str | None:
+    if pd.isna(value):
+        return None
+
+    data_quality = str(value or "").strip()
+    if not data_quality:
+        return None
+
+    labels = {
+        "complete_matchup": "Complete matchup",
+        "missing_batter_history": "Missing batter history",
+        "missing_pitcher_history": "Missing pitcher history",
+        "missing_pitcher_split": "Missing pitcher handedness split",
+        "missing_pitcher_history_and_split": "Missing pitcher history and handedness split",
+        "incomplete_matchup": "Incomplete matchup data",
+    }
+    return labels.get(data_quality, data_quality.replace("_", " ").title())
 
 
 def build_recommendation_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
@@ -1449,6 +1529,51 @@ def build_recommendation_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
     return candidate_df
 
 
+def build_watchlist_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
+    if len(edge_df) == 0:
+        return edge_df.copy()
+
+    watch_df = edge_df.copy()
+    for column in [
+        "model_edge_pct",
+        "calibrated_hit_probability_pct",
+        "sportsbook_implied_probability_pct",
+        "american_odds",
+    ]:
+        if column in watch_df.columns:
+            watch_df[column] = pd.to_numeric(watch_df[column], errors="coerce")
+
+    if "model_edge_pct" in watch_df.columns:
+        watch_df = watch_df[watch_df["model_edge_pct"] >= DEFAULT_MIN_EDGE].copy()
+
+    if "calibrated_hit_probability_pct" in watch_df.columns:
+        watch_df = watch_df[
+            watch_df["calibrated_hit_probability_pct"] >= DEFAULT_MIN_RECOMMENDED_PROBABILITY
+        ].copy()
+
+    if "event_matchup_matches_prediction" in watch_df.columns:
+        watch_df = watch_df[
+            watch_df["event_matchup_matches_prediction"].astype(str).str.lower().isin(["true", "1"])
+        ].copy()
+
+    qualified_df = build_recommendation_candidate_df(watch_df)
+    if len(qualified_df) > 0 and {"game_date", "batter_id", "sportsbook", "american_odds"}.issubset(watch_df.columns):
+        qualified_keys = set(
+            qualified_df[["game_date", "batter_id", "sportsbook", "american_odds"]]
+            .astype(str)
+            .agg("|".join, axis=1)
+            .tolist()
+        )
+        watch_df["_watch_key"] = (
+            watch_df[["game_date", "batter_id", "sportsbook", "american_odds"]]
+            .astype(str)
+            .agg("|".join, axis=1)
+        )
+        watch_df = watch_df[~watch_df["_watch_key"].isin(qualified_keys)].drop(columns=["_watch_key"]).copy()
+
+    return watch_df
+
+
 def row_recommendation_block_reason(row: pd.Series) -> str | None:
     edge = pd.to_numeric(pd.Series([row.get("model_edge_pct")]), errors="coerce").iloc[0]
     if pd.isna(edge) or float(edge) < DEFAULT_MIN_EDGE:
@@ -1458,20 +1583,20 @@ def row_recommendation_block_reason(row: pd.Series) -> str | None:
     if pd.isna(probability) or float(probability) < DEFAULT_MIN_RECOMMENDED_PROBABILITY:
         return f"Model probability below {DEFAULT_MIN_RECOMMENDED_PROBABILITY:.0f}%"
 
-    data_quality = str(row.get("data_quality_flag", "")).strip()
-    if data_quality and data_quality not in {"complete_matchup", "missing_pitcher_split"}:
-        return "Incomplete matchup data"
-
     event_match = str(row.get("event_matchup_matches_prediction", "")).strip().lower()
     if event_match and event_match not in {"true", "1"}:
         return "Odds event does not match prediction"
 
     for column, label in [
-        ("missing_batter_features", "Missing batter features"),
-        ("missing_pitcher_features", "Missing pitcher features"),
+        ("missing_batter_features", "Missing batter history"),
+        ("missing_pitcher_features", "Missing pitcher history"),
     ]:
         if column in row.index and not bool_series_is_false(pd.Series([row.get(column)])).iloc[0]:
             return label
+
+    data_quality = str(row.get("data_quality_flag", "")).strip()
+    if data_quality and data_quality not in {"complete_matchup", "missing_pitcher_split"}:
+        return data_quality_label(data_quality)
 
     return None
 
@@ -1544,7 +1669,9 @@ def recommendation_block_reason(edge_df: pd.DataFrame) -> str | None:
             probability_df["data_quality_flag"].isin(["complete_matchup", "missing_pitcher_split"])
         ].copy()
         if len(quality_df) == 0:
-            return "High-edge rows have incomplete matchup data"
+            top_quality = probability_df["data_quality_flag"].value_counts(dropna=False).index[0]
+            quality_label = data_quality_label(top_quality) or "incomplete matchup data"
+            return f"High-edge rows are watchlist only: {quality_label}"
     else:
         quality_df = probability_df
 
@@ -1558,8 +1685,8 @@ def recommendation_block_reason(edge_df: pd.DataFrame) -> str | None:
         event_match_df = quality_df
 
     for column, label in [
-        ("missing_batter_features", "Missing batter features"),
-        ("missing_pitcher_features", "Missing pitcher features"),
+        ("missing_batter_features", "Missing batter history"),
+        ("missing_pitcher_features", "Missing pitcher history"),
     ]:
         if column in event_match_df.columns:
             complete_df = event_match_df[bool_series_is_false(event_match_df[column])].copy()
@@ -1622,6 +1749,7 @@ def build_games_summary(
             matchup_edge_df = edge_working_df[edge_working_df["matchup"].isin(matchup_keys)].copy()
             matchup_picks_df = picks_working_df[picks_working_df["matchup"].isin(matchup_keys)].copy()
             candidate_df = build_recommendation_candidate_df(matchup_edge_df)
+            watchlist_df = build_watchlist_candidate_df(matchup_edge_df)
 
             if len(matchup_edge_df) == 0 and len(matchup_picks_df) == 0:
                 continue
@@ -1631,6 +1759,7 @@ def build_games_summary(
                     "matchup": f"{away_team} vs {home_team}",
                     "recommended_picks": int(len(matchup_picks_df)),
                     "recommendation_candidate_rows": int(len(candidate_df)),
+                    "watchlist_rows": int(len(watchlist_df)),
                     "recommendation_block_reason": recommendation_block_reason(matchup_edge_df)
                     if len(matchup_picks_df) == 0
                     else None,
@@ -1654,11 +1783,13 @@ def build_games_summary(
         matchup_edge_df = edge_working_df[edge_working_df["matchup"] == matchup].copy()
         matchup_picks_df = picks_working_df[picks_working_df["matchup"] == matchup].copy()
         candidate_df = build_recommendation_candidate_df(matchup_edge_df)
+        watchlist_df = build_watchlist_candidate_df(matchup_edge_df)
         rows.append(
             {
                 "matchup": matchup,
                 "recommended_picks": int(len(matchup_picks_df)),
                 "recommendation_candidate_rows": int(len(candidate_df)),
+                "watchlist_rows": int(len(watchlist_df)),
                 "recommendation_block_reason": recommendation_block_reason(matchup_edge_df)
                 if len(matchup_picks_df) == 0
                 else None,
@@ -1757,7 +1888,9 @@ def recommended_picks(request: Request = None):
         normalized_books = {str(book).lower() for book in preferred_books}
         picks_df = picks_df[picks_df["sportsbook"].astype(str).str.lower().isin(normalized_books)].copy()
 
-    return {"rows": dataframe_to_records(picks_df)}
+    edge_df = read_csv(LATEST_FILES["edge_report_csv"])
+    watchlist_rows = build_watchlist_rows(edge_df, username)
+    return {"rows": dataframe_to_records(picks_df), "watchlist_rows": watchlist_rows}
 
 
 @app.get("/api/preferences")
@@ -1807,13 +1940,15 @@ def edge_report():
 
 
 @app.get("/api/todays-games")
-def todays_games():
+def todays_games(request: Request = None):
+    username = current_username(request)
     picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
     edge_df = read_csv(LATEST_FILES["edge_report_csv"])
     coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
     return {
         "summary": build_games_summary(edge_df, picks_df, coverage_df),
         "recommended_picks": dataframe_to_records(picks_df),
+        "watchlist_rows": build_watchlist_rows(edge_df, username),
         "edge_rows": dataframe_to_records(edge_df),
     }
 
