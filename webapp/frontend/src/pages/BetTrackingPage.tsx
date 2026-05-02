@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Activity,
+  Check,
   CircleDollarSign,
   Pencil,
   Plus,
@@ -62,6 +63,15 @@ export default function BetTrackingPage({
   function pickKey(pick: PickRow, index: number) {
     return `${pick.batter_id ?? pick.batter_name}-${pick.team}-${pick.sportsbook}-${pick.american_odds}-${index}`
   }
+
+  const selectedPickItems = sortedPicks
+    .map((pick, index) => ({ pick, key: pickKey(pick, index) }))
+    .filter((item) => selectedKeys.includes(item.key))
+  const selectedStakeTotal = selectedPickItems.reduce(
+    (total, item) => total + (item.pick.suggested_stake_dollars ?? 0),
+    0,
+  )
+  const selectedUnitsTotal = selectedPickItems.reduce((total, item) => total + (item.pick.suggested_units ?? 0), 0)
 
   function togglePick(key: string) {
     setSelectedKeys((currentKeys) =>
@@ -317,7 +327,72 @@ export default function BetTrackingPage({
 
         {actionMessage ? <p className="action-message">{actionMessage}</p> : null}
 
-        <div className="table-card raw-table-card">
+        <div className="mobile-pick-selector" aria-label="Recommended picks mobile selector">
+          {sortedPicks.length ? (
+            sortedPicks.map((pick, index) => {
+              const key = pickKey(pick, index)
+              const isSelected = selectedKeys.includes(key)
+              return (
+                <article className={isSelected ? 'mobile-pick-row is-selected' : 'mobile-pick-row'} key={key}>
+                  <button
+                    className="mobile-pick-toggle"
+                    onClick={() => togglePick(key)}
+                    type="button"
+                    aria-label={`${isSelected ? 'Remove' : 'Add'} ${pick.batter_name ?? 'pick'}`}
+                    aria-pressed={isSelected}
+                  >
+                    {isSelected ? <Check size={17} /> : <Plus size={17} />}
+                  </button>
+
+                  <div className="mobile-pick-main">
+                    <div className="mobile-pick-topline">
+                      <div>
+                        <h3>{pick.batter_name ?? 'Unknown batter'}</h3>
+                        <p className="mobile-pick-market">Over 0.5 hits</p>
+                      </div>
+                      <span className="pill pill-green">Edge {formatPercent(pick.model_edge_pct)}</span>
+                    </div>
+
+                    <div className="mobile-pick-matchup">
+                      <TeamBadge team={pick.team} />
+                      <span>vs</span>
+                      <TeamBadge team={pick.opponent} />
+                      {pick.batting_order ? <span className="mobile-pick-order">#{pick.batting_order}</span> : null}
+                    </div>
+
+                    <div className="mobile-pick-meta">
+                      <span>{pick.sportsbook ?? 'Book'} {formatOdds(pick.american_odds)}</span>
+                      <span>{pick.suggested_units?.toFixed(2) ?? '0.00'}u</span>
+                      <span>{formatCurrency(pick.suggested_stake_dollars)}</span>
+                    </div>
+                  </div>
+                </article>
+              )
+            })
+          ) : (
+            <p className="muted">No recommended picks are available.</p>
+          )}
+
+          <div className="mobile-bet-slip" aria-live="polite">
+            <div>
+              <span className="mobile-bet-slip-label">Bet slip</span>
+              <strong>{selectedPickCount} selected</strong>
+              <p>
+                {selectedUnitsTotal.toFixed(2)}u · {formatCurrency(selectedStakeTotal)}
+              </p>
+            </div>
+            <button
+              className="primary-button mobile-bet-slip-button"
+              onClick={addSelectedPicks}
+              disabled={isSaving || selectedPickCount === 0}
+            >
+              <Plus size={16} />
+              Add
+            </button>
+          </div>
+        </div>
+
+        <div className="table-card raw-table-card desktop-pick-table">
           <table>
             <thead>
               <tr>

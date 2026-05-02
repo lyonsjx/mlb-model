@@ -546,6 +546,10 @@ h3 {
   margin-top: 6px;
 }
 
+.mobile-pick-selector {
+  display: none;
+}
+
 .panel-header + .table-card,
 .panel-header + .pick-grid,
 .panel-header + .filter-grid,
@@ -1096,6 +1100,163 @@ input[type='range']::-moz-range-thumb {
 
   .filter-grid {
     gap: 10px;
+  }
+
+  .mobile-pick-selector {
+    display: grid;
+    gap: 9px;
+    margin-top: 10px;
+  }
+
+  .desktop-pick-table {
+    display: none;
+  }
+
+  .mobile-pick-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 42px;
+    gap: 10px;
+    align-items: center;
+    padding: 10px;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    background: #ffffff;
+    box-shadow: var(--shadow-subtle);
+  }
+
+  .mobile-pick-row.is-selected {
+    border-color: #84caff;
+    background: #f5fbff;
+  }
+
+  .mobile-pick-main {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .mobile-pick-topline {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .mobile-pick-topline h3 {
+    margin-bottom: 2px;
+    font-size: 0.95rem;
+    line-height: 1.2;
+  }
+
+  .mobile-pick-market {
+    margin-bottom: 0;
+    color: var(--text-muted);
+    font-size: 0.76rem;
+    font-weight: 720;
+  }
+
+  .mobile-pick-matchup,
+  .mobile-pick-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .mobile-pick-matchup {
+    margin-top: 8px;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 720;
+  }
+
+  .mobile-pick-order {
+    color: var(--accent);
+  }
+
+  .mobile-pick-meta {
+    margin-top: 8px;
+  }
+
+  .mobile-pick-meta span {
+    min-height: 25px;
+    display: inline-flex;
+    align-items: center;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-soft);
+    color: #475467;
+    padding: 4px 7px;
+    font-size: 0.74rem;
+    font-weight: 760;
+  }
+
+  .mobile-pick-toggle {
+    grid-column: 2;
+    grid-row: 1;
+    width: 38px;
+    height: 38px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-mid);
+    background: #ffffff;
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    padding: 0;
+    cursor: pointer;
+    box-shadow: var(--shadow-subtle);
+  }
+
+  .mobile-pick-toggle[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #ffffff;
+  }
+
+  .mobile-bet-slip {
+    position: sticky;
+    bottom: 10px;
+    z-index: 8;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 92px;
+    gap: 10px;
+    align-items: center;
+    margin-top: 4px;
+    padding: 10px;
+    border-radius: var(--radius);
+    border: 1px solid #b9e6fe;
+    background: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 12px 28px rgba(16, 24, 40, 0.14);
+    backdrop-filter: blur(12px);
+  }
+
+  .mobile-bet-slip-label {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    font-weight: 760;
+    text-transform: uppercase;
+  }
+
+  .mobile-bet-slip strong {
+    display: block;
+    color: var(--text-strong);
+    font-size: 0.96rem;
+    line-height: 1.2;
+  }
+
+  .mobile-bet-slip p {
+    margin-bottom: 0;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 720;
+  }
+
+  .mobile-bet-slip-button.primary-button {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    white-space: nowrap;
   }
 
   .wide-control {
