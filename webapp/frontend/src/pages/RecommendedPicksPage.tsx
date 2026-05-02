@@ -8,6 +8,7 @@ import PickCard from '../components/PickCard'
 import PickDetailDrawer from '../components/PickDetailDrawer'
 import PlayerIdentity from '../components/PlayerIdentity'
 import TeamBadge from '../components/TeamBadge'
+import ToastStack, { type ToastMessage } from '../components/ToastStack'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import type { DashboardPreferences, PickRow } from '../types/dashboard'
@@ -30,9 +31,12 @@ export default function RecommendedPicksPage({
   const [showRawTable, setShowRawTable] = useState(false)
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
+  const [activePickTab, setActivePickTab] = useState<'recommended' | 'watchlist'>('recommended')
+  const [toast, setToast] = useState<ToastMessage | null>(null)
 
-  const teamOptions = Array.from(new Set(picks.map((pick) => pick.team).filter(Boolean))).sort()
-  const sportsbookOptions = Array.from(new Set(picks.map((pick) => pick.sportsbook).filter(Boolean))).sort()
+  const allPickRows = [...picks, ...watchlistPicks]
+  const teamOptions = Array.from(new Set(allPickRows.map((pick) => pick.team).filter(Boolean))).sort()
+  const sportsbookOptions = Array.from(new Set(allPickRows.map((pick) => pick.sportsbook).filter(Boolean))).sort()
 
   const filteredPicks = picks
     .filter((pick) => selectedTeam === 'All' || pick.team === selectedTeam)
@@ -72,6 +76,12 @@ export default function RecommendedPicksPage({
     (total, pick) => total + (pick.suggested_stake_dollars ?? 0),
     0,
   )
+  const recommendedEmptyBody = picks.length
+    ? 'Your filters are hiding the current recommendations. Lower the edge/probability settings or reset team and sportsbook filters.'
+    : "No current rows passed the recommendation gates. Check Today's Games for blockers, then regenerate picks after lineups and odds refresh."
+  const watchlistEmptyBody = watchlistPicks.length
+    ? 'Your filters are hiding the current watchlist rows. Reset filters to review the blocked high-edge candidates.'
+    : 'There are no high-edge review-only rows in the current report. If this changed after a refresh, the latest odds/model run no longer has partial-data candidates.'
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -82,6 +92,7 @@ export default function RecommendedPicksPage({
   async function updatePickStatus(pick: PickRow, status: string) {
     if (!pick.pick_key) return
     setStatusMessage(null)
+    setToast(null)
     const nextStates = {
       ...Object.fromEntries(picks.filter((item) => item.pick_key).map((item) => [item.pick_key, item.workflow_status ?? 'New'])),
       [pick.pick_key]: status,
@@ -92,10 +103,14 @@ export default function RecommendedPicksPage({
       body: JSON.stringify({ states: nextStates }),
     })
     if (!response.ok) {
-      setStatusMessage(`Status save failed with ${response.status}`)
+      const message = `Status save failed with ${response.status}`
+      setStatusMessage(message)
+      setToast({ message, tone: 'danger' })
       return
     }
-    setStatusMessage(`Marked ${pick.batter_name ?? 'pick'} as ${status}.`)
+    const message = `Marked ${pick.batter_name ?? 'pick'} as ${status}.`
+    setStatusMessage(message)
+    setToast({ message, tone: 'success' })
     await onRefresh()
   }
 
@@ -113,6 +128,7 @@ export default function RecommendedPicksPage({
           tone="amber"
         />
       </section>
+      <ToastStack toast={toast} onDismiss={() => setToast(null)} />
 
       <section className="panel filters-panel">
         <div className="panel-header">
@@ -188,18 +204,44 @@ export default function RecommendedPicksPage({
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Recommended Picks</h2>
+            <h2>{activePickTab === 'recommended' ? 'Recommended Picks' : 'Watchlist'}</h2>
             <p>
-              Showing {filteredPicks.length} of {picks.length} recommended picks.
+              {activePickTab === 'recommended'
+                ? `Showing ${filteredPicks.length} of ${picks.length} official recommendations.`
+                : `Showing ${filteredWatchlist.length} of ${watchlistPicks.length} review-only candidates.`}
             </p>
           </div>
-          <button className="secondary-button" onClick={() => setShowRawTable((current) => !current)}>
-            <Table2 size={16} />
-            {showRawTable ? 'Hide raw table' : 'Show raw table'}
-          </button>
+          <div className="button-row header-actions">
+            <div className="segmented-control" role="tablist" aria-label="Pick tier">
+              <button
+                className={activePickTab === 'recommended' ? 'segmented-button is-active' : 'segmented-button'}
+                onClick={() => setActivePickTab('recommended')}
+                role="tab"
+                aria-selected={activePickTab === 'recommended'}
+                type="button"
+              >
+                Recommended <span>{filteredPicks.length}</span>
+              </button>
+              <button
+                className={activePickTab === 'watchlist' ? 'segmented-button is-active' : 'segmented-button'}
+                onClick={() => setActivePickTab('watchlist')}
+                role="tab"
+                aria-selected={activePickTab === 'watchlist'}
+                type="button"
+              >
+                Watchlist <span>{filteredWatchlist.length}</span>
+              </button>
+            </div>
+            {activePickTab === 'recommended' ? (
+              <button className="secondary-button" onClick={() => setShowRawTable((current) => !current)}>
+                <Table2 size={16} />
+                {showRawTable ? 'Hide raw table' : 'Show raw table'}
+              </button>
+            ) : null}
+          </div>
         </div>
 
-        {filteredPicks.length ? (
+        {activePickTab === 'recommended' && filteredPicks.length ? (
           <div className="pick-grid">
             {filteredPicks.map((pick, index) => (
               <div className="pick-workflow-card" key={`${pick.batter_name}-${pick.team}-${pick.sportsbook}-${index}`}>
@@ -225,16 +267,41 @@ export default function RecommendedPicksPage({
               </div>
             ))}
           </div>
-        ) : (
+        ) : activePickTab === 'recommended' ? (
           <EmptyState
-            title="No picks match these filters"
-            body="Try lowering the edge or model probability filters, or generate picks again after lineups and odds refresh."
+            title={picks.length ? 'No picks match these filters' : 'No recommended picks'}
+            body={recommendedEmptyBody}
           />
-        )}
+        ) : null}
+
+        {activePickTab === 'watchlist' && filteredWatchlist.length ? (
+          <div className="pick-grid">
+            {filteredWatchlist.map((pick, index) => (
+              <div className="pick-workflow-card watchlist-card" key={`${pick.batter_name}-${pick.team}-${pick.sportsbook}-watch-${index}`}>
+                <PickCard pick={pick} onOpenDetails={setSelectedPick} />
+                <div className="pick-workflow-row">
+                  <span className="status-badge warn">Watchlist</span>
+                  <span className="pick-reason-text">{pick.watchlist_reason ?? 'Manual review'}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : activePickTab === 'watchlist' ? (
+          <EmptyState
+            title={watchlistPicks.length ? 'No watchlist rows match these filters' : 'No watchlist rows'}
+            body={watchlistEmptyBody}
+          />
+        ) : null}
+
+        {activePickTab === 'watchlist' ? (
+          <p className="watchlist-helper-text">
+            Watchlist rows can be added from Bet Tracking after manual review; they stay separate from official recommendations.
+          </p>
+        ) : null}
 
         {statusMessage ? <p className="action-message">{statusMessage}</p> : null}
 
-        {showRawTable ? (
+        {activePickTab === 'recommended' && showRawTable ? (
           <div className="table-card raw-table-card">
             <table>
               <thead>
@@ -268,33 +335,6 @@ export default function RecommendedPicksPage({
             </table>
           </div>
         ) : null}
-      </section>
-
-      <section className="panel">
-        <div className="panel-header">
-          <div>
-            <h2>Watchlist</h2>
-            <p>High-edge rows with a model prediction, but blocked from official recommendations by data-quality gates.</p>
-          </div>
-        </div>
-        {filteredWatchlist.length ? (
-          <div className="pick-grid">
-            {filteredWatchlist.map((pick, index) => (
-              <div className="pick-workflow-card watchlist-card" key={`${pick.batter_name}-${pick.team}-${pick.sportsbook}-watch-${index}`}>
-                <PickCard pick={pick} onOpenDetails={setSelectedPick} />
-                <div className="pick-workflow-row">
-                  <span className="status-badge warn">Watchlist</span>
-                  <span className="pick-reason-text">{pick.watchlist_reason ?? 'Manual review'}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            title="No watchlist rows"
-            body="High-edge partial-data rows will appear here for manual review."
-          />
-        )}
       </section>
 
       <PickDetailDrawer pick={selectedPick} onClose={() => setSelectedPick(null)} />

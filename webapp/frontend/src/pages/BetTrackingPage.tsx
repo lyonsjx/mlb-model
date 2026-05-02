@@ -14,12 +14,14 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react'
+import BetDetailDrawer from '../components/BetDetailDrawer'
 import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
 import PickDetailDrawer from '../components/PickDetailDrawer'
 import PlayerHeadshot from '../components/PlayerHeadshot'
 import PlayerIdentity from '../components/PlayerIdentity'
 import TeamBadge from '../components/TeamBadge'
+import ToastStack, { type ToastMessage } from '../components/ToastStack'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent, getLocalDateString } from '../lib/formatters'
 import { getPickConfidence } from '../lib/pickConfidence'
@@ -83,6 +85,8 @@ export default function BetTrackingPage({
   const [editableBetRows, setEditableBetRows] = useState<BetLogRow[]>([])
   const [deleteIndexes, setDeleteIndexes] = useState<number[]>([])
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
+  const [selectedBet, setSelectedBet] = useState<BetLogRow | null>(null)
+  const [toast, setToast] = useState<ToastMessage | null>(null)
   const [isMobileSlipExpanded, setIsMobileSlipExpanded] = useState(false)
   const [isManualBetOpen, setIsManualBetOpen] = useState(false)
   const [manualPlayerSearch, setManualPlayerSearch] = useState('')
@@ -270,16 +274,26 @@ export default function BetTrackingPage({
     }
   }
 
-  function adjustManualOdds(amount: number) {
-    const currentOdds = parseAmericanOdds(manualOddsInput) ?? 100
-    const nextOdds = currentOdds + amount
-    const safeOdds = nextOdds === 0 ? nextOdds + amount : nextOdds
-    updateManualOddsInput(formatAmericanOddsInput(safeOdds))
+  function normalizeManualOddsInput() {
+    const parsedOdds = parseAmericanOdds(manualOddsInput)
+    if (parsedOdds === null) {
+      setManualOddsInput(formatAmericanOddsInput(Number(manualBet.american_odds) || 100))
+      return
+    }
+
+    setManualOddsInput(formatAmericanOddsInput(parsedOdds))
+    updateManualBet('american_odds', parsedOdds)
+  }
+
+  function showFeedback(message: string, tone: ToastMessage['tone'] = 'info') {
+    setActionMessage(message)
+    setToast({ message, tone })
   }
 
   async function addManualBet() {
     setIsSaving(true)
     setActionMessage(null)
+    setToast(null)
 
     try {
       const selectedPlayer = playerOptions.find(
@@ -288,18 +302,18 @@ export default function BetTrackingPage({
           player.batter_name === manualBet.batter_name,
       )
       if (!selectedPlayer) {
-        setActionMessage('Choose a batter from the autocomplete list before adding a manual bet.')
+        showFeedback('Choose a batter from the autocomplete list before adding a manual bet.', 'danger')
         return
       }
 
       const parsedOdds = parseAmericanOdds(manualOddsInput)
       if (parsedOdds === null) {
-        setActionMessage('Enter American odds like +100 or -125.')
+        showFeedback('Enter American odds like +100 or -125.', 'danger')
         return
       }
 
       if (!manualBet.team.trim() || !manualBet.sportsbook.trim()) {
-        setActionMessage('Manual bet needs a team and sportsbook.')
+        showFeedback('Manual bet needs a team and sportsbook.', 'danger')
         return
       }
 
@@ -330,7 +344,7 @@ export default function BetTrackingPage({
       })
 
       if (loggedBetKeys.has(rowKey)) {
-        setActionMessage('That manual bet is already in the bet log.')
+        showFeedback('That manual bet is already in the bet log.', 'info')
         return
       }
 
@@ -344,7 +358,7 @@ export default function BetTrackingPage({
         throw new Error(`Manual add failed with ${response.status}`)
       }
 
-      setActionMessage(`Added manual bet for ${row.batter_name}.`)
+      showFeedback(`Added manual bet for ${row.batter_name}.`, 'success')
       setManualBet((currentBet) => ({
         ...currentBet,
         batter_id: '',
@@ -358,7 +372,7 @@ export default function BetTrackingPage({
       setIsManualBetOpen(false)
       await onRefresh()
     } catch (error) {
-      setActionMessage(error instanceof Error ? error.message : 'Unknown manual add error')
+      showFeedback(error instanceof Error ? error.message : 'Unknown manual add error', 'danger')
     } finally {
       setIsSaving(false)
     }
@@ -367,6 +381,7 @@ export default function BetTrackingPage({
   async function addSelectedPicks() {
     setIsSaving(true)
     setActionMessage(null)
+    setToast(null)
 
     try {
       const rows = sortedPicks
@@ -392,7 +407,7 @@ export default function BetTrackingPage({
         }))
 
       if (!rows.length) {
-        setActionMessage('Select at least one pick first.')
+        showFeedback('Select at least one pick first.', 'info')
         return
       }
 
@@ -414,7 +429,7 @@ export default function BetTrackingPage({
       )
 
       if (duplicateRows.length > 0) {
-        setActionMessage(`Skipped add: ${duplicateRows.length} selected bet(s) already exist in the bet log.`)
+        showFeedback(`Skipped add: ${duplicateRows.length} selected bet(s) already exist in the bet log.`, 'info')
         return
       }
 
@@ -432,14 +447,15 @@ export default function BetTrackingPage({
       const skippedCount = Number(payload.skipped_duplicate_rows ?? 0)
       setSelectedKeys([])
       setNotes('')
-      setActionMessage(
+      showFeedback(
         skippedCount
           ? `Added ${rows.length - skippedCount} pending bet(s); ${skippedCount} duplicate(s) were already logged.`
           : `Added ${rows.length} pending bet(s).`,
+        'success',
       )
       await onRefresh()
     } catch (error) {
-      setActionMessage(error instanceof Error ? error.message : 'Unknown add-bets error')
+      showFeedback(error instanceof Error ? error.message : 'Unknown add-bets error', 'danger')
     } finally {
       setIsSaving(false)
     }
@@ -448,6 +464,7 @@ export default function BetTrackingPage({
   async function settlePendingBets() {
     setIsSaving(true)
     setActionMessage(null)
+    setToast(null)
 
     try {
       const response = await apiFetch('/api/bet-log/settle', { method: 'POST' })
@@ -457,10 +474,10 @@ export default function BetTrackingPage({
       }
 
       const payload = await response.json()
-      setActionMessage(payload.output || 'Settlement complete.')
+      showFeedback(payload.output || 'Settlement complete.', 'success')
       await onRefresh()
     } catch (error) {
-      setActionMessage(error instanceof Error ? error.message : 'Unknown settlement error')
+      showFeedback(error instanceof Error ? error.message : 'Unknown settlement error', 'danger')
     } finally {
       setIsSaving(false)
     }
@@ -469,6 +486,7 @@ export default function BetTrackingPage({
   async function syncBankroll() {
     setIsSaving(true)
     setActionMessage(null)
+    setToast(null)
 
     try {
       const response = await apiFetch('/api/bankroll/sync-from-bets', { method: 'POST' })
@@ -477,10 +495,10 @@ export default function BetTrackingPage({
         throw new Error(`Bankroll sync failed with ${response.status}`)
       }
 
-      setActionMessage('Bankroll synced from settled bets.')
+      showFeedback('Bankroll synced from settled bets.', 'success')
       await onRefresh()
     } catch (error) {
-      setActionMessage(error instanceof Error ? error.message : 'Unknown bankroll sync error')
+      showFeedback(error instanceof Error ? error.message : 'Unknown bankroll sync error', 'danger')
     } finally {
       setIsSaving(false)
     }
@@ -524,6 +542,7 @@ export default function BetTrackingPage({
   async function saveBetLogChanges() {
     setIsSaving(true)
     setActionMessage(null)
+    setToast(null)
 
     try {
       const response = await apiFetch('/api/bet-log', {
@@ -536,11 +555,11 @@ export default function BetTrackingPage({
         throw new Error(`Save bet log failed with ${response.status}`)
       }
 
-      setActionMessage('Bet log changes saved.')
+      showFeedback('Bet log changes saved.', 'success')
       setIsEditMode(false)
       await onRefresh()
     } catch (error) {
-      setActionMessage(error instanceof Error ? error.message : 'Unknown bet-log save error')
+      showFeedback(error instanceof Error ? error.message : 'Unknown bet-log save error', 'danger')
     } finally {
       setIsSaving(false)
     }
@@ -549,16 +568,17 @@ export default function BetTrackingPage({
   async function deleteSelectedBets() {
     setIsSaving(true)
     setActionMessage(null)
+    setToast(null)
 
     try {
       if (!deleteIndexes.length) {
-        setActionMessage('Select at least one bet to delete first.')
+        showFeedback('Select at least one bet to delete first.', 'info')
         return
       }
 
       const shouldDelete = window.confirm(`Delete ${deleteIndexes.length} selected bet(s)? This cannot be undone.`)
       if (!shouldDelete) {
-        setActionMessage('Delete canceled.')
+        showFeedback('Delete canceled.', 'info')
         return
       }
 
@@ -574,11 +594,11 @@ export default function BetTrackingPage({
         throw new Error(`Delete bets failed with ${response.status}`)
       }
 
-      setActionMessage(`Deleted ${deleteIndexes.length} bet(s).`)
+      showFeedback(`Deleted ${deleteIndexes.length} bet(s).`, 'success')
       setIsEditMode(false)
       await onRefresh()
     } catch (error) {
-      setActionMessage(error instanceof Error ? error.message : 'Unknown delete-bets error')
+      showFeedback(error instanceof Error ? error.message : 'Unknown delete-bets error', 'danger')
     } finally {
       setIsSaving(false)
     }
@@ -592,6 +612,7 @@ export default function BetTrackingPage({
         <MetricCard label="Pending Exposure" value={formatCurrency(betSummary.pending_exposure)} icon={<CircleDollarSign size={22} />} tone="amber" />
         <MetricCard label="Settled P/L" value={formatCurrency(betSummary.settled_profit_loss)} icon={<TrendingUp size={22} />} tone="green" />
       </section>
+      <ToastStack toast={toast} onDismiss={() => setToast(null)} />
 
       <section className="panel">
         <div className="panel-header">
@@ -706,16 +727,14 @@ export default function BetTrackingPage({
               </label>
               <label className="filter-control">
                 <span>Odds</span>
-                <div className="odds-input-row">
-                  <button className="secondary-button compact-button" onClick={() => adjustManualOdds(-5)} type="button">-5</button>
-                  <input
-                    value={manualOddsInput}
-                    onChange={(event) => updateManualOddsInput(event.target.value)}
-                    inputMode="numeric"
-                    placeholder="+100"
-                  />
-                  <button className="secondary-button compact-button" onClick={() => adjustManualOdds(5)} type="button">+5</button>
-                </div>
+                <input
+                  className="manual-odds-input"
+                  value={manualOddsInput}
+                  onChange={(event) => updateManualOddsInput(event.target.value)}
+                  onBlur={normalizeManualOddsInput}
+                  inputMode="numeric"
+                  placeholder="+100"
+                />
               </label>
               <label className="filter-control">
                 <span>Line</span>
@@ -816,11 +835,15 @@ export default function BetTrackingPage({
           ) : (
             <EmptyState
               title="No picks to add"
-              body="Generate picks after lineups and odds are ready, then selected bets will appear here."
+              body={
+                picks.length
+                  ? 'All current picks are already in the bet log. Use Manual bet if you placed something that is no longer visible here.'
+                  : 'Generate picks after lineups and odds are ready, then selected bets will appear here.'
+              }
             />
           )}
 
-          <div className="mobile-bet-slip" aria-live="polite">
+          <div className={selectedPickCount ? 'mobile-bet-slip is-active' : 'mobile-bet-slip'} aria-live="polite">
             <div className="mobile-bet-slip-summary">
               <div>
                 <span className="mobile-bet-slip-label">Bet slip</span>
@@ -1002,6 +1025,7 @@ export default function BetTrackingPage({
                     <th>Status</th>
                     <th>Result</th>
                     <th>P/L</th>
+                    {!isEditMode ? <th>Details</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -1101,6 +1125,13 @@ export default function BetTrackingPage({
                         )}
                       </td>
                       <td data-label="P/L">{formatCurrency(Number(bet.profit_loss_dollars))}</td>
+                      {!isEditMode ? (
+                        <td data-label="Details">
+                          <button className="secondary-button compact-button" onClick={() => setSelectedBet(bet)}>
+                            Open
+                          </button>
+                        </td>
+                      ) : null}
                     </tr>
                   ))}
                 </tbody>
@@ -1115,6 +1146,7 @@ export default function BetTrackingPage({
         )}
       </section>
       <PickDetailDrawer pick={selectedPick} onClose={() => setSelectedPick(null)} />
+      <BetDetailDrawer bet={selectedBet} onClose={() => setSelectedBet(null)} />
     </>
   )
 }

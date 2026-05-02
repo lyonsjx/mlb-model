@@ -2,16 +2,27 @@ import { X } from 'lucide-react'
 import PlayerIdentity from './PlayerIdentity'
 import TeamBadge from './TeamBadge'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
-import type { PerformanceBetDetail } from '../types/dashboard'
+import type { BetLogRow, PerformanceBetDetail } from '../types/dashboard'
 
 export default function BetDetailDrawer({
   bet,
   onClose,
 }: {
-  bet: PerformanceBetDetail | null
+  bet: (BetLogRow | PerformanceBetDetail) | null
   onClose: () => void
 }) {
   if (!bet) return null
+  const modelBet = bet as Partial<PerformanceBetDetail>
+  const source =
+    bet.notes?.toLowerCase().includes('watchlist')
+      ? 'Watchlist'
+      : bet.notes?.trim()
+        ? 'Logged bet'
+        : 'Manual or imported bet'
+  const hasModelAudit =
+    modelBet.calibrated_hit_probability_pct !== undefined ||
+    modelBet.model_edge_pct !== undefined ||
+    modelBet.actual_hits !== undefined
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
@@ -40,22 +51,31 @@ export default function BetDetailDrawer({
           <div className="drawer-list">
             <div><span>Matchup</span><strong><TeamBadge team={bet.team} /> vs <TeamBadge team={bet.opponent} /></strong></div>
             <div><span>Book</span><strong>{bet.sportsbook}</strong></div>
+            <div><span>Market</span><strong>{bet.market || 'over_hits'} {Number(bet.line ?? 0.5)}</strong></div>
             <div><span>Bet date</span><strong>{bet.bet_date || 'N/A'}</strong></div>
             <div><span>Game date</span><strong>{bet.game_date || 'N/A'}</strong></div>
             <div><span>Status</span><strong>{bet.status}</strong></div>
+            <div><span>Source</span><strong>{source}</strong></div>
           </div>
         </div>
 
-        <div className="drawer-section">
-          <h3>Model Audit</h3>
-          <div className="drawer-list">
-            <div><span>Model probability</span><strong>{formatPercent(bet.calibrated_hit_probability_pct)}</strong></div>
-            <div><span>Implied probability</span><strong>{formatPercent(bet.sportsbook_implied_probability_pct)}</strong></div>
-            <div><span>Edge</span><strong>{formatPercent(bet.model_edge_pct)}</strong></div>
-            <div><span>Actual hits</span><strong>{bet.actual_hits ?? 'N/A'}</strong></div>
-            <div><span>Data quality</span><strong>{bet.data_quality_flag ?? 'N/A'}</strong></div>
+        {hasModelAudit ? (
+          <div className="drawer-section">
+            <h3>Model Audit</h3>
+            <div className="drawer-list">
+              <div><span>Model probability</span><strong>{formatPercent(modelBet.calibrated_hit_probability_pct)}</strong></div>
+              <div><span>Implied probability</span><strong>{formatPercent(modelBet.sportsbook_implied_probability_pct)}</strong></div>
+              <div><span>Edge</span><strong>{formatPercent(modelBet.model_edge_pct)}</strong></div>
+              <div><span>Actual hits</span><strong>{modelBet.actual_hits ?? 'N/A'}</strong></div>
+              <div><span>Data quality</span><strong>{modelBet.data_quality_flag ?? 'N/A'}</strong></div>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="drawer-section">
+            <h3>Model Audit</h3>
+            <p>This saved bet does not have model audit fields attached in the current bet log.</p>
+          </div>
+        )}
 
         {bet.notes ? (
           <div className="drawer-section">
