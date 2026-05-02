@@ -134,10 +134,32 @@ export default function BetTrackingPage({
       ),
     [loggedBetKeys, picks],
   )
+  const loggedPicks = useMemo(
+    () =>
+      picks.filter((pick) =>
+        loggedBetKeys.has(
+          betIdentity({
+            gameDate: pick.game_date,
+            batterId: pick.batter_id,
+            batterName: pick.batter_name,
+            team: pick.team,
+            sportsbook: pick.sportsbook,
+            market: pick.market,
+            line: pick.line,
+            americanOdds: pick.american_odds,
+          }),
+        ),
+      ),
+    [loggedBetKeys, picks],
+  )
 
   const sortedPicks = useMemo(
     () => [...visiblePicks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
     [visiblePicks],
+  )
+  const sortedLoggedPicks = useMemo(
+    () => [...loggedPicks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
+    [loggedPicks],
   )
   const hiddenLoggedPickCount = picks.length - visiblePicks.length
   const watchlistPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Watchlist').length
@@ -232,9 +254,15 @@ export default function BetTrackingPage({
         throw new Error(`Add bets failed with ${response.status}`)
       }
 
+      const payload = await response.json()
+      const skippedCount = Number(payload.skipped_duplicate_rows ?? 0)
       setSelectedKeys([])
       setNotes('')
-      setActionMessage(`Added ${rows.length} pending bet(s).`)
+      setActionMessage(
+        skippedCount
+          ? `Added ${rows.length - skippedCount} pending bet(s); ${skippedCount} duplicate(s) were already logged.`
+          : `Added ${rows.length} pending bet(s).`,
+      )
       await onRefresh()
     } catch (error) {
       setActionMessage(error instanceof Error ? error.message : 'Unknown add-bets error')
@@ -423,6 +451,24 @@ export default function BetTrackingPage({
         </div>
 
         {actionMessage ? <p className="action-message">{actionMessage}</p> : null}
+
+        {sortedLoggedPicks.length ? (
+          <div className="already-logged-panel">
+            <div>
+              <strong>Already Logged</strong>
+              <p>These picks are in the bet log, so they are shown here but cannot be selected again.</p>
+            </div>
+            <div className="already-logged-list">
+              {sortedLoggedPicks.map((pick, index) => (
+                <div className="already-logged-item" key={`${pick.batter_name}-${pick.sportsbook}-logged-${index}`}>
+                  <PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} />
+                  <span>{pick.sportsbook ?? 'Book'} {formatOdds(pick.american_odds)}</span>
+                  <span className="status-badge ok">In bet log</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         <div className="mobile-pick-selector" aria-label="Recommended picks mobile selector">
           {sortedPicks.length ? (
