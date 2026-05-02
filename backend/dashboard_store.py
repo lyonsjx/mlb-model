@@ -37,6 +37,28 @@ CREATE INDEX IF NOT EXISTS idx_pipeline_jobs_started_at
 ON pipeline_jobs (started_at DESC);
 """
 
+CREATE_DASHBOARD_ALERTS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS dashboard_alerts (
+    alert_id TEXT PRIMARY KEY,
+    dedupe_key TEXT UNIQUE NOT NULL,
+    alert_type TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    source_job_id TEXT,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_dashboard_alerts_created_at
+ON dashboard_alerts (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_dashboard_alerts_is_read
+ON dashboard_alerts (is_read);
+"""
+
 
 def ensure_dashboard_artifacts_table():
     """
@@ -52,6 +74,14 @@ def ensure_pipeline_jobs_table():
     """
     with engine.begin() as conn:
         conn.execute(text(CREATE_PIPELINE_JOBS_TABLE_SQL))
+
+
+def ensure_dashboard_alerts_table():
+    """
+    Creates the durable dashboard alerts table.
+    """
+    with engine.begin() as conn:
+        conn.execute(text(CREATE_DASHBOARD_ALERTS_TABLE_SQL))
 
 
 def upsert_artifact_text(artifact_key, artifact_type, content_text, source_path=None):
@@ -322,3 +352,162 @@ def mark_running_pipeline_jobs_interrupted():
                 """
             )
         )
+
+
+def normalize_alert_row(row):
+    return {
+        "alert_id": row["alert_id"],
+        "dedupe_key": row["dedupe_key"],
+        "alert_type": row["alert_type"],
+        "severity": row["severity"],
+        "title": row["title"],
+        "body": row["body"],
+        "details": json.loads(row["details_json"] or "{}"),
+        "source_job_id": row["source_job_id"],
+        "is_read": bool(row["is_read"]),
+        "created_at_utc": row["created_at"].isoformat() if row["created_at"] else None,
+        "updated_at_utc": row["updated_at"].isoformat() if row["updated_at"] else None,
+    }
+
+
+def upsert_dashboard_alert(
+    alert_id,
+    dedupe_key,
+    alert_type,
+    severity,
+    title,
+    body,
+    details=None,
+    source_job_id=None,
+):
+    """
+    Creates or refreshes one deduped dashboard alert.
+    """
+    ensure_dashboard_alerts_table()
+
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO dashboard_alerts (
+                    alert_id,
+                    dedupe_key,
+                    alert_type,
+                    severity,
+                    title,
+                    body,
+                    details_json,
+                    source_job_id,
+                    is_read,
+                    created_at,
+                    updated_at
+                )
+                VALUES (
+                    :alert_id,
+                    :dedupe_key,
+                    :alert_type,
+                    :severity,
+                    :title,
+                    :body,
+                    :details_json,
+                    :source_job_id,
+                    FALSE,
+                    NOW(),
+                    NOW()
+                )
+                ON CONFLICT (dedupe_key)
+                DO UPDATE SET
+                    alert_type = EXCLUDED.alert_type,
+                    severity = EXCLUDED.severity,
+                    title = EXCLUDED.title,
+                    body = EXCLUDED.body,
+                    details_json = EXCLUDED.details_json,
+                    source_job_id = EXCLUDED.source_job_id,
+                    updated_at = NOW();
+                """
+            ),
+            {
+                "alert_id": alert_id,
+                "dedupe_key": dedupe_key,
+                "alert_type": alert_type,
+                "severity": severity,
+                "title": title,
+                "body": body,
+                "details_json": json.dumps(details or {}),
+                "source_job_id": source_job_id,
+            },
+        )
+
+
+def list_dashboard_alerts(limit=20, include_read=True):
+    """
+    Returns recent dashboard alerts.
+    """
+    ensure_dashboard_alerts_table()
+
+    read_filter = "" if include_read else "WHERE is_read = FALSE"
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT *
+                FROM dashboard_alerts
+                {read_filter}
+                ORDER BY created_at DESC
+                LIMIT :limit;
+                """
+            ),
+            {"limit": limit},
+        ).mappings().all()
+
+    return [normalize_alert_row(row) for row in rows]
+
+
+def get_dashboard_alert_counts():
+    ensure_dashboard_alerts_table()
+
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT
+                    COUNT(*) AS total_count,
+                    COUNT(*) FILTER (WHERE is_read = FALSE) AS unread_count,
+                    COUNT(*) FILTER (WHERE severity = 'high' AND is_read = FALSE) AS unread_high_count
+                FROM dashboard_alerts;
+                """
+            )
+        ).mappings().first()
+
+    return {
+        "total_count": int(row["total_count"] or 0),
+        "unread_count": int(row["unread_count"] or 0),
+        "unread_high_count": int(row["unread_high_count"] or 0),
+    }
+
+
+def mark_dashboard_alerts_read(alert_id=None):
+    ensure_dashboard_alerts_table()
+
+    with engine.begin() as conn:
+        if alert_id:
+            conn.execute(
+                text(
+                    """
+                    UPDATE dashboard_alerts
+                    SET is_read = TRUE, updated_at = NOW()
+                    WHERE alert_id = :alert_id;
+                    """
+                ),
+                {"alert_id": alert_id},
+            )
+        else:
+            conn.execute(
+                text(
+                    """
+                    UPDATE dashboard_alerts
+                    SET is_read = TRUE, updated_at = NOW()
+                    WHERE is_read = FALSE;
+                    """
+                )
+            )

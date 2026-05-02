@@ -3,6 +3,7 @@ import { Activity, Database, Download, Play, RefreshCw } from 'lucide-react'
 import Sidebar from './components/Sidebar'
 import PageHeader from './components/PageHeader'
 import DataFreshnessPanel from './components/DataFreshnessPanel'
+import AlertsPanel from './components/AlertsPanel'
 import AutomationStatusPanel from './components/AutomationStatusPanel'
 import LineupWatchPanel from './components/LineupWatchPanel'
 import LoginPage from './components/LoginPage'
@@ -15,6 +16,7 @@ import ReportsPage from './pages/ReportsPage'
 import { apiFetch } from './lib/api'
 import type {
   AuthStatus,
+  AlertsPayload,
   AutomationStatusPayload,
   BetLogRow,
   DeploymentPayload,
@@ -55,6 +57,7 @@ function App() {
   const [lineupCoverage, setLineupCoverage] = useState<LineupCoveragePayload | null>(null)
   const [lineupWatch, setLineupWatch] = useState<LineupWatchPayload | null>(null)
   const [automationStatus, setAutomationStatus] = useState<AutomationStatusPayload | null>(null)
+  const [alertsPayload, setAlertsPayload] = useState<AlertsPayload | null>(null)
   const [deployment, setDeployment] = useState<DeploymentPayload | null>(null)
   const [pipelineJobs, setPipelineJobs] = useState<PipelineJob[]>([])
   const [fileStatus, setFileStatus] = useState<FileStatusPayload | null>(null)
@@ -102,6 +105,7 @@ function App() {
         betLogResponse,
         lineupCoverageResponse,
         lineupWatchResponse,
+        alertsResponse,
         automationStatusResponse,
         deploymentResponse,
         pipelineJobsResponse,
@@ -113,6 +117,7 @@ function App() {
         apiFetch('/api/bet-log'),
         apiFetch('/api/lineup-coverage'),
         apiFetch('/api/lineup-watch'),
+        apiFetch('/api/alerts'),
         apiFetch('/api/automation/status'),
         apiFetch('/api/deployment'),
         apiFetch('/api/pipeline/jobs'),
@@ -141,6 +146,10 @@ function App() {
 
       if (!lineupWatchResponse.ok) {
         throw new Error(`Lineup watch API failed with ${lineupWatchResponse.status}`)
+      }
+
+      if (!alertsResponse.ok) {
+        throw new Error(`Alerts API failed with ${alertsResponse.status}`)
       }
 
       if (!automationStatusResponse.ok) {
@@ -172,6 +181,7 @@ function App() {
       setLineupCoverage(lineupCoveragePayload)
 
       setLineupWatch(await lineupWatchResponse.json())
+      setAlertsPayload(await alertsResponse.json())
       setAutomationStatus(await automationStatusResponse.json())
       setDeployment(await deploymentResponse.json())
       setPipelineJobs((await pipelineJobsResponse.json()).jobs ?? [])
@@ -347,6 +357,8 @@ function App() {
             overview={overview}
             pipelineStatus={pipelineStatus}
             fileStatus={fileStatus}
+            alertsPayload={alertsPayload}
+            onRefresh={() => loadDashboard({ showFullScreen: false })}
           />
         ) : null}
 
@@ -529,9 +541,11 @@ function App() {
             ) : null}
 
             <section className="content-grid two-column-main">
+              <AlertsPanel alertsPayload={alertsPayload} onRefresh={() => loadDashboard({ showFullScreen: false })} />
               <AutomationStatusPanel automationStatus={automationStatus} />
-              <LineupWatchPanel lineupWatch={lineupWatch} />
             </section>
+
+            <LineupWatchPanel lineupWatch={lineupWatch} />
 
             <DataFreshnessPanel fileStatus={fileStatus} />
 

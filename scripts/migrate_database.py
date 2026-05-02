@@ -7,7 +7,11 @@ from sqlalchemy import text
 project_root = Path(__file__).resolve().parents[1]
 sys.path.append(str(project_root))
 
-from backend.dashboard_store import ensure_dashboard_artifacts_table, ensure_pipeline_jobs_table
+from backend.dashboard_store import (
+    ensure_dashboard_alerts_table,
+    ensure_dashboard_artifacts_table,
+    ensure_pipeline_jobs_table,
+)
 from backend.db import engine
 
 
@@ -95,6 +99,30 @@ MIGRATIONS = [
         ON pipeline_jobs (started_at DESC);
         """,
     ),
+    (
+        "20260502_006_dashboard_alerts",
+        """
+        CREATE TABLE IF NOT EXISTS dashboard_alerts (
+            alert_id TEXT PRIMARY KEY,
+            dedupe_key TEXT UNIQUE NOT NULL,
+            alert_type TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            details_json TEXT NOT NULL DEFAULT '{}',
+            source_job_id TEXT,
+            is_read BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_dashboard_alerts_created_at
+        ON dashboard_alerts (created_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_dashboard_alerts_is_read
+        ON dashboard_alerts (is_read);
+        """,
+    ),
 ]
 
 
@@ -135,6 +163,7 @@ def record_migration(conn, migration_id):
 def migrate_database():
     ensure_dashboard_artifacts_table()
     ensure_pipeline_jobs_table()
+    ensure_dashboard_alerts_table()
     ensure_schema_migrations_table()
 
     applied_count = 0

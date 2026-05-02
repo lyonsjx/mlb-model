@@ -101,12 +101,35 @@ export type PipelineJob = {
   status: 'running' | 'complete' | 'failed'
   script_path: string
   args: string[]
-  metadata: Record<string, string | number | boolean | null>
+  metadata: Record<string, unknown>
   returncode?: number | null
   stdout?: string
   stderr?: string
   started_at_utc?: string | null
   finished_at_utc?: string | null
+}
+
+export type DashboardAlert = {
+  alert_id: string
+  dedupe_key: string
+  alert_type: string
+  severity: 'low' | 'medium' | 'high'
+  title: string
+  body: string
+  details: Record<string, unknown>
+  source_job_id?: string | null
+  is_read: boolean
+  created_at_utc?: string | null
+  updated_at_utc?: string | null
+}
+
+export type AlertsPayload = {
+  summary: {
+    total_count: number
+    unread_count: number
+    unread_high_count: number
+  }
+  alerts: DashboardAlert[]
 }
 
 export type AuthStatus = {

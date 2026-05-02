@@ -34,11 +34,15 @@ from backend.project_paths import (
     REPORTS_PATH,
 )
 from backend.dashboard_store import (
+    get_dashboard_alert_counts,
     get_artifact_status,
+    list_dashboard_alerts,
     list_pipeline_job_history,
     mark_running_pipeline_jobs_interrupted,
+    mark_dashboard_alerts_read,
     read_artifact_text,
     read_pipeline_job,
+    upsert_dashboard_alert,
     upsert_pipeline_job,
     upsert_artifact_file,
 )
@@ -276,6 +280,10 @@ class LoginPayload(BaseModel):
     password: str
 
 
+class AlertReadPayload(BaseModel):
+    alert_id: str | None = None
+
+
 def clean_value(value: Any):
     """
     Converts pandas/numpy missing values and non-JSON-safe floats to None.
@@ -444,6 +452,194 @@ def format_utc_datetime(value: datetime | None) -> str | None:
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def pick_identity(row: dict[str, Any]) -> str:
+    return "|".join(
+        [
+            str(row.get("batter_id") or row.get("batter_name") or ""),
+            str(row.get("team") or ""),
+            str(row.get("opponent") or ""),
+            str(row.get("sportsbook") or ""),
+            str(row.get("american_odds") or ""),
+        ]
+    )
+
+
+def current_pick_snapshot() -> dict[str, Any]:
+    try:
+        picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
+    except Exception:
+        picks_df = pd.DataFrame()
+
+    if len(picks_df) == 0:
+        return {
+            "count": 0,
+            "keys": [],
+            "max_edge_pct": None,
+            "top_pick": None,
+        }
+
+    records = dataframe_to_records(picks_df)
+    keys = sorted(pick_identity(record) for record in records)
+    max_edge_pct = None
+    top_pick = None
+
+    if "model_edge_pct" in picks_df.columns:
+        working_df = picks_df.copy()
+        working_df["model_edge_pct"] = pd.to_numeric(working_df["model_edge_pct"], errors="coerce")
+        if working_df["model_edge_pct"].notna().any():
+            top_row = working_df.sort_values("model_edge_pct", ascending=False).iloc[0]
+            max_edge_pct = clean_value(top_row.get("model_edge_pct"))
+            top_pick = sanitize_for_json(top_row.where(pd.notnull(top_row), None).to_dict())
+
+    return {
+        "count": int(len(picks_df)),
+        "keys": keys,
+        "max_edge_pct": max_edge_pct,
+        "top_pick": top_pick,
+    }
+
+
+def add_alert(
+    dedupe_key: str,
+    alert_type: str,
+    severity: str,
+    title: str,
+    body: str,
+    details: dict[str, Any] | None = None,
+    source_job_id: str | None = None,
+) -> None:
+    try:
+        upsert_dashboard_alert(
+            alert_id=uuid.uuid4().hex,
+            dedupe_key=dedupe_key,
+            alert_type=alert_type,
+            severity=severity,
+            title=title,
+            body=body,
+            details=sanitize_for_json(details or {}),
+            source_job_id=source_job_id,
+        )
+    except Exception:
+        pass
+
+
+def parse_stdout_line(stdout: str, prefix: str) -> str | None:
+    for line in stdout.splitlines():
+        if line.startswith(prefix):
+            return line.removeprefix(prefix).strip()
+    return None
+
+
+def generate_alerts_for_completed_job(job: dict[str, Any]) -> None:
+    job_id = job["job_id"]
+    stdout = job.get("stdout") or ""
+    stderr = job.get("stderr") or ""
+    metadata = job.get("metadata") or {}
+
+    if job.get("status") == "failed":
+        add_alert(
+            dedupe_key=f"job-failed:{job_id}",
+            alert_type="automation_failure",
+            severity="high",
+            title="Pipeline job failed",
+            body=f"{job.get('name')} exited with code {job.get('returncode')}.",
+            details={
+                "job_id": job_id,
+                "script_path": job.get("script_path"),
+                "stderr_preview": stderr[:1000],
+                "stdout_preview": stdout[:1000],
+            },
+            source_job_id=job_id,
+        )
+        return
+
+    trigger_type = parse_stdout_line(stdout, "Trigger:")
+    reason = parse_stdout_line(stdout, "Reason:")
+
+    if job.get("script_path") == "scripts/run_if_ready.py" and trigger_type in {"NEW_LINEUPS", "LATE_ODDS_REFRESH"}:
+        add_alert(
+            dedupe_key=f"lineup-trigger:{job_id}:{trigger_type}",
+            alert_type="lineup_trigger",
+            severity="medium",
+            title="Lineup automation fired",
+            body=reason or f"Lineup readiness trigger: {trigger_type}.",
+            details={
+                "job_id": job_id,
+                "trigger_type": trigger_type,
+                "reason": reason,
+            },
+            source_job_id=job_id,
+        )
+
+    generates_picks = job.get("script_path") in {
+        "scripts/run_daily_predictions_with_sgo_odds.py",
+        "scripts/run_if_ready.py",
+    }
+    if not generates_picks:
+        return
+
+    previous_snapshot = metadata.get("previous_pick_snapshot") or {}
+    current_snapshot = current_pick_snapshot()
+    current_count = int(current_snapshot.get("count") or 0)
+
+    if current_count > 0:
+        add_alert(
+            dedupe_key=f"picks-generated:{job_id}",
+            alert_type="picks_generated",
+            severity="medium",
+            title="Recommended picks generated",
+            body=f"{current_count} recommended pick(s) are available.",
+            details={
+                "job_id": job_id,
+                "pick_count": current_count,
+                "max_edge_pct": current_snapshot.get("max_edge_pct"),
+            },
+            source_job_id=job_id,
+        )
+
+    max_edge_pct = current_snapshot.get("max_edge_pct")
+    if max_edge_pct is not None and float(max_edge_pct) >= 6:
+        top_pick = current_snapshot.get("top_pick") or {}
+        add_alert(
+            dedupe_key=f"high-edge:{job_id}",
+            alert_type="high_edge_pick",
+            severity="high",
+            title="High-edge pick found",
+            body=(
+                f"{top_pick.get('batter_name', 'Top pick')} has a "
+                f"{float(max_edge_pct):.1f}% model edge."
+            ),
+            details={
+                "job_id": job_id,
+                "max_edge_pct": max_edge_pct,
+                "top_pick": top_pick,
+            },
+            source_job_id=job_id,
+        )
+
+    previous_keys = set(previous_snapshot.get("keys") or [])
+    current_keys = set(current_snapshot.get("keys") or [])
+    added_keys = sorted(current_keys - previous_keys)
+    removed_keys = sorted(previous_keys - current_keys)
+
+    if previous_keys and (added_keys or removed_keys):
+        add_alert(
+            dedupe_key=f"pick-changes:{job_id}",
+            alert_type="pick_changes",
+            severity="medium",
+            title="Recommended picks changed",
+            body=f"{len(added_keys)} added, {len(removed_keys)} removed after the latest refresh.",
+            details={
+                "job_id": job_id,
+                "added_count": len(added_keys),
+                "removed_count": len(removed_keys),
+                "added_keys": added_keys[:12],
+                "removed_keys": removed_keys[:12],
+            },
+            source_job_id=job_id,
+        )
+
+
 def get_pipeline_job(job_id: str) -> dict[str, Any] | None:
     with PIPELINE_JOBS_LOCK:
         job = PIPELINE_JOBS.get(job_id)
@@ -483,13 +679,18 @@ def start_pipeline_job(
 ) -> dict[str, Any]:
     job_id = uuid.uuid4().hex[:12]
     args = extra_args or []
+    job_metadata = metadata.copy() if metadata else {}
+
+    if script_path in {"scripts/run_daily_predictions_with_sgo_odds.py", "scripts/run_if_ready.py"}:
+        job_metadata["previous_pick_snapshot"] = current_pick_snapshot()
+
     job = {
         "job_id": job_id,
         "name": job_name,
         "status": "running",
         "script_path": script_path,
         "args": args,
-        "metadata": metadata or {},
+        "metadata": job_metadata,
         "returncode": None,
         "stdout": "",
         "stderr": "",
@@ -518,6 +719,7 @@ def start_pipeline_job(
             upsert_pipeline_job(job_snapshot)
         except Exception:
             pass
+        generate_alerts_for_completed_job(job_snapshot)
 
     thread = threading.Thread(target=run_job, name=f"pipeline-job-{job_id}", daemon=True)
     thread.start()
@@ -1083,6 +1285,24 @@ def file_status():
 
     return {
         "files": statuses,
+    }
+
+
+@app.get("/api/alerts")
+def alerts(include_read: bool = True):
+    return {
+        "summary": get_dashboard_alert_counts(),
+        "alerts": list_dashboard_alerts(limit=30, include_read=include_read),
+    }
+
+
+@app.post("/api/alerts/read")
+def mark_alerts_read(payload: AlertReadPayload | None = None):
+    mark_dashboard_alerts_read(payload.alert_id if payload else None)
+    return {
+        "status": "saved",
+        "summary": get_dashboard_alert_counts(),
+        "alerts": list_dashboard_alerts(limit=30, include_read=True),
     }
 
 

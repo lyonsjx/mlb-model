@@ -1,21 +1,26 @@
 
 
 import { Activity, CircleDollarSign, ShieldCheck, TrendingUp } from 'lucide-react'
+import AlertsPanel from '../components/AlertsPanel'
 import DataFreshnessPanel from '../components/DataFreshnessPanel'
 import MetricCard from '../components/MetricCard'
 import PickCard from '../components/PickCard'
 import TeamBadge from '../components/TeamBadge'
 import { formatCurrency, formatPercent, formatTime } from '../lib/formatters'
-import type { FileStatusPayload, OverviewPayload, PipelineStatus } from '../types/dashboard'
+import type { AlertsPayload, FileStatusPayload, OverviewPayload, PipelineStatus } from '../types/dashboard'
 
 export default function OverviewPage({
   overview,
   pipelineStatus,
   fileStatus,
+  alertsPayload,
+  onRefresh,
 }: {
   overview: OverviewPayload
   pipelineStatus: PipelineStatus | null
   fileStatus: FileStatusPayload | null
+  alertsPayload: AlertsPayload | null
+  onRefresh: () => Promise<void>
 }) {
   const gamesWithPicks = overview.games_summary.filter((game) => game.recommended_picks > 0).length
 
@@ -72,6 +77,8 @@ export default function OverviewPage({
           tone="amber"
         />
       </section>
+
+      <AlertsPanel alertsPayload={alertsPayload} onRefresh={onRefresh} />
 
       <section className="content-grid two-column-main">
         <div className="panel">
