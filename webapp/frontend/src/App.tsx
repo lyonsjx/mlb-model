@@ -31,6 +31,7 @@ import type {
   PickRow,
   PipelineJob,
   PipelineStatus,
+  PlayerOption,
   PreferencesPayload,
 } from './types/dashboard'
 import './App.css'
@@ -69,6 +70,7 @@ function App() {
   const [preferences, setPreferences] = useState<PreferencesPayload | null>(null)
   const [recommendedPicks, setRecommendedPicks] = useState<PickRow[]>([])
   const [watchlistPicks, setWatchlistPicks] = useState<PickRow[]>([])
+  const [playerOptions, setPlayerOptions] = useState<PlayerOption[]>([])
   const [betRows, setBetRows] = useState<BetLogRow[]>([])
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -119,6 +121,7 @@ function App() {
         fileStatusResponse,
         performanceResponse,
         preferencesResponse,
+        playerOptionsResponse,
       ] = await Promise.all([
         apiFetch('/api/overview'),
         apiFetch('/api/pipeline/status'),
@@ -133,6 +136,7 @@ function App() {
         apiFetch('/api/file-status'),
         apiFetch('/api/performance'),
         apiFetch('/api/preferences'),
+        apiFetch('/api/player-options'),
       ])
 
       if (!overviewResponse.ok) {
@@ -187,6 +191,10 @@ function App() {
         throw new Error(`Preferences API failed with ${preferencesResponse.status}`)
       }
 
+      if (!playerOptionsResponse.ok) {
+        throw new Error(`Player options API failed with ${playerOptionsResponse.status}`)
+      }
+
       setOverview(await overviewResponse.json())
       setPipelineStatus(await statusResponse.json())
 
@@ -210,6 +218,7 @@ function App() {
       setFileStatus(fileStatusPayload)
       setPerformance(await performanceResponse.json())
       setPreferences(await preferencesResponse.json())
+      setPlayerOptions((await playerOptionsResponse.json()).rows ?? [])
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unknown error')
     } finally {
@@ -422,6 +431,7 @@ function App() {
         {activePage === 'bet-tracking' ? (
           <BetTrackingPage
             picks={[...recommendedPicks, ...watchlistPicks]}
+            playerOptions={playerOptions}
             betRows={betRows}
             betSummary={overview.bet_summary}
             onRefresh={loadDashboard}

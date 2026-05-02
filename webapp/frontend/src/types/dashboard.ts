@@ -84,6 +84,14 @@ export type BetLogRow = {
   notes: string
 }
 
+export type PlayerOption = {
+  batter_id?: string | number | null
+  batter_name: string
+  team?: string | null
+  opponent?: string | null
+  game_date?: string | null
+}
+
 export type BankrollPayload = {
   settings: {
     starting_bankroll: number

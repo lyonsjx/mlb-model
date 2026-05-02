@@ -1458,6 +1458,58 @@ def build_watchlist_rows(edge_df: pd.DataFrame, username: str) -> list[dict[str,
     return dataframe_to_records(output_df[[column for column in available_columns if column in output_df.columns]])
 
 
+def build_player_options(*source_dfs: pd.DataFrame) -> list[dict[str, Any]]:
+    dataframes = [df for df in source_dfs if len(df) > 0 and {"batter_id", "batter_name"}.issubset(df.columns)]
+    if not dataframes:
+        return []
+
+    working_df = pd.concat(dataframes, ignore_index=True).copy()
+    for column in ["game_date", "batter_id", "batter_name", "team", "opponent"]:
+        if column not in working_df.columns:
+            working_df[column] = pd.NA
+
+    working_df["batter_name"] = working_df["batter_name"].astype(str).str.strip()
+    working_df = working_df[working_df["batter_name"] != ""].copy()
+    if len(working_df) == 0:
+        return []
+
+    working_df = working_df.sort_values(["game_date", "batter_name"], ascending=[False, True])
+    option_rows = []
+    seen = set()
+    for _, row in working_df.iterrows():
+        player_id = clean_value(row.get("batter_id"))
+        player_name = clean_value(row.get("batter_name"))
+        key = str(player_id or player_name).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        option_rows.append(
+            {
+                "batter_id": player_id,
+                "batter_name": player_name,
+                "team": clean_value(row.get("team")),
+                "opponent": clean_value(row.get("opponent")),
+                "game_date": clean_value(row.get("game_date")),
+            }
+        )
+
+    return option_rows
+
+
+def read_recent_edge_report_files(limit: int = 30) -> list[pd.DataFrame]:
+    dataframes = []
+    report_paths = [
+        *sorted(REPORTS_PATH.glob("batter_hit_predictions_with_odds_*.csv"), reverse=True)[:limit],
+        *sorted(REPORTS_PATH.glob("batter_hit_predictions_*.csv"), reverse=True)[:limit],
+    ]
+    for path in report_paths:
+        try:
+            dataframes.append(pd.read_csv(path))
+        except Exception:
+            pass
+    return dataframes
+
+
 def get_current_file_statuses(username: str) -> dict[str, Any]:
     statuses = {
         "recommended_picks_csv": get_file_status(LATEST_FILES["recommended_picks_csv"]),
@@ -1954,6 +2006,12 @@ def performance(request: Request = None):
 def edge_report():
     edge_df = read_csv(LATEST_FILES["edge_report_csv"])
     return {"rows": dataframe_to_records(edge_df)}
+
+
+@app.get("/api/player-options")
+def player_options():
+    edge_df = read_csv(LATEST_FILES["edge_report_csv"])
+    return {"rows": build_player_options(edge_df, *read_recent_edge_report_files())}
 
 
 

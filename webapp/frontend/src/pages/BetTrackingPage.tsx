@@ -23,7 +23,7 @@ import TeamBadge from '../components/TeamBadge'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent, getLocalDateString } from '../lib/formatters'
 import { getPickConfidence } from '../lib/pickConfidence'
-import type { BetLogRow, BetSummary, PickRow } from '../types/dashboard'
+import type { BetLogRow, BetSummary, PickRow, PlayerOption } from '../types/dashboard'
 
 type BetIdentityInput = {
   gameDate?: string | null
@@ -63,11 +63,13 @@ function pickKey(pick: PickRow, index: number) {
 
 export default function BetTrackingPage({
   picks,
+  playerOptions,
   betRows,
   betSummary,
   onRefresh,
 }: {
   picks: PickRow[]
+  playerOptions: PlayerOption[]
   betRows: BetLogRow[]
   betSummary: BetSummary
   onRefresh: () => Promise<void>
@@ -82,6 +84,9 @@ export default function BetTrackingPage({
   const [deleteIndexes, setDeleteIndexes] = useState<number[]>([])
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
   const [isMobileSlipExpanded, setIsMobileSlipExpanded] = useState(false)
+  const [isManualBetOpen, setIsManualBetOpen] = useState(false)
+  const [manualPlayerSearch, setManualPlayerSearch] = useState('')
+  const [manualOddsInput, setManualOddsInput] = useState('+100')
   const [manualBet, setManualBet] = useState<BetLogRow>({
     bet_date: getLocalDateString(),
     game_date: getLocalDateString(),
@@ -92,7 +97,7 @@ export default function BetTrackingPage({
     sportsbook: '',
     market: 'over_hits',
     line: 0.5,
-    american_odds: 0,
+    american_odds: 100,
     stake_units: 1,
     stake_dollars: 10,
     status: 'Pending',
@@ -192,6 +197,18 @@ export default function BetTrackingPage({
     0,
   )
   const selectedUnitsTotal = selectedPickItems.reduce((total, item) => total + (item.pick.suggested_units ?? 0), 0)
+  const filteredPlayerOptions = useMemo(() => {
+    const query = manualPlayerSearch.trim().toLowerCase()
+    if (!query) {
+      return playerOptions.slice(0, 8)
+    }
+
+    return playerOptions
+      .filter((player) =>
+        `${player.batter_name} ${player.team ?? ''} ${player.opponent ?? ''}`.toLowerCase().includes(query),
+      )
+      .slice(0, 8)
+  }, [manualPlayerSearch, playerOptions])
 
   function togglePick(key: string) {
     setSelectedKeys((currentKeys) =>
@@ -215,13 +232,74 @@ export default function BetTrackingPage({
     }))
   }
 
+  function selectManualPlayer(player: PlayerOption) {
+    setManualPlayerSearch(player.batter_name)
+    setManualBet((currentBet) => ({
+      ...currentBet,
+      batter_id: player.batter_id ? String(player.batter_id) : '',
+      batter_name: player.batter_name,
+      team: player.team ?? currentBet.team,
+      opponent: player.opponent ?? currentBet.opponent,
+      game_date: player.game_date ?? currentBet.game_date,
+    }))
+  }
+
+  function parseAmericanOdds(value: string) {
+    const trimmedValue = value.trim()
+    if (!/^[-+]?\d+$/.test(trimmedValue)) {
+      return null
+    }
+
+    const numericValue = Number(trimmedValue.replace(/^\+/, ''))
+    return Number.isFinite(numericValue) && numericValue !== 0 ? numericValue : null
+  }
+
+  function formatAmericanOddsInput(value: number) {
+    return value > 0 ? `+${value}` : String(value)
+  }
+
+  function updateManualOddsInput(value: string) {
+    if (!/^[-+]?\d*$/.test(value)) {
+      return
+    }
+
+    setManualOddsInput(value)
+    const parsedOdds = parseAmericanOdds(value)
+    if (parsedOdds !== null) {
+      updateManualBet('american_odds', parsedOdds)
+    }
+  }
+
+  function adjustManualOdds(amount: number) {
+    const currentOdds = parseAmericanOdds(manualOddsInput) ?? 100
+    const nextOdds = currentOdds + amount
+    const safeOdds = nextOdds === 0 ? nextOdds + amount : nextOdds
+    updateManualOddsInput(formatAmericanOddsInput(safeOdds))
+  }
+
   async function addManualBet() {
     setIsSaving(true)
     setActionMessage(null)
 
     try {
-      if (!manualBet.batter_name.trim() || !manualBet.team.trim() || !manualBet.sportsbook.trim()) {
-        setActionMessage('Manual bet needs at least a batter, team, and sportsbook.')
+      const selectedPlayer = playerOptions.find(
+        (player) =>
+          String(player.batter_id ?? '') === String(manualBet.batter_id ?? '') &&
+          player.batter_name === manualBet.batter_name,
+      )
+      if (!selectedPlayer) {
+        setActionMessage('Choose a batter from the autocomplete list before adding a manual bet.')
+        return
+      }
+
+      const parsedOdds = parseAmericanOdds(manualOddsInput)
+      if (parsedOdds === null) {
+        setActionMessage('Enter American odds like +100 or -125.')
+        return
+      }
+
+      if (!manualBet.team.trim() || !manualBet.sportsbook.trim()) {
+        setActionMessage('Manual bet needs a team and sportsbook.')
         return
       }
 
@@ -232,7 +310,7 @@ export default function BetTrackingPage({
         opponent: manualBet.opponent.toUpperCase(),
         market: manualBet.market || 'over_hits',
         line: Number(manualBet.line || 0.5),
-        american_odds: Number(manualBet.american_odds || 0),
+        american_odds: parsedOdds,
         stake_units: Number(manualBet.stake_units || 0),
         stake_dollars: Number(manualBet.stake_dollars || 0),
         status: 'Pending',
@@ -272,9 +350,12 @@ export default function BetTrackingPage({
         batter_id: '',
         batter_name: '',
         sportsbook: '',
-        american_odds: 0,
+        american_odds: 100,
         notes: '',
       }))
+      setManualPlayerSearch('')
+      setManualOddsInput('+100')
+      setIsManualBetOpen(false)
       await onRefresh()
     } catch (error) {
       setActionMessage(error instanceof Error ? error.message : 'Unknown manual add error')
@@ -541,66 +622,124 @@ export default function BetTrackingPage({
             <Plus size={16} />
             {selectedPickCount > 0 ? `Add ${selectedPickCount} selected` : 'Select picks to add'}
           </button>
+          <button
+            className="secondary-button add-selected-button"
+            onClick={() => setIsManualBetOpen((current) => !current)}
+            type="button"
+          >
+            {isManualBetOpen ? <X size={16} /> : <Plus size={16} />}
+            {isManualBetOpen ? 'Close manual bet' : 'Manual bet'}
+          </button>
         </div>
 
         {actionMessage ? <p className="action-message">{actionMessage}</p> : null}
 
-        <div className="manual-bet-panel">
-          <div>
-            <strong>Manual Bet Entry</strong>
-            <p>Use this when you placed a bet after the pick disappeared from the current recommendations.</p>
+        {isManualBetOpen ? (
+          <div className="manual-bet-panel">
+            <div>
+              <strong>Manual Bet Entry</strong>
+              <p>Use this when you placed a bet after the pick disappeared from the current recommendations.</p>
+            </div>
+            <div className="filter-grid manual-bet-grid">
+              <label className="filter-control manual-player-control">
+                <span>Batter</span>
+                <input
+                  value={manualPlayerSearch}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    setManualPlayerSearch(value)
+                    setManualBet((currentBet) => ({
+                      ...currentBet,
+                      batter_id: '',
+                      batter_name: value,
+                    }))
+                  }}
+                  placeholder="Search player"
+                  autoComplete="off"
+                />
+                {manualPlayerSearch && !(manualBet.batter_id && manualPlayerSearch === manualBet.batter_name) ? (
+                  <div className="player-autocomplete-list">
+                    {filteredPlayerOptions.length ? (
+                      filteredPlayerOptions.map((player) => (
+                        <button
+                          className="player-autocomplete-option"
+                          key={`${player.batter_id}-${player.batter_name}`}
+                          onClick={() => selectManualPlayer(player)}
+                          type="button"
+                        >
+                          <PlayerIdentity playerId={player.batter_id} name={player.batter_name} />
+                          <span>{player.team ?? 'N/A'} vs {player.opponent ?? 'N/A'}</span>
+                        </button>
+                      ))
+                    ) : (
+                      <span className="player-autocomplete-empty">No matching players</span>
+                    )}
+                  </div>
+                ) : null}
+              </label>
+              <div className="manual-selected-player">
+                <PlayerHeadshot playerId={manualBet.batter_id} name={manualBet.batter_name} size="md" />
+                <div>
+                  <strong>{manualBet.batter_id ? manualBet.batter_name : 'Select a player'}</strong>
+                  <span>{manualBet.team || 'Team'} vs {manualBet.opponent || 'Opponent'}</span>
+                </div>
+              </div>
+              <label className="filter-control">
+                <span>Bet date</span>
+                <input value={manualBet.bet_date} onChange={(event) => updateManualBet('bet_date', event.target.value)} type="date" />
+              </label>
+              <label className="filter-control">
+                <span>Game date</span>
+                <input value={manualBet.game_date} onChange={(event) => updateManualBet('game_date', event.target.value)} type="date" />
+              </label>
+              <label className="filter-control">
+                <span>Team</span>
+                <input value={manualBet.team} onChange={(event) => updateManualBet('team', event.target.value)} placeholder="TB" />
+              </label>
+              <label className="filter-control">
+                <span>Opponent</span>
+                <input value={manualBet.opponent} onChange={(event) => updateManualBet('opponent', event.target.value)} placeholder="SF" />
+              </label>
+              <label className="filter-control">
+                <span>Sportsbook</span>
+                <input value={manualBet.sportsbook} onChange={(event) => updateManualBet('sportsbook', event.target.value)} placeholder="betmgm" />
+              </label>
+              <label className="filter-control">
+                <span>Odds</span>
+                <div className="odds-input-row">
+                  <button className="secondary-button compact-button" onClick={() => adjustManualOdds(-5)} type="button">-5</button>
+                  <input
+                    value={manualOddsInput}
+                    onChange={(event) => updateManualOddsInput(event.target.value)}
+                    inputMode="numeric"
+                    placeholder="+100"
+                  />
+                  <button className="secondary-button compact-button" onClick={() => adjustManualOdds(5)} type="button">+5</button>
+                </div>
+              </label>
+              <label className="filter-control">
+                <span>Line</span>
+                <input value={manualBet.line} onChange={(event) => updateManualBet('line', Number(event.target.value))} type="number" step="0.5" />
+              </label>
+              <label className="filter-control">
+                <span>Units</span>
+                <input value={manualBet.stake_units} onChange={(event) => updateManualBet('stake_units', Number(event.target.value))} type="number" step="0.25" />
+              </label>
+              <label className="filter-control">
+                <span>Stake $</span>
+                <input value={manualBet.stake_dollars} onChange={(event) => updateManualBet('stake_dollars', Number(event.target.value))} type="number" step="0.01" />
+              </label>
+              <label className="filter-control wide-control">
+                <span>Notes</span>
+                <input value={manualBet.notes} onChange={(event) => updateManualBet('notes', event.target.value)} placeholder="Optional notes" />
+              </label>
+              <button className="secondary-button add-selected-button" onClick={addManualBet} disabled={isSaving}>
+                <Plus size={16} />
+                Add manual bet
+              </button>
+            </div>
           </div>
-          <div className="filter-grid manual-bet-grid">
-            <label className="filter-control">
-              <span>Bet date</span>
-              <input value={manualBet.bet_date} onChange={(event) => updateManualBet('bet_date', event.target.value)} type="date" />
-            </label>
-            <label className="filter-control">
-              <span>Game date</span>
-              <input value={manualBet.game_date} onChange={(event) => updateManualBet('game_date', event.target.value)} type="date" />
-            </label>
-            <label className="filter-control">
-              <span>Batter</span>
-              <input value={manualBet.batter_name} onChange={(event) => updateManualBet('batter_name', event.target.value)} placeholder="Taylor Walls" />
-            </label>
-            <label className="filter-control">
-              <span>Team</span>
-              <input value={manualBet.team} onChange={(event) => updateManualBet('team', event.target.value)} placeholder="TB" />
-            </label>
-            <label className="filter-control">
-              <span>Opponent</span>
-              <input value={manualBet.opponent} onChange={(event) => updateManualBet('opponent', event.target.value)} placeholder="SF" />
-            </label>
-            <label className="filter-control">
-              <span>Sportsbook</span>
-              <input value={manualBet.sportsbook} onChange={(event) => updateManualBet('sportsbook', event.target.value)} placeholder="betmgm" />
-            </label>
-            <label className="filter-control">
-              <span>Odds</span>
-              <input value={manualBet.american_odds} onChange={(event) => updateManualBet('american_odds', Number(event.target.value))} type="number" />
-            </label>
-            <label className="filter-control">
-              <span>Line</span>
-              <input value={manualBet.line} onChange={(event) => updateManualBet('line', Number(event.target.value))} type="number" step="0.5" />
-            </label>
-            <label className="filter-control">
-              <span>Units</span>
-              <input value={manualBet.stake_units} onChange={(event) => updateManualBet('stake_units', Number(event.target.value))} type="number" step="0.25" />
-            </label>
-            <label className="filter-control">
-              <span>Stake $</span>
-              <input value={manualBet.stake_dollars} onChange={(event) => updateManualBet('stake_dollars', Number(event.target.value))} type="number" step="0.01" />
-            </label>
-            <label className="filter-control wide-control">
-              <span>Notes</span>
-              <input value={manualBet.notes} onChange={(event) => updateManualBet('notes', event.target.value)} placeholder="Optional notes" />
-            </label>
-            <button className="secondary-button add-selected-button" onClick={addManualBet} disabled={isSaving}>
-              <Plus size={16} />
-              Add manual bet
-            </button>
-          </div>
-        </div>
+        ) : null}
 
         {sortedLoggedPicks.length ? (
           <div className="already-logged-panel">
