@@ -439,6 +439,7 @@ h3 {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transform: scale(0.94);
   display: block;
   opacity: 1;
   transition: opacity 0.16s ease;
@@ -461,8 +462,8 @@ h3 {
 }
 
 .player-headshot-sm {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   font-size: 0.68rem;
 }
 

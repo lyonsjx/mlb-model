@@ -9,5 +9,5 @@ export function getPlayerHeadshotUrl(playerId?: string | number | null) {
     return null
   }
 
-  return `https://img.mlbstatic.com/mlb-photos/image/upload/w_180,q_100/v1/people/${normalizedId}/headshot/67/current`
+  return `https://img.mlbstatic.com/mlb-photos/image/upload/c_thumb,g_face,w_180,h_180,q_100/v1/people/${normalizedId}/headshot/67/current`
 }
