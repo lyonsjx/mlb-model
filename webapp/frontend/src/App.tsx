@@ -24,9 +24,30 @@ import type {
   OverviewPayload,
   PageKey,
   PickRow,
+  PipelineJob,
   PipelineStatus,
 } from './types/dashboard'
 import './App.css'
+
+function wait(milliseconds: number) {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, milliseconds)
+  })
+}
+
+function formatPipelineJobMessage(job: PipelineJob) {
+  const statusLabel = job.status === 'running' ? 'Running' : job.status === 'complete' ? 'Complete' : 'Failed'
+  const output = [job.stdout, job.stderr].filter(Boolean).join('\n')
+  return [
+    `${statusLabel}: ${job.name}`,
+    `Job: ${job.job_id}`,
+    `Started: ${job.started_at_utc ?? 'N/A'}`,
+    job.finished_at_utc ? `Finished: ${job.finished_at_utc}` : null,
+    output ? `\n${output}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
 
 function App() {
   const [overview, setOverview] = useState<OverviewPayload | null>(null)
@@ -35,6 +56,7 @@ function App() {
   const [lineupWatch, setLineupWatch] = useState<LineupWatchPayload | null>(null)
   const [automationStatus, setAutomationStatus] = useState<AutomationStatusPayload | null>(null)
   const [deployment, setDeployment] = useState<DeploymentPayload | null>(null)
+  const [pipelineJobs, setPipelineJobs] = useState<PipelineJob[]>([])
   const [fileStatus, setFileStatus] = useState<FileStatusPayload | null>(null)
   const [recommendedPicks, setRecommendedPicks] = useState<PickRow[]>([])
   const [betRows, setBetRows] = useState<BetLogRow[]>([])
@@ -82,6 +104,7 @@ function App() {
         lineupWatchResponse,
         automationStatusResponse,
         deploymentResponse,
+        pipelineJobsResponse,
         fileStatusResponse,
       ] = await Promise.all([
         apiFetch('/api/overview'),
@@ -92,6 +115,7 @@ function App() {
         apiFetch('/api/lineup-watch'),
         apiFetch('/api/automation/status'),
         apiFetch('/api/deployment'),
+        apiFetch('/api/pipeline/jobs'),
         apiFetch('/api/file-status'),
       ])
 
@@ -127,6 +151,10 @@ function App() {
         throw new Error(`Deployment API failed with ${deploymentResponse.status}`)
       }
 
+      if (!pipelineJobsResponse.ok) {
+        throw new Error(`Pipeline jobs API failed with ${pipelineJobsResponse.status}`)
+      }
+
       if (!fileStatusResponse.ok) {
         throw new Error(`File status API failed with ${fileStatusResponse.status}`)
       }
@@ -146,6 +174,7 @@ function App() {
       setLineupWatch(await lineupWatchResponse.json())
       setAutomationStatus(await automationStatusResponse.json())
       setDeployment(await deploymentResponse.json())
+      setPipelineJobs((await pipelineJobsResponse.json()).jobs ?? [])
 
       const fileStatusPayload = await fileStatusResponse.json()
       setFileStatus(fileStatusPayload)
@@ -173,8 +202,13 @@ function App() {
       }
 
       const payload = await response.json()
-      setPipelineActionMessage(payload.output || successMessage)
-      await loadDashboard()
+      if (payload.job?.job_id) {
+        setPipelineActionMessage(formatPipelineJobMessage(payload.job))
+        await pollPipelineJob(payload.job.job_id)
+      } else {
+        setPipelineActionMessage(payload.output || successMessage)
+        await loadDashboard({ showFullScreen: false })
+      }
     } catch (pipelineError) {
       setPipelineActionMessage(
         pipelineError instanceof Error ? pipelineError.message : 'Unknown pipeline error',
@@ -183,6 +217,34 @@ function App() {
       setIsRunningPipeline(false)
       setRunningPipelineEndpoint(null)
     }
+  }
+
+  async function pollPipelineJob(jobId: string) {
+    for (let attempt = 0; attempt < 900; attempt += 1) {
+      await wait(2000)
+      const response = await apiFetch(`/api/pipeline/jobs/${jobId}`)
+
+      if (!response.ok) {
+        throw new Error(`Pipeline job status failed with ${response.status}`)
+      }
+
+      const job = (await response.json()) as PipelineJob
+      setPipelineActionMessage(formatPipelineJobMessage(job))
+      setPipelineJobs((currentJobs) => {
+        const otherJobs = currentJobs.filter((currentJob) => currentJob.job_id !== job.job_id)
+        return [job, ...otherJobs].slice(0, 10)
+      })
+
+      if (job.status !== 'running') {
+        await loadDashboard({ showFullScreen: false })
+        if (job.status === 'failed') {
+          throw new Error(job.stderr || job.stdout || 'Pipeline job failed.')
+        }
+        return
+      }
+    }
+
+    throw new Error('Pipeline job polling timed out.')
   }
 
   async function logout() {
@@ -472,6 +534,55 @@ function App() {
             </section>
 
             <DataFreshnessPanel fileStatus={fileStatus} />
+
+            <section className="panel">
+              <div className="panel-header">
+                <div>
+                  <h2>Recent Pipeline Jobs</h2>
+                  <p>Background commands started from this dashboard session.</p>
+                </div>
+              </div>
+              {pipelineJobs.length ? (
+                <div className="table-card compact-table-card">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Job</th>
+                        <th>Status</th>
+                        <th>Started</th>
+                        <th>Finished</th>
+                        <th>Exit</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pipelineJobs.map((job) => (
+                        <tr key={job.job_id}>
+                          <td data-label="Job">{job.name}</td>
+                          <td data-label="Status">
+                            <span
+                              className={
+                                job.status === 'complete'
+                                  ? 'status-badge ok'
+                                  : job.status === 'failed'
+                                    ? 'status-badge danger'
+                                    : 'status-badge warn'
+                              }
+                            >
+                              {job.status}
+                            </span>
+                          </td>
+                          <td data-label="Started">{job.started_at_utc ?? 'N/A'}</td>
+                          <td data-label="Finished">{job.finished_at_utc ?? 'N/A'}</td>
+                          <td data-label="Exit">{job.returncode ?? 'N/A'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="muted">No dashboard-started jobs have run since this service started.</p>
+              )}
+            </section>
 
             <section className="panel">
               <div className="panel-header">

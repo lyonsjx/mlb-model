@@ -10,7 +10,9 @@ import os
 import secrets
 import subprocess
 import sys
+import threading
 import time
+import uuid
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -109,6 +111,8 @@ app = FastAPI(title="MLB Model API")
 
 SESSION_COOKIE_NAME = "mlb_dashboard_session"
 SESSION_TTL_SECONDS = 60 * 60 * 24 * 14
+PIPELINE_JOBS: dict[str, dict[str, Any]] = {}
+PIPELINE_JOBS_LOCK = threading.Lock()
 PUBLIC_API_PATHS = {
     "/api/health",
     "/api/auth/status",
@@ -428,6 +432,59 @@ def format_utc_datetime(value: datetime | None) -> str | None:
     if value is None:
         return None
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def get_pipeline_job(job_id: str) -> dict[str, Any] | None:
+    with PIPELINE_JOBS_LOCK:
+        job = PIPELINE_JOBS.get(job_id)
+        return job.copy() if job else None
+
+
+def list_pipeline_jobs() -> list[dict[str, Any]]:
+    with PIPELINE_JOBS_LOCK:
+        jobs = [job.copy() for job in PIPELINE_JOBS.values()]
+
+    return sorted(jobs, key=lambda job: str(job.get("started_at_utc") or ""), reverse=True)
+
+
+def start_pipeline_job(
+    job_name: str,
+    script_path: str,
+    extra_args: list[str] | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    job_id = uuid.uuid4().hex[:12]
+    args = extra_args or []
+    job = {
+        "job_id": job_id,
+        "name": job_name,
+        "status": "running",
+        "script_path": script_path,
+        "args": args,
+        "metadata": metadata or {},
+        "returncode": None,
+        "stdout": "",
+        "stderr": "",
+        "started_at_utc": format_utc_datetime(datetime.now(timezone.utc)),
+        "finished_at_utc": None,
+    }
+
+    with PIPELINE_JOBS_LOCK:
+        PIPELINE_JOBS[job_id] = job
+
+    def run_job():
+        result = run_project_script(script_path, args)
+        with PIPELINE_JOBS_LOCK:
+            current_job = PIPELINE_JOBS[job_id]
+            current_job["returncode"] = result.returncode
+            current_job["stdout"] = result.stdout
+            current_job["stderr"] = result.stderr
+            current_job["status"] = "complete" if result.returncode == 0 else "failed"
+            current_job["finished_at_utc"] = format_utc_datetime(datetime.now(timezone.utc))
+
+    thread = threading.Thread(target=run_job, name=f"pipeline-job-{job_id}", daemon=True)
+    thread.start()
+    return job.copy()
 
 
 def build_lineup_watch_rows(coverage_df: pd.DataFrame) -> list[dict[str, Any]]:
@@ -1134,21 +1191,20 @@ def settle_bets():
 def generate_picks(target_date: str | None = None):
     run_date = target_date or date.today().strftime("%Y-%m-%d")
 
-    result = run_project_script(
+    job = start_pipeline_job(
+        "Generate today's picks",
         "scripts/run_daily_predictions_with_sgo_odds.py",
         [
             "--date",
             run_date,
         ],
+        {"date": run_date},
     )
 
-    if result.returncode != 0:
-        raise HTTPException(status_code=500, detail=result.stderr or result.stdout)
-
     return {
-        "status": "complete",
+        "status": "started",
         "date": run_date,
-        "output": result.stdout,
+        "job": job,
     }
 
 
@@ -1160,59 +1216,73 @@ def check_lineups(target_date: str | None = None, force: bool = False):
     if force:
         extra_args.append("--force")
 
-    result = run_project_script(
+    job = start_pipeline_job(
+        "Force lineup refresh" if force else "Check lineups now",
         "scripts/run_if_ready.py",
         extra_args,
+        {"date": run_date, "force": force},
     )
 
-    if result.returncode != 0:
-        raise HTTPException(status_code=500, detail=result.stderr or result.stdout)
-
     return {
-        "status": "complete",
+        "status": "started",
         "date": run_date,
         "force": force,
-        "output": result.stdout,
+        "job": job,
     }
 
 
 @app.post("/api/pipeline/run-daily-update")
 def run_daily_update():
-    result = run_project_script("scripts/run_daily_update.py")
-
-    if result.returncode != 0:
-        raise HTTPException(status_code=500, detail=result.stderr or result.stdout)
+    job = start_pipeline_job(
+        "Run results update",
+        "scripts/run_daily_update.py",
+    )
 
     return {
-        "status": "complete",
-        "output": result.stdout,
+        "status": "started",
+        "job": job,
     }
 
 
 @app.post("/api/pipeline/run-migrations")
 def run_migrations():
-    result = run_project_script("scripts/migrate_database.py")
-
-    if result.returncode != 0:
-        raise HTTPException(status_code=500, detail=result.stderr or result.stdout)
+    job = start_pipeline_job(
+        "Run migrations",
+        "scripts/migrate_database.py",
+    )
 
     return {
-        "status": "complete",
-        "output": result.stdout,
+        "status": "started",
+        "job": job,
     }
 
 
 @app.post("/api/pipeline/create-backup")
 def create_backup():
-    result = run_project_script("scripts/backup_dashboard_state.py")
-
-    if result.returncode != 0:
-        raise HTTPException(status_code=500, detail=result.stderr or result.stdout)
+    job = start_pipeline_job(
+        "Create dashboard backup",
+        "scripts/backup_dashboard_state.py",
+    )
 
     return {
-        "status": "complete",
-        "output": result.stdout,
+        "status": "started",
+        "job": job,
     }
+
+
+@app.get("/api/pipeline/jobs")
+def pipeline_jobs():
+    return {
+        "jobs": list_pipeline_jobs()[:10],
+    }
+
+
+@app.get("/api/pipeline/jobs/{job_id}")
+def pipeline_job(job_id: str):
+    job = get_pipeline_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Pipeline job not found")
+    return job
 
 
 @app.post("/api/bankroll/sync-from-bets")

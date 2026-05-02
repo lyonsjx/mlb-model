@@ -95,6 +95,20 @@ export type PipelineStatus = {
   returncode: number
 }
 
+export type PipelineJob = {
+  job_id: string
+  name: string
+  status: 'running' | 'complete' | 'failed'
+  script_path: string
+  args: string[]
+  metadata: Record<string, string | number | boolean | null>
+  returncode?: number | null
+  stdout?: string
+  stderr?: string
+  started_at_utc?: string | null
+  finished_at_utc?: string | null
+}
+
 export type AuthStatus = {
   auth_required: boolean
   authenticated: boolean
