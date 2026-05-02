@@ -48,6 +48,12 @@ class ProjectSmokeTest(unittest.TestCase):
 
         self.assertTrue(required_columns.issubset(picks_df.columns))
 
+    def test_rebuild_creates_prediction_dependency_tables(self):
+        rebuild_script = PROJECT_ROOT / "scripts" / "rebuild_derived_tables.py"
+        script_text = rebuild_script.read_text()
+
+        self.assertIn("scripts/create_batter_pitcher_split_features.py", script_text)
+
     def test_dashboard_endpoint_functions_load_latest_artifacts(self):
         overview = api.overview()
         recommended = api.recommended_picks()
