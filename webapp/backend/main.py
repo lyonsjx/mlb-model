@@ -69,6 +69,8 @@ LATEST_FILES = {
     "calibration_history_csv": REPORTS_PATH / "batter_hit_calibration_history.csv",
     "model_quality_md": REPORTS_PATH / "latest_model_quality_audit.md",
     "model_quality_summary_csv": REPORTS_PATH / "model_quality_audit_summary.csv",
+    "feature_group_backtest_md": REPORTS_PATH / "latest_batter_hit_feature_group_backtest.md",
+    "feature_group_backtest_csv": REPORTS_PATH / "batter_hit_feature_group_backtest.csv",
     "lineup_coverage_csv": REPORTS_PATH / "latest_lineup_coverage.csv",
 }
 
@@ -86,6 +88,8 @@ ARTIFACT_KEYS_BY_PATH = {
     str(LATEST_FILES["calibration_history_csv"]): "calibration_history_csv",
     str(LATEST_FILES["model_quality_md"]): "model_quality_md",
     str(LATEST_FILES["model_quality_summary_csv"]): "model_quality_summary_csv",
+    str(LATEST_FILES["feature_group_backtest_md"]): "feature_group_backtest_md",
+    str(LATEST_FILES["feature_group_backtest_csv"]): "feature_group_backtest_csv",
     str(LATEST_FILES["lineup_coverage_csv"]): "lineup_coverage_csv",
     str(REPORTS_PATH / "latest_lineup_coverage.md"): "lineup_coverage_md",
     str(BET_LOG_PATH): "bet_log_csv",
@@ -2195,6 +2199,8 @@ def file_status(request: Request = None):
         "calibration_md": LATEST_FILES["calibration_md"],
         "model_quality_md": LATEST_FILES["model_quality_md"],
         "model_quality_summary_csv": LATEST_FILES["model_quality_summary_csv"],
+        "feature_group_backtest_md": LATEST_FILES["feature_group_backtest_md"],
+        "feature_group_backtest_csv": LATEST_FILES["feature_group_backtest_csv"],
         "lineup_coverage_csv": LATEST_FILES["lineup_coverage_csv"],
         "bet_log_csv": user_bet_log_path(username),
         "bankroll_settings_json": user_bankroll_settings_path(username),
@@ -2526,6 +2532,7 @@ def report_markdown(report_name: str):
         "evaluation-history": LATEST_FILES["evaluation_history_md"],
         "calibration": LATEST_FILES["calibration_md"],
         "model-quality": LATEST_FILES["model_quality_md"],
+        "feature-backtest": LATEST_FILES["feature_group_backtest_md"],
     }
     if report_name not in allowed_reports:
         raise HTTPException(status_code=404, detail="Unknown report")

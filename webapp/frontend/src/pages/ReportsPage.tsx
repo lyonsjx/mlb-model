@@ -13,6 +13,7 @@ export default function ReportsPage() {
     { key: 'evaluation-history', label: 'Evaluation History' },
     { key: 'calibration', label: 'Calibration Report' },
     { key: 'model-quality', label: 'Model Quality Audit' },
+    { key: 'feature-backtest', label: 'Feature Group Backtest' },
   ]
 
   const [selectedReport, setSelectedReport] = useState(reportOptions[0].key)

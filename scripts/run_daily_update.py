@@ -152,6 +152,14 @@ run_optional_step(
     ],
 )
 
+run_optional_step(
+    "Updating batter hit feature group backtest",
+    [
+        sys.executable,
+        str(project_root / "scripts/backtest_batter_hit_feature_groups.py"),
+    ],
+)
+
 print("=" * 80)
 print("Daily update finished successfully.")
 print("=" * 80)
