@@ -61,13 +61,13 @@ Generate today's batter-hit card and recommended picks with SportsGameOdds:
 .venv/bin/python scripts/run_daily_predictions_with_sgo_odds.py
 ```
 
-Backfill historical Statcast for the previous three completed seasons:
+Backfill regular-season Statcast for the previous three completed seasons:
 
 ```bash
 .venv/bin/python scripts/backfill_statcast_history.py --seasons 2023,2024,2025 --sleep-seconds 1 --rebuild-derived --retrain-model
 ```
 
-Preview that backfill without writing data:
+Preview the regular-season backfill without writing data:
 
 ```bash
 .venv/bin/python scripts/backfill_statcast_history.py --seasons 2023,2024,2025 --dry-run

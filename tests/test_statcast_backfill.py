@@ -5,6 +5,7 @@ from scripts.backfill_statcast_history import (
     BackfillDatePlan,
     build_backfill_plan,
     dates_for_windows,
+    extract_regular_season_dates,
     parse_seasons,
     previous_completed_seasons,
     season_window,
@@ -56,6 +57,20 @@ class StatcastBackfillTest(unittest.TestCase):
         )
 
         self.assertEqual([item.action for item in plan], ["import", "import"])
+
+    def test_extract_regular_season_dates_filters_future_dates(self):
+        payload = {
+            "dates": [
+                {"date": "2025-03-27"},
+                {"date": "2025-03-28"},
+                {"date": "2025-10-01"},
+            ]
+        }
+
+        self.assertEqual(
+            extract_regular_season_dates(payload, date(2025, 3, 28)),
+            ["2025-03-27", "2025-03-28"],
+        )
 
 
 if __name__ == "__main__":

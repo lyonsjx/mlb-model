@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import requests
 from sqlalchemy import text
 
 
@@ -19,6 +20,7 @@ DEFAULT_SEASON_START = "03-01"
 DEFAULT_SEASON_END = "11-30"
 STATCAST_SOURCE_NAME = "pybaseball_statcast"
 RAW_STATCAST_TABLE = "raw_statcast"
+MLB_SCHEDULE_URL = "https://statsapi.mlb.com/api/v1/schedule"
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,53 @@ def dates_for_windows(windows: list[tuple[str, str]]) -> list[str]:
     dates: set[str] = set()
     for start_date, end_date in windows:
         dates.update(dates_in_range(start_date, end_date))
+    return sorted(dates)
+
+
+def extract_regular_season_dates(schedule_payload: dict, today: date) -> list[str]:
+    dates = set()
+    for date_item in schedule_payload.get("dates", []):
+        game_date_text = date_item.get("date")
+        if not game_date_text:
+            continue
+
+        game_date = datetime.strptime(game_date_text, "%Y-%m-%d").date()
+        if game_date <= today:
+            dates.add(game_date.isoformat())
+
+    return sorted(dates)
+
+
+def fetch_regular_season_dates(season: int, today: date) -> list[str]:
+    response = requests.get(
+        MLB_SCHEDULE_URL,
+        params={
+            "sportId": 1,
+            "season": season,
+            "gameType": "R",
+        },
+        timeout=30,
+        headers={"User-Agent": "mlb-model/1.0 requests"},
+    )
+    response.raise_for_status()
+
+    dates = extract_regular_season_dates(response.json(), today)
+    if not dates:
+        raise ValueError(f"No MLB regular-season dates found for {season}.")
+
+    return dates
+
+
+def fetch_regular_season_dates_for_seasons(seasons: list[int], today: date) -> list[str]:
+    dates: set[str] = set()
+    for season in seasons:
+        season_dates = fetch_regular_season_dates(season, today)
+        print(
+            f"Regular-season schedule for {season}: "
+            f"{len(season_dates)} dates, {season_dates[0]} to {season_dates[-1]}"
+        )
+        dates.update(season_dates)
+
     return sorted(dates)
 
 
@@ -223,8 +272,21 @@ def main() -> None:
     )
     parser.add_argument("--start", default=None, help="Explicit start date in YYYY-MM-DD format.")
     parser.add_argument("--end", default=None, help="Explicit end date in YYYY-MM-DD format.")
-    parser.add_argument("--season-start", default=DEFAULT_SEASON_START, help="Month/day season window start, default 03-01.")
-    parser.add_argument("--season-end", default=DEFAULT_SEASON_END, help="Month/day season window end, default 11-30.")
+    parser.add_argument(
+        "--calendar-window",
+        action="store_true",
+        help="Use broad calendar windows instead of MLB regular-season schedule dates.",
+    )
+    parser.add_argument(
+        "--season-start",
+        default=DEFAULT_SEASON_START,
+        help="Month/day season window start when --calendar-window is used, default 03-01.",
+    )
+    parser.add_argument(
+        "--season-end",
+        default=DEFAULT_SEASON_END,
+        help="Month/day season window end when --calendar-window is used, default 11-30.",
+    )
     parser.add_argument("--include-current-season", action="store_true", help="Also include the current season-to-date.")
     parser.add_argument("--force", action="store_true", help="Re-import dates even if raw_statcast already has rows.")
     parser.add_argument("--dry-run", action="store_true", help="Print the import plan without importing anything.")
@@ -241,17 +303,26 @@ def main() -> None:
         if not args.start or not args.end:
             raise SystemExit("--start and --end must be supplied together.")
         windows = [(args.start, args.end)]
+        all_dates = dates_for_windows(windows)
     else:
         seasons = parse_seasons(args.seasons) if args.seasons else previous_completed_seasons(today)
         if args.include_current_season and today.year not in seasons:
             seasons.append(today.year)
             seasons = sorted(seasons)
-        windows = [
-            season_window(season, today, args.season_start, args.season_end)
-            for season in seasons
-        ]
 
-    all_dates = dates_for_windows(windows)
+        if args.calendar_window:
+            windows = [
+                season_window(season, today, args.season_start, args.season_end)
+                for season in seasons
+            ]
+            all_dates = dates_for_windows(windows)
+        else:
+            windows = []
+            all_dates = fetch_regular_season_dates_for_seasons(seasons, today)
+
+    if not all_dates:
+        raise SystemExit("No dates matched the requested backfill range.")
+
     start_date = all_dates[0]
     end_date = all_dates[-1]
 
@@ -276,8 +347,11 @@ def main() -> None:
 
     print("Statcast historical backfill")
     print("=" * 80)
-    for start, end in windows:
-        print(f"Window: {start} to {end}")
+    if windows:
+        for start, end in windows:
+            print(f"Window: {start} to {end}")
+    else:
+        print("Date source: MLB regular-season schedule only")
     print_plan_summary(plan)
     print()
 
