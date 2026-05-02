@@ -439,16 +439,71 @@ def build_games_summary(
     if len(edge_df) == 0 or "team" not in edge_df.columns or "opponent" not in edge_df.columns:
         return []
 
-    first_pitch_lookup = build_first_pitch_lookup(coverage_df) if coverage_df is not None else {}
     edge_working_df = edge_df.copy()
+    if (
+        coverage_df is not None
+        and len(coverage_df) > 0
+        and "game_date" in coverage_df.columns
+        and "game_date" in edge_working_df.columns
+    ):
+        coverage_dates = set(coverage_df["game_date"].dropna().astype(str))
+        edge_working_df = edge_working_df[edge_working_df["game_date"].astype(str).isin(coverage_dates)].copy()
+
     edge_working_df["matchup"] = edge_working_df["team"].astype(str) + " vs " + edge_working_df["opponent"].astype(str)
 
     if len(picks_df) > 0 and "team" in picks_df.columns and "opponent" in picks_df.columns:
         picks_working_df = picks_df.copy()
+        if (
+            coverage_df is not None
+            and len(coverage_df) > 0
+            and "game_date" in coverage_df.columns
+            and "game_date" in picks_working_df.columns
+        ):
+            coverage_dates = set(coverage_df["game_date"].dropna().astype(str))
+            picks_working_df = picks_working_df[picks_working_df["game_date"].astype(str).isin(coverage_dates)].copy()
+
         picks_working_df["matchup"] = picks_working_df["team"].astype(str) + " vs " + picks_working_df["opponent"].astype(str)
     else:
         picks_working_df = pd.DataFrame(columns=["matchup"])
 
+    if (
+        coverage_df is not None
+        and len(coverage_df) > 0
+        and {"away_team", "home_team"}.issubset(coverage_df.columns)
+    ):
+        rows = []
+
+        for _, coverage_row in coverage_df.iterrows():
+            away_team = str(coverage_row["away_team"])
+            home_team = str(coverage_row["home_team"])
+            matchup_keys = {
+                f"{away_team} vs {home_team}",
+                f"{home_team} vs {away_team}",
+            }
+            matchup_edge_df = edge_working_df[edge_working_df["matchup"].isin(matchup_keys)].copy()
+            matchup_picks_df = picks_working_df[picks_working_df["matchup"].isin(matchup_keys)].copy()
+
+            if len(matchup_edge_df) == 0 and len(matchup_picks_df) == 0:
+                continue
+
+            rows.append(
+                {
+                    "matchup": f"{away_team} vs {home_team}",
+                    "recommended_picks": int(len(matchup_picks_df)),
+                    "edge_rows": int(len(matchup_edge_df)),
+                    "first_pitch_time_utc": clean_value(coverage_row.get("first_pitch_time_utc")),
+                    "max_edge_pct": clean_value(matchup_edge_df["model_edge_pct"].max())
+                    if "model_edge_pct" in matchup_edge_df.columns
+                    else None,
+                    "avg_edge_pct": clean_value(matchup_edge_df["model_edge_pct"].mean())
+                    if "model_edge_pct" in matchup_edge_df.columns
+                    else None,
+                }
+            )
+
+        return rows
+
+    first_pitch_lookup = build_first_pitch_lookup(coverage_df) if coverage_df is not None else {}
     rows = []
     for matchup in sorted(edge_working_df["matchup"].dropna().unique().tolist()):
         matchup_edge_df = edge_working_df[edge_working_df["matchup"] == matchup].copy()

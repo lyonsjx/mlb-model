@@ -55,6 +55,46 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertIn("scripts/create_batter_hit_matchup_training.py", script_text)
         self.assertIn("scripts/create_batter_pitcher_split_features.py", script_text)
 
+    def test_games_summary_rolls_team_rows_up_to_covered_games(self):
+        coverage_df = pd.DataFrame(
+            [
+                {
+                    "away_team": "CLE",
+                    "home_team": "ATH",
+                    "game_date": "2026-05-02",
+                    "first_pitch_time_utc": "2026-05-02T20:05:00Z",
+                },
+                {
+                    "away_team": "BAL",
+                    "home_team": "NYY",
+                    "game_date": "2026-05-02",
+                    "first_pitch_time_utc": "2026-05-02T17:35:00Z",
+                },
+            ]
+        )
+        edge_df = pd.DataFrame(
+            [
+                {"team": "CLE", "opponent": "ATH", "game_date": "2026-05-02", "model_edge_pct": 4.0},
+                {"team": "ATH", "opponent": "CLE", "game_date": "2026-05-02", "model_edge_pct": 6.0},
+                {"team": "BAL", "opponent": "NYY", "game_date": "2026-05-01", "model_edge_pct": 20.0},
+            ]
+        )
+        picks_df = pd.DataFrame(
+            [
+                {"team": "ATH", "opponent": "CLE", "game_date": "2026-05-02"},
+                {"team": "BAL", "opponent": "NYY", "game_date": "2026-05-01"},
+            ]
+        )
+
+        rows = api.build_games_summary(edge_df, picks_df, coverage_df)
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["matchup"], "CLE vs ATH")
+        self.assertEqual(rows[0]["first_pitch_time_utc"], "2026-05-02T20:05:00Z")
+        self.assertEqual(rows[0]["edge_rows"], 2)
+        self.assertEqual(rows[0]["recommended_picks"], 1)
+        self.assertEqual(rows[0]["max_edge_pct"], 6.0)
+
     def test_dashboard_endpoint_functions_load_latest_artifacts(self):
         overview = api.overview()
         recommended = api.recommended_picks()
