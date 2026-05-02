@@ -7,6 +7,7 @@ import hmac
 from io import StringIO
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -161,11 +162,41 @@ def get_allowed_origins():
 
 
 def auth_is_enabled() -> bool:
-    return bool(os.getenv("DASHBOARD_PASSWORD"))
+    return bool(os.getenv("DASHBOARD_PASSWORD") or os.getenv("DASHBOARD_USERS_JSON"))
+
+
+def get_legacy_username() -> str:
+    return os.getenv("DASHBOARD_USERNAME", "admin")
+
+
+def get_dashboard_users() -> dict[str, str]:
+    users: dict[str, str] = {}
+    configured_users = os.getenv("DASHBOARD_USERS_JSON", "").strip()
+
+    if configured_users:
+        try:
+            parsed_users = json.loads(configured_users)
+            if isinstance(parsed_users, dict):
+                users.update(
+                    {
+                        str(username): str(password)
+                        for username, password in parsed_users.items()
+                        if str(username).strip() and str(password)
+                    }
+                )
+        except json.JSONDecodeError:
+            pass
+
+    legacy_password = os.getenv("DASHBOARD_PASSWORD", "")
+    if legacy_password:
+        users.setdefault(get_legacy_username(), legacy_password)
+
+    return users
 
 
 def get_session_secret() -> str:
-    return os.getenv("DASHBOARD_SESSION_SECRET") or os.getenv("DASHBOARD_PASSWORD") or "dev-session-secret"
+    users_secret = "|".join(f"{username}:{password}" for username, password in sorted(get_dashboard_users().items()))
+    return os.getenv("DASHBOARD_SESSION_SECRET") or os.getenv("DASHBOARD_PASSWORD") or users_secret or "dev-session-secret"
 
 
 def create_session_token(username: str) -> str:
@@ -209,7 +240,52 @@ def read_session_token(token: str | None) -> dict[str, Any] | None:
 
 
 def request_has_valid_session(request: Request) -> bool:
-    return read_session_token(request.cookies.get(SESSION_COOKIE_NAME)) is not None
+    session_payload = read_session_token(request.cookies.get(SESSION_COOKIE_NAME))
+    if session_payload is None:
+        return False
+
+    return str(session_payload.get("username", "")) in get_dashboard_users()
+
+
+def current_username(request: Request | None = None) -> str:
+    if not auth_is_enabled():
+        return get_legacy_username()
+
+    session_payload = read_session_token(request.cookies.get(SESSION_COOKIE_NAME)) if request else None
+    if session_payload and session_payload.get("username"):
+        return str(session_payload["username"])
+
+    return get_legacy_username()
+
+
+def user_slug(username: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", username).strip("._-")
+    return slug or "user"
+
+
+def uses_legacy_user_storage(username: str) -> bool:
+    return username == get_legacy_username()
+
+
+def user_bet_log_path(username: str) -> Path:
+    if uses_legacy_user_storage(username):
+        return BET_LOG_PATH
+
+    return DATA_PATH / "users" / user_slug(username) / "bet_log.csv"
+
+
+def user_bankroll_settings_path(username: str) -> Path:
+    if uses_legacy_user_storage(username):
+        return BANKROLL_SETTINGS_PATH
+
+    return CONFIG_PATH / "users" / user_slug(username) / "bankroll_settings.json"
+
+
+def user_artifact_key(username: str, artifact_name: str) -> str:
+    if uses_legacy_user_storage(username):
+        return artifact_name
+
+    return f"user:{user_slug(username)}:{artifact_name}"
 
 
 def unauthorized_response():
@@ -377,9 +453,24 @@ def get_file_status(path: Path) -> dict[str, Any]:
     }
 
 
-def read_bankroll_settings() -> dict[str, Any]:
+def get_file_status_for_user_artifact(username: str, artifact_name: str, path: Path) -> dict[str, Any]:
     try:
-        content_text = read_artifact_text("bankroll_settings_json")
+        artifact_status = get_artifact_status(user_artifact_key(username, artifact_name))
+        if artifact_status:
+            return artifact_status
+    except Exception:
+        pass
+
+    return get_file_status(path)
+
+
+def read_bankroll_settings(username: str | None = None) -> dict[str, Any]:
+    username = username or get_legacy_username()
+    artifact_key = user_artifact_key(username, "bankroll_settings_json")
+    settings_path = user_bankroll_settings_path(username)
+
+    try:
+        content_text = read_artifact_text(artifact_key)
         if content_text:
             loaded_settings = json.loads(content_text)
             settings = DEFAULT_BANKROLL_SETTINGS.copy()
@@ -388,11 +479,11 @@ def read_bankroll_settings() -> dict[str, Any]:
     except Exception:
         pass
 
-    if not BANKROLL_SETTINGS_PATH.exists():
+    if not settings_path.exists():
         return DEFAULT_BANKROLL_SETTINGS.copy()
 
     try:
-        loaded_settings = json.loads(BANKROLL_SETTINGS_PATH.read_text())
+        loaded_settings = json.loads(settings_path.read_text())
     except json.JSONDecodeError:
         return DEFAULT_BANKROLL_SETTINGS.copy()
 
@@ -401,17 +492,33 @@ def read_bankroll_settings() -> dict[str, Any]:
     return settings
 
 
-def save_bankroll_settings(settings: dict[str, Any]) -> None:
-    CONFIG_PATH.mkdir(parents=True, exist_ok=True)
-    BANKROLL_SETTINGS_PATH.write_text(json.dumps(settings, indent=2))
+def save_bankroll_settings(settings: dict[str, Any], username: str | None = None) -> None:
+    username = username or get_legacy_username()
+    settings_path = user_bankroll_settings_path(username)
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_path.write_text(json.dumps(settings, indent=2))
     try:
-        upsert_artifact_file("bankroll_settings_json", "json", BANKROLL_SETTINGS_PATH)
+        upsert_artifact_file(user_artifact_key(username, "bankroll_settings_json"), "json", settings_path)
     except Exception:
         pass
 
 
-def read_bet_log() -> pd.DataFrame:
-    df = read_csv(BET_LOG_PATH)
+def read_bet_log(username: str | None = None) -> pd.DataFrame:
+    username = username or get_legacy_username()
+    bet_log_path = user_bet_log_path(username)
+    artifact_key = user_artifact_key(username, "bet_log_csv")
+
+    try:
+        content_text = read_artifact_text(artifact_key)
+        if content_text:
+            df = pd.read_csv(StringIO(content_text))
+        else:
+            df = pd.DataFrame()
+    except Exception:
+        if not bet_log_path.exists():
+            df = pd.DataFrame()
+        else:
+            df = pd.read_csv(bet_log_path)
 
     if len(df) == 0:
         return pd.DataFrame(columns=BET_LOG_COLUMNS)
@@ -827,14 +934,17 @@ def deployment_metadata() -> dict[str, Any]:
     }
 
 
-def save_bet_log(df: pd.DataFrame) -> None:
-    DATA_PATH.mkdir(parents=True, exist_ok=True)
+def save_bet_log(df: pd.DataFrame, username: str | None = None) -> None:
+    username = username or get_legacy_username()
+    bet_log_path = user_bet_log_path(username)
+    artifact_key = user_artifact_key(username, "bet_log_csv")
+    bet_log_path.parent.mkdir(parents=True, exist_ok=True)
 
     if len(df) == 0:
         empty_df = pd.DataFrame(columns=BET_LOG_COLUMNS)
-        empty_df.to_csv(BET_LOG_PATH, index=False)
+        empty_df.to_csv(bet_log_path, index=False)
         try:
-            upsert_artifact_file("bet_log_csv", "csv", BET_LOG_PATH)
+            upsert_artifact_file(artifact_key, "csv", bet_log_path)
         except Exception:
             pass
         return
@@ -843,11 +953,33 @@ def save_bet_log(df: pd.DataFrame) -> None:
         if column not in df.columns:
             df[column] = None
 
-    df[BET_LOG_COLUMNS].to_csv(BET_LOG_PATH, index=False)
+    df[BET_LOG_COLUMNS].to_csv(bet_log_path, index=False)
     try:
-        upsert_artifact_file("bet_log_csv", "csv", BET_LOG_PATH)
+        upsert_artifact_file(artifact_key, "csv", bet_log_path)
     except Exception:
         pass
+
+
+def ensure_user_state(username: str) -> None:
+    """
+    Creates fresh private bankroll and bet-log files for a newly added dashboard user.
+    """
+    settings_path = user_bankroll_settings_path(username)
+    bet_log_path = user_bet_log_path(username)
+
+    if not settings_path.exists():
+        try:
+            if read_artifact_text(user_artifact_key(username, "bankroll_settings_json")) is None:
+                save_bankroll_settings(DEFAULT_BANKROLL_SETTINGS.copy(), username)
+        except Exception:
+            save_bankroll_settings(DEFAULT_BANKROLL_SETTINGS.copy(), username)
+
+    if not bet_log_path.exists():
+        try:
+            if read_artifact_text(user_artifact_key(username, "bet_log_csv")) is None:
+                save_bet_log(pd.DataFrame(columns=BET_LOG_COLUMNS), username)
+        except Exception:
+            save_bet_log(pd.DataFrame(columns=BET_LOG_COLUMNS), username)
 
 
 def american_odds_profit_on_one_unit(american_odds: float) -> float:
@@ -1114,22 +1246,26 @@ def auth_status(request: Request):
 
 @app.post("/api/auth/login")
 def login(payload: LoginPayload):
-    expected_username = os.getenv("DASHBOARD_USERNAME", "admin")
-    expected_password = os.getenv("DASHBOARD_PASSWORD", "")
+    dashboard_users = get_dashboard_users()
+    expected_password = dashboard_users.get(payload.username)
 
-    username_matches = secrets.compare_digest(payload.username, expected_username)
-    password_matches = secrets.compare_digest(payload.password, expected_password)
+    password_matches = (
+        expected_password is not None
+        and secrets.compare_digest(payload.password, expected_password)
+    )
 
-    if not auth_is_enabled() or not username_matches or not password_matches:
+    if not auth_is_enabled() or not password_matches:
         raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    ensure_user_state(payload.username)
 
     response = Response(
         media_type="application/json",
-        content=json.dumps({"status": "authenticated", "username": expected_username}),
+        content=json.dumps({"status": "authenticated", "username": payload.username}),
     )
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
-        value=create_session_token(expected_username),
+        value=create_session_token(payload.username),
         httponly=True,
         samesite="lax",
         max_age=SESSION_TTL_SECONDS,
@@ -1149,8 +1285,8 @@ def logout():
 
 
 @app.get("/api/recommended-picks")
-def recommended_picks():
-    settings = read_bankroll_settings()
+def recommended_picks(request: Request = None):
+    settings = read_bankroll_settings(current_username(request))
     picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
     picks_df = add_bet_sizing(picks_df, settings)
     return {"rows": dataframe_to_records(picks_df)}
@@ -1266,7 +1402,8 @@ def lineup_watch():
 
 # File status endpoint
 @app.get("/api/file-status")
-def file_status():
+def file_status(request: Request = None):
+    username = current_username(request)
     tracked_files = {
         "recommended_picks_csv": LATEST_FILES["recommended_picks_csv"],
         "edge_report_csv": LATEST_FILES["edge_report_csv"],
@@ -1276,12 +1413,18 @@ def file_status():
         "evaluation_history_csv": LATEST_FILES["evaluation_history_csv"],
         "calibration_md": LATEST_FILES["calibration_md"],
         "lineup_coverage_csv": LATEST_FILES["lineup_coverage_csv"],
-        "bet_log_csv": BET_LOG_PATH,
-        "bankroll_settings_json": BANKROLL_SETTINGS_PATH,
+        "bet_log_csv": user_bet_log_path(username),
+        "bankroll_settings_json": user_bankroll_settings_path(username),
         "run_if_ready_log_csv": LOGS_PATH / "run_if_ready_log.csv",
     }
 
     statuses = {key: get_file_status(path) for key, path in tracked_files.items()}
+    statuses["bet_log_csv"] = get_file_status_for_user_artifact(username, "bet_log_csv", user_bet_log_path(username))
+    statuses["bankroll_settings_json"] = get_file_status_for_user_artifact(
+        username,
+        "bankroll_settings_json",
+        user_bankroll_settings_path(username),
+    )
 
     return {
         "files": statuses,
@@ -1357,9 +1500,8 @@ def automation_status():
     }
 
 
-@app.get("/api/bankroll")
-def bankroll():
-    settings = read_bankroll_settings()
+def build_bankroll_payload(username: str) -> dict[str, Any]:
+    settings = read_bankroll_settings(username)
     starting_bankroll = float(settings["starting_bankroll"])
     current_bankroll = float(settings["current_bankroll"])
     unit_size = current_bankroll * (float(settings["unit_pct"]) / 100)
@@ -1375,15 +1517,20 @@ def bankroll():
     }
 
 
+@app.get("/api/bankroll")
+def bankroll(request: Request = None):
+    return build_bankroll_payload(current_username(request))
+
+
 @app.put("/api/bankroll")
-def update_bankroll(settings: BankrollSettings):
-    save_bankroll_settings(settings.model_dump())
+def update_bankroll(settings: BankrollSettings, request: Request = None):
+    save_bankroll_settings(settings.model_dump(), current_username(request))
     return {"status": "saved", "settings": settings.model_dump()}
 
 
 @app.get("/api/bet-log")
-def bet_log():
-    df = read_bet_log()
+def bet_log(request: Request = None):
+    df = read_bet_log(current_username(request))
     return {
         "summary": summarize_bet_log(df),
         "rows": dataframe_to_records(df),
@@ -1391,12 +1538,13 @@ def bet_log():
 
 
 @app.put("/api/bet-log")
-def update_bet_log(payload: BetLogUpdate):
+def update_bet_log(payload: BetLogUpdate, request: Request = None):
+    username = current_username(request)
     df = pd.DataFrame([row.model_dump() for row in payload.rows])
 
     if len(df) == 0:
         empty_df = pd.DataFrame(columns=BET_LOG_COLUMNS)
-        save_bet_log(empty_df)
+        save_bet_log(empty_df, username)
         return {
             "status": "saved",
             "summary": summarize_bet_log(empty_df),
@@ -1415,30 +1563,43 @@ def update_bet_log(payload: BetLogUpdate):
         axis=1,
     )
 
-    save_bet_log(df)
+    save_bet_log(df, username)
     return {"status": "saved", "summary": summarize_bet_log(df), "rows": dataframe_to_records(df)}
 
 
 @app.post("/api/bet-log/add")
-def add_bets(payload: BetLogUpdate):
-    existing_df = normalize_bet_log_df(read_bet_log())
+def add_bets(payload: BetLogUpdate, request: Request = None):
+    username = current_username(request)
+    existing_df = normalize_bet_log_df(read_bet_log(username))
     new_df = normalize_bet_log_df(pd.DataFrame([row.model_dump() for row in payload.rows]))
     combined_df = normalize_bet_log_df(pd.concat([existing_df, new_df], ignore_index=True))
-    save_bet_log(combined_df)
+    save_bet_log(combined_df, username)
     return {"status": "saved", "summary": summarize_bet_log(combined_df), "rows": dataframe_to_records(combined_df)}
 
 
 @app.post("/api/bet-log/settle")
-def settle_bets():
+def settle_bets(request: Request = None):
+    username = current_username(request)
+    bet_log_path = user_bet_log_path(username)
+    bet_log_path.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
-        [str(PROJECT_VENV_PYTHON), "scripts/settle_bet_log.py"],
+        [
+            str(PROJECT_VENV_PYTHON),
+            "scripts/settle_bet_log.py",
+            "--bet-log-path",
+            str(bet_log_path),
+        ],
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
     )
     if result.returncode != 0:
         raise HTTPException(status_code=500, detail=result.stderr or result.stdout)
-    df = read_bet_log()
+    try:
+        upsert_artifact_file(user_artifact_key(username, "bet_log_csv"), "csv", bet_log_path)
+    except Exception:
+        pass
+    df = read_bet_log(username)
     return {"status": "settled", "output": result.stdout, "summary": summarize_bet_log(df), "rows": dataframe_to_records(df)}
 
 
@@ -1543,12 +1704,13 @@ def pipeline_job(job_id: str):
 
 
 @app.post("/api/bankroll/sync-from-bets")
-def sync_bankroll_from_bets():
-    settings = read_bankroll_settings()
-    bet_log_df = read_bet_log()
+def sync_bankroll_from_bets(request: Request = None):
+    username = current_username(request)
+    settings = read_bankroll_settings(username)
+    bet_log_df = read_bet_log(username)
     summary = summarize_bet_log(bet_log_df)
     settings["current_bankroll"] = float(settings["starting_bankroll"]) + float(summary["settled_profit_loss"])
-    save_bankroll_settings(settings)
+    save_bankroll_settings(settings, username)
     return {"status": "synced", "settings": settings, "bet_summary": summary}
 
 
@@ -1568,13 +1730,14 @@ def report_markdown(report_name: str):
 
 
 @app.get("/api/overview")
-def overview():
-    settings = read_bankroll_settings()
+def overview(request: Request = None):
+    username = current_username(request)
+    settings = read_bankroll_settings(username)
     picks_df = add_bet_sizing(read_csv(LATEST_FILES["recommended_picks_csv"]), settings)
     edge_df = read_csv(LATEST_FILES["edge_report_csv"])
     calibration_df = read_csv(LATEST_FILES["calibration_history_csv"])
     coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
-    bet_log_df = read_bet_log()
+    bet_log_df = read_bet_log(username)
 
     calibration_summary = None
     if len(calibration_df) > 0 and "summary_type" in calibration_df.columns and "section" in calibration_df.columns:
@@ -1592,7 +1755,7 @@ def overview():
         "top_picks": dataframe_to_records(picks_df.sort_values("model_edge_pct", ascending=False).head(6)) if len(picks_df) else [],
         "games_summary": build_games_summary(edge_df, picks_df, coverage_df),
         "bet_summary": summarize_bet_log(bet_log_df),
-        "bankroll": bankroll(),
+        "bankroll": build_bankroll_payload(username),
         "calibration_summary": calibration_summary,
     }
 

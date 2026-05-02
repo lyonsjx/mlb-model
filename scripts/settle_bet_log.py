@@ -125,14 +125,16 @@ def calculate_bet_profit_loss(status, result, american_odds, stake_dollars):
     return 0.0
 
 
-def load_bet_log():
+def load_bet_log(bet_log_path=BET_LOG_PATH):
     """
     Loads bet log, creating the expected shape if the file is missing.
     """
-    if not BET_LOG_PATH.exists():
+    bet_log_path = Path(bet_log_path)
+
+    if not bet_log_path.exists():
         return pd.DataFrame(columns=BET_LOG_COLUMNS)
 
-    bet_log_df = pd.read_csv(BET_LOG_PATH)
+    bet_log_df = pd.read_csv(bet_log_path)
 
     for column in BET_LOG_COLUMNS:
         if column not in bet_log_df.columns:
@@ -259,14 +261,15 @@ def prepare_results_for_matching(results_df):
     return prepared_df
 
 
-def settle_bet_log(results_path=DEFAULT_RESULTS_PATH, dry_run=False, use_all_results=False):
+def settle_bet_log(results_path=DEFAULT_RESULTS_PATH, dry_run=False, use_all_results=False, bet_log_path=BET_LOG_PATH):
     """
     Settles pending bets when matching evaluated results are available.
     """
-    bet_log_df = load_bet_log()
+    bet_log_path = Path(bet_log_path)
+    bet_log_df = load_bet_log(bet_log_path)
 
     if len(bet_log_df) == 0:
-        print(f"Bet log is empty: {BET_LOG_PATH}")
+        print(f"Bet log is empty: {bet_log_path}")
         return
 
     if use_all_results:
@@ -394,8 +397,8 @@ def settle_bet_log(results_path=DEFAULT_RESULTS_PATH, dry_run=False, use_all_res
         print("Dry run only. Bet log was not updated.")
         return
 
-    output_df.to_csv(BET_LOG_PATH, index=False)
-    print(f"Saved updated bet log to: {BET_LOG_PATH}")
+    output_df.to_csv(bet_log_path, index=False)
+    print(f"Saved updated bet log to: {bet_log_path}")
 
 
 if __name__ == "__main__":
@@ -415,10 +418,16 @@ if __name__ == "__main__":
         action="store_true",
         help="Settle against all dated batter_hit_prediction_results_*.csv files in reports/ instead of only one results file.",
     )
+    parser.add_argument(
+        "--bet-log-path",
+        default=str(BET_LOG_PATH),
+        help="Path to the bet log CSV to settle. Defaults to data/bet_log.csv.",
+    )
     args = parser.parse_args()
 
     settle_bet_log(
         results_path=args.results_file,
         dry_run=args.dry_run,
         use_all_results=args.all_results,
+        bet_log_path=args.bet_log_path,
     )

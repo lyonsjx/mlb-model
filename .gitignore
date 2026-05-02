@@ -18,9 +18,11 @@ build/
 
 # Generated local artifacts
 config/bankroll_settings.json
+config/users/
 logs/
 backups/
 data/*.csv
+data/users/
 reports/*.csv
 reports/*.md
 models/*.joblib

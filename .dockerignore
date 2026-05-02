@@ -15,9 +15,11 @@ node_modules
 logs
 backups
 data/*.csv
+data/users
 reports/*.csv
 reports/*.md
 config/bankroll_settings.json
+config/users
 
 .DS_Store
 .idea

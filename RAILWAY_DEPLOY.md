@@ -42,6 +42,12 @@ DASHBOARD_PASSWORD=use-a-long-random-password
 DASHBOARD_SESSION_SECRET=use-another-long-random-value
 ```
 
+To enable multiple dashboard users, add a JSON map. The legacy username/password above still works and keeps the original bankroll/bet log. Each extra user gets a separate fresh bankroll and bet log:
+
+```text
+DASHBOARD_USERS_JSON={"user1":"password1","user2":"password2"}
+```
+
 Set this after Railway gives the web service a public domain:
 
 ```text
