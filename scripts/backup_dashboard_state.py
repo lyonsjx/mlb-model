@@ -9,7 +9,7 @@ from sqlalchemy import text
 project_root = Path(__file__).resolve().parents[1]
 sys.path.append(str(project_root))
 
-from backend.dashboard_store import ensure_dashboard_artifacts_table
+from backend.dashboard_store import ensure_dashboard_artifacts_table, ensure_pipeline_jobs_table
 from backend.db import engine
 from backend.project_paths import CONFIG_PATH, DATA_PATH
 
@@ -48,8 +48,45 @@ def load_dashboard_artifacts():
     ]
 
 
+def load_pipeline_jobs():
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT
+                    job_id,
+                    name,
+                    status,
+                    script_path,
+                    args_json,
+                    metadata_json,
+                    returncode,
+                    stdout,
+                    stderr,
+                    started_at,
+                    finished_at,
+                    updated_at
+                FROM pipeline_jobs
+                ORDER BY started_at DESC
+                LIMIT 100;
+                """
+            )
+        ).mappings().all()
+
+    return [
+        {
+            **dict(row),
+            "started_at": row["started_at"].isoformat() if row["started_at"] else None,
+            "finished_at": row["finished_at"].isoformat() if row["finished_at"] else None,
+            "updated_at": row["updated_at"].isoformat() if row["updated_at"] else None,
+        }
+        for row in rows
+    ]
+
+
 def backup_dashboard_state():
     ensure_dashboard_artifacts_table()
+    ensure_pipeline_jobs_table()
 
     backup_dir = project_root / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)
@@ -59,6 +96,7 @@ def backup_dashboard_state():
     payload = {
         "backup_created_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "dashboard_artifacts": load_dashboard_artifacts(),
+        "pipeline_jobs": load_pipeline_jobs(),
         "local_files": {
             "bankroll_settings_json": read_optional_text(CONFIG_PATH / "bankroll_settings.json"),
             "bet_log_csv": read_optional_text(DATA_PATH / "bet_log.csv"),
@@ -68,6 +106,7 @@ def backup_dashboard_state():
     backup_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(f"Dashboard backup written: {backup_path}")
     print(f"Dashboard artifacts backed up: {len(payload['dashboard_artifacts'])}")
+    print(f"Pipeline jobs backed up: {len(payload['pipeline_jobs'])}")
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ from sqlalchemy import text
 project_root = Path(__file__).resolve().parents[1]
 sys.path.append(str(project_root))
 
-from backend.dashboard_store import ensure_dashboard_artifacts_table
+from backend.dashboard_store import ensure_dashboard_artifacts_table, ensure_pipeline_jobs_table
 from backend.db import engine
 
 
@@ -73,6 +73,28 @@ MIGRATIONS = [
         ON dashboard_artifacts (updated_at DESC);
         """,
     ),
+    (
+        "20260502_005_pipeline_jobs",
+        """
+        CREATE TABLE IF NOT EXISTS pipeline_jobs (
+            job_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            status TEXT NOT NULL,
+            script_path TEXT NOT NULL,
+            args_json TEXT NOT NULL DEFAULT '[]',
+            metadata_json TEXT NOT NULL DEFAULT '{}',
+            returncode INTEGER,
+            stdout TEXT NOT NULL DEFAULT '',
+            stderr TEXT NOT NULL DEFAULT '',
+            started_at TIMESTAMPTZ NOT NULL,
+            finished_at TIMESTAMPTZ,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_pipeline_jobs_started_at
+        ON pipeline_jobs (started_at DESC);
+        """,
+    ),
 ]
 
 
@@ -112,6 +134,7 @@ def record_migration(conn, migration_id):
 
 def migrate_database():
     ensure_dashboard_artifacts_table()
+    ensure_pipeline_jobs_table()
     ensure_schema_migrations_table()
 
     applied_count = 0

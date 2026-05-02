@@ -35,7 +35,11 @@ from backend.project_paths import (
 )
 from backend.dashboard_store import (
     get_artifact_status,
+    list_pipeline_job_history,
+    mark_running_pipeline_jobs_interrupted,
     read_artifact_text,
+    read_pipeline_job,
+    upsert_pipeline_job,
     upsert_artifact_file,
 )
 
@@ -130,6 +134,12 @@ def run_startup_migrations():
     if result.returncode != 0:
         print("Startup database migration check failed.")
         print(result.stderr or result.stdout)
+        return
+
+    try:
+        mark_running_pipeline_jobs_interrupted()
+    except Exception as error:
+        print(f"Pipeline job cleanup skipped: {error}")
 
 
 def get_allowed_origins():
@@ -437,14 +447,32 @@ def format_utc_datetime(value: datetime | None) -> str | None:
 def get_pipeline_job(job_id: str) -> dict[str, Any] | None:
     with PIPELINE_JOBS_LOCK:
         job = PIPELINE_JOBS.get(job_id)
-        return job.copy() if job else None
+        if job:
+            return job.copy()
+
+    try:
+        return read_pipeline_job(job_id)
+    except Exception:
+        return None
 
 
 def list_pipeline_jobs() -> list[dict[str, Any]]:
     with PIPELINE_JOBS_LOCK:
         jobs = [job.copy() for job in PIPELINE_JOBS.values()]
 
-    return sorted(jobs, key=lambda job: str(job.get("started_at_utc") or ""), reverse=True)
+    try:
+        persisted_jobs = list_pipeline_job_history(limit=10)
+    except Exception:
+        persisted_jobs = []
+
+    jobs_by_id = {job["job_id"]: job for job in persisted_jobs}
+    jobs_by_id.update({job["job_id"]: job for job in jobs})
+
+    return sorted(
+        jobs_by_id.values(),
+        key=lambda job: str(job.get("started_at_utc") or ""),
+        reverse=True,
+    )
 
 
 def start_pipeline_job(
@@ -471,6 +499,10 @@ def start_pipeline_job(
 
     with PIPELINE_JOBS_LOCK:
         PIPELINE_JOBS[job_id] = job
+    try:
+        upsert_pipeline_job(job)
+    except Exception:
+        pass
 
     def run_job():
         result = run_project_script(script_path, args)
@@ -481,6 +513,11 @@ def start_pipeline_job(
             current_job["stderr"] = result.stderr
             current_job["status"] = "complete" if result.returncode == 0 else "failed"
             current_job["finished_at_utc"] = format_utc_datetime(datetime.now(timezone.utc))
+            job_snapshot = current_job.copy()
+        try:
+            upsert_pipeline_job(job_snapshot)
+        except Exception:
+            pass
 
     thread = threading.Thread(target=run_job, name=f"pipeline-job-{job_id}", daemon=True)
     thread.start()
