@@ -108,6 +108,22 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertIn("markdown", report)
         self.assertGreater(len(report["markdown"]), 0)
 
+    def test_legacy_user_state_is_not_reinitialized(self):
+        calls = []
+        original_save_bet_log = api.save_bet_log
+        original_save_bankroll_settings = api.save_bankroll_settings
+
+        try:
+            api.save_bet_log = lambda *args, **kwargs: calls.append("bet_log")
+            api.save_bankroll_settings = lambda *args, **kwargs: calls.append("bankroll")
+
+            api.ensure_user_state(api.get_legacy_username())
+        finally:
+            api.save_bet_log = original_save_bet_log
+            api.save_bankroll_settings = original_save_bankroll_settings
+
+        self.assertEqual(calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()

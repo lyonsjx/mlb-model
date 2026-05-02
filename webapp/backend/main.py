@@ -964,6 +964,9 @@ def ensure_user_state(username: str) -> None:
     """
     Creates fresh private bankroll and bet-log files for a newly added dashboard user.
     """
+    if uses_legacy_user_storage(username):
+        return
+
     settings_path = user_bankroll_settings_path(username)
     bet_log_path = user_bet_log_path(username)
 
