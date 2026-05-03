@@ -225,18 +225,34 @@ def american_to_implied_probability(american_odds):
     return round(abs(odds) / (abs(odds) + 100) * 100, 1)
 
 
-def fetch_events(api_key, league, odd_id, limit, cursor=None):
+def fetch_events(
+    api_key,
+    league,
+    odd_id,
+    limit,
+    cursor=None,
+    finalized="false",
+    odds_available="true",
+    starts_after=None,
+    starts_before=None,
+):
     """
     Fetches one page of SportsGameOdds events for MLB batter hit odds.
     """
     params = {
         "leagueID": league,
-        "finalized": "false",
-        "oddsAvailable": "true",
+        "finalized": finalized,
+        "oddsAvailable": odds_available,
         "oddID": odd_id,
         "includeOpposingOdds": "true",
         "limit": limit,
     }
+
+    if starts_after:
+        params["startsAfter"] = starts_after
+
+    if starts_before:
+        params["startsBefore"] = starts_before
 
     if cursor:
         params["cursor"] = cursor
@@ -265,7 +281,18 @@ def fetch_events(api_key, league, odd_id, limit, cursor=None):
     return payload
 
 
-def get_all_events(api_key, league, odd_id, limit, max_pages, sleep_seconds):
+def get_all_events(
+    api_key,
+    league,
+    odd_id,
+    limit,
+    max_pages,
+    sleep_seconds,
+    finalized="false",
+    odds_available="true",
+    starts_after=None,
+    starts_before=None,
+):
     """
     Fetches SportsGameOdds event pages with cursor pagination.
     """
@@ -282,6 +309,10 @@ def get_all_events(api_key, league, odd_id, limit, max_pages, sleep_seconds):
             odd_id=odd_id,
             limit=limit,
             cursor=cursor,
+            finalized=finalized,
+            odds_available=odds_available,
+            starts_after=starts_after,
+            starts_before=starts_before,
         )
 
         if payload.get("notice"):
@@ -376,6 +407,20 @@ def bookmaker_row_to_output(
 
 
 def parse_batter_hit_odds(events, prediction_date, require_pregame_odds):
+    return parse_batter_hit_odds_from_events(
+        events=events,
+        prediction_date=prediction_date,
+        require_pregame_odds=require_pregame_odds,
+        include_unavailable_bookmakers=False,
+    )
+
+
+def parse_batter_hit_odds_from_events(
+    events,
+    prediction_date,
+    require_pregame_odds,
+    include_unavailable_bookmakers=False,
+):
     """
     Parses SportsGameOdds event objects into our local batter_hit_odds CSV shape.
     """
@@ -414,7 +459,7 @@ def parse_batter_hit_odds(events, prediction_date, require_pregame_odds):
             player_team = infer_player_team(player_id, event_players, home_team, away_team)
 
             for bookmaker_id, bookmaker_data in (odd.get("byBookmaker") or {}).items():
-                if not bookmaker_data.get("available", True):
+                if not include_unavailable_bookmakers and not bookmaker_data.get("available", True):
                     continue
 
                 row = bookmaker_row_to_output(

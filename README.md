@@ -91,6 +91,18 @@ Compare the model against sportsbook implied probability and model/market blends
 .venv/bin/python scripts/backtest_model_market_blends.py
 ```
 
+Probe/backfill historical SportsGameOdds batter-hit odds:
+
+```bash
+.venv/bin/python scripts/backfill_sgo_historical_batter_hit_odds.py --date 2025-09-28 --include-live-odds
+.venv/bin/python scripts/backfill_sgo_historical_batter_hit_odds.py --seasons 2023,2024,2025 --include-live-odds --sleep-seconds 7
+```
+
+Historical SGO rows are final/closing snapshots, so the saved bookmaker entries
+are usually no longer marked as currently available. The historical backfill
+keeps those unavailable bookmaker rows and stops automatically after repeated
+rate-limit responses; rerun it later to resume from existing files.
+
 Run smoke tests:
 
 ```bash
