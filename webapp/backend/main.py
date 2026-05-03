@@ -3673,6 +3673,21 @@ def create_backup():
     }
 
 
+@app.post("/api/pipeline/sync-reports")
+def sync_reports():
+    job = start_pipeline_job(
+        "Sync reports",
+        "scripts/sync_dashboard_artifacts.py",
+        [],
+        {"include_user_state": False},
+    )
+
+    return {
+        "status": "started",
+        "job": job,
+    }
+
+
 @app.get("/api/pipeline/jobs")
 def pipeline_jobs():
     return {
@@ -3745,6 +3760,10 @@ def report_markdown(report_name: str):
                     "Generate it from the project root with:",
                     "",
                     f"```bash\n{command}\n.venv/bin/python scripts/sync_dashboard_artifacts.py\n```",
+                    "",
+                    "If you generated it locally and need it visible in the hosted app, sync reports to Railway with:",
+                    "",
+                    "```bash\nRAILWAY_DATABASE_URL=\"...\" .venv/bin/python scripts/sync_reports_to_hosted.py\n```",
                 ]
             )
         markdown = "\n".join(fallback_lines)

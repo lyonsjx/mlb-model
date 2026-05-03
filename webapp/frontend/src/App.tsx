@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, Database, Download, Play, RefreshCw } from 'lucide-react'
+import { Activity, Database, Download, Play, RefreshCw, UploadCloud } from 'lucide-react'
 import Sidebar from './components/Sidebar'
 import PageHeader from './components/PageHeader'
 import DataFreshnessPanel from './components/DataFreshnessPanel'
@@ -631,6 +631,26 @@ function App() {
                     {runningPipelineEndpoint === '/api/pipeline/create-backup'
                       ? 'Creating backup...'
                       : 'Create backup'}
+                  </button>
+
+                  <button
+                    className="secondary-button"
+                    onClick={() =>
+                      runPipelineCommand('/api/pipeline/sync-reports', 'Reports synced to app storage.')
+                    }
+                    disabled={isRunningPipeline}
+                  >
+                    <UploadCloud
+                      className={
+                        runningPipelineEndpoint === '/api/pipeline/sync-reports'
+                          ? 'spin-icon-small'
+                          : undefined
+                      }
+                      size={16}
+                    />
+                    {runningPipelineEndpoint === '/api/pipeline/sync-reports'
+                      ? 'Syncing reports...'
+                      : 'Sync reports'}
                   </button>
 
                   <button
