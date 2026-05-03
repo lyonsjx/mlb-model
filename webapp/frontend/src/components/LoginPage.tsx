@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react'
-import { LockKeyhole, LogIn } from 'lucide-react'
+import { LogIn } from 'lucide-react'
 import { apiFetch } from '../lib/api'
 
 export default function LoginPage({ onAuthenticated }: { onAuthenticated: () => Promise<void> }) {
@@ -36,9 +36,9 @@ export default function LoginPage({ onAuthenticated }: { onAuthenticated: () => 
     <main className="app-shell centered-state login-shell">
       <form className="login-panel" onSubmit={submitLogin}>
         <div className="login-icon">
-          <LockKeyhole size={26} />
+          <img src="/favicon.svg" alt="MLB Picks logo" />
         </div>
-        <h1>MLB Dashboard</h1>
+        <h1>MLB Picks</h1>
         <p className="muted">Sign in to view picks, bankroll, pipeline controls, and automation status.</p>
 
         <label className="filter-control">

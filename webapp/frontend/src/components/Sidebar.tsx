@@ -37,10 +37,10 @@ export default function Sidebar({
     <aside className="sidebar">
       <div className="sidebar-brand">
         <div className="brand-icon">
-          <LayoutDashboard size={22} />
+          <img src="/favicon.svg" alt="MLB Picks logo" />
         </div>
         <div>
-          <div className="brand-title">MLB Model</div>
+          <div className="brand-title">MLB Picks</div>
           <div className="brand-subtitle">Command Center</div>
         </div>
       </div>

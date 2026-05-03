@@ -401,7 +401,7 @@ function App() {
     return (
       <main className="app-shell centered-state">
         <Activity className="spin-icon" size={38} />
-        <h1>Loading MLB dashboard...</h1>
+        <h1>Loading MLB Picks...</h1>
         <p>Reading reports, bankroll settings, and pipeline status.</p>
       </main>
     )
@@ -426,7 +426,7 @@ function App() {
 
   const pageTitleMap: Record<PageKey, { title: string; description: string; eyebrow: string }> = {
     overview: {
-      eyebrow: 'MLB Model Command Center',
+      eyebrow: 'MLB Picks Command Center',
       title: 'Batter Hit Dashboard',
       description:
         'React dashboard powered by your local FastAPI backend, daily reports, bet log, and bankroll settings.',
