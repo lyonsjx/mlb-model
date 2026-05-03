@@ -654,7 +654,7 @@ h3 {
 .performance-insight-card {
   position: relative;
   min-width: 0;
-  min-height: 142px;
+  min-height: 132px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
   background: #ffffff;
@@ -665,6 +665,12 @@ h3 {
   gap: 11px;
   text-align: left;
   box-shadow: var(--shadow-subtle);
+}
+
+.performance-insight-card {
+  grid-template-columns: 1fr;
+  align-content: start;
+  gap: 6px;
 }
 
 .performance-stat-card.has-chart {
@@ -687,9 +693,15 @@ h3 {
   display: block;
   margin-top: 4px;
   color: var(--text-strong);
-  font-size: 1.18rem;
+  font-size: 1.05rem;
   line-height: 1.15;
   overflow-wrap: anywhere;
+  word-break: normal;
+  hyphens: auto;
+}
+
+.performance-stat-card strong {
+  font-size: 1.18rem;
 }
 
 .performance-stat-card p,
@@ -755,7 +767,7 @@ h3 {
 
 .performance-rank-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
+  grid-template-columns: 34px minmax(0, 1fr) minmax(96px, auto);
   gap: 10px;
   align-items: center;
   border: 1px solid var(--border-soft);
@@ -785,6 +797,7 @@ h3 {
   display: block;
   color: var(--text-strong);
   font-size: 0.9rem;
+  overflow-wrap: anywhere;
 }
 
 .rank-main span,
@@ -798,6 +811,7 @@ h3 {
 
 .rank-result {
   text-align: right;
+  min-width: 0;
 }
 
 .rank-result.is-good strong,
@@ -2159,6 +2173,15 @@ input[type='range']::-moz-range-thumb {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .performance-rank-row {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+
+  .rank-result {
+    grid-column: 2;
+    text-align: left;
+  }
+
   .audit-card {
     grid-template-columns: minmax(0, 1fr) minmax(150px, auto);
   }
@@ -2367,6 +2390,15 @@ input[type='range']::-moz-range-thumb {
   .performance-stat-card,
   .performance-insight-card {
     min-height: 126px;
+  }
+
+  .performance-rank-row {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+
+  .rank-result {
+    grid-column: 2;
+    text-align: left;
   }
 
   .audit-controls,
