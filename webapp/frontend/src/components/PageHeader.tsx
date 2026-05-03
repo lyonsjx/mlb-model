@@ -24,11 +24,11 @@ export default function PageHeader({
       </div>
       <div className="button-row header-actions">
         {onLogout ? (
-          <button className="secondary-button icon-button" onClick={onLogout} title="Sign out">
+          <button className="secondary-button icon-button" onClick={onLogout} title="Sign out" aria-label="Sign out" type="button">
             <LogOut size={18} />
           </button>
         ) : null}
-        <button className="primary-button" onClick={onRefresh} disabled={isRefreshing}>
+        <button className="primary-button" onClick={onRefresh} disabled={isRefreshing} type="button">
           <RefreshCw className={isRefreshing ? 'spin-icon-small' : undefined} size={18} />
           {isRefreshing ? 'Refreshing...' : 'Refresh'}
         </button>

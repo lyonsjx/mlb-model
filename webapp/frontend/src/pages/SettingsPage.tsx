@@ -17,6 +17,7 @@ export default function SettingsPage({
   const [minProbability, setMinProbability] = useState(55)
   const [maxImpliedProbability, setMaxImpliedProbability] = useState<number | ''>('')
   const [message, setMessage] = useState<string | null>(null)
+  const [messageTone, setMessageTone] = useState<'info' | 'danger'>('info')
   const [isSaving, setIsSaving] = useState(false)
 
   useEffect(() => {
@@ -39,7 +40,24 @@ export default function SettingsPage({
   async function savePreferences() {
     setIsSaving(true)
     setMessage(null)
+    setMessageTone('info')
     try {
+      if (minEdge < 0) {
+        setMessageTone('danger')
+        setMessage('Minimum edge cannot be negative.')
+        return
+      }
+      if (minProbability < 0 || minProbability > 100) {
+        setMessageTone('danger')
+        setMessage('Minimum probability must be between 0% and 100%.')
+        return
+      }
+      if (maxImpliedProbability !== '' && (maxImpliedProbability < 0 || maxImpliedProbability > 100)) {
+        setMessageTone('danger')
+        setMessage('Max implied probability must be between 0% and 100%.')
+        return
+      }
+
       const response = await apiFetch('/api/preferences', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -58,6 +76,7 @@ export default function SettingsPage({
       setMessage('Preferences saved.')
       await onRefresh()
     } catch (error) {
+      setMessageTone('danger')
       setMessage(error instanceof Error ? error.message : 'Unknown preference save error')
     } finally {
       setIsSaving(false)
@@ -92,7 +111,11 @@ export default function SettingsPage({
           </button>
         </div>
 
-        {message ? <p className="action-message">{message}</p> : null}
+        {message ? (
+          <p className={messageTone === 'danger' ? 'action-message danger-message' : 'action-message'}>
+            {message}
+          </p>
+        ) : null}
 
         <div className="filter-grid">
           <label className="filter-control">
@@ -154,6 +177,8 @@ export default function SettingsPage({
               key={book}
               className={selectedBooks.includes(book) ? 'book-chip is-selected' : 'book-chip'}
               onClick={() => toggleBook(book)}
+              type="button"
+              aria-pressed={selectedBooks.includes(book)}
             >
               {book}
             </button>

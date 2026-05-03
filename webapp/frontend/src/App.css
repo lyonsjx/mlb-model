@@ -1430,6 +1430,20 @@ input[type='range']::-moz-range-thumb {
   border: 1px solid var(--border-soft);
 }
 
+.report-markdown {
+  white-space: pre-wrap;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.9rem;
+  line-height: 1.58;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: #ffffff;
+  padding: 16px;
+  max-height: 680px;
+  overflow: auto;
+}
+
 .compact-table-card table {
   font-size: 0.8rem;
 }

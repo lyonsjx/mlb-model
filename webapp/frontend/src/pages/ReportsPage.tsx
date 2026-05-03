@@ -80,7 +80,7 @@ export default function ReportsPage() {
       {isLoadingReport ? (
         <p className="muted">Loading report...</p>
       ) : (
-        <pre>{markdown || 'No report loaded.'}</pre>
+        <article className="report-markdown">{markdown || 'No report loaded.'}</article>
       )}
     </section>
   )

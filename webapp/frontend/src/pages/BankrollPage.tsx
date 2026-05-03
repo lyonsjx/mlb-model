@@ -18,7 +18,9 @@ export default function BankrollPage({
 }) {
   const [settings, setSettings] = useState({ ...bankroll.settings })
   const [isSaving, setIsSaving] = useState(false)
+  const [activeAction, setActiveAction] = useState<string | null>(null)
   const [actionMessage, setActionMessage] = useState<string | null>(null)
+  const [messageTone, setMessageTone] = useState<'info' | 'danger'>('info')
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -36,11 +38,35 @@ export default function BankrollPage({
     }))
   }
 
+  function validateSettings() {
+    if (settings.starting_bankroll <= 0) return 'Starting bankroll must be greater than $0.'
+    if (settings.current_bankroll < 0) return 'Current bankroll cannot be negative.'
+    if (settings.unit_pct <= 0 || settings.unit_pct > 10) return 'Unit size must be between 0.01% and 10%.'
+    if (settings.standard_units <= 0) return 'Standard pick units must be greater than 0.'
+    if (settings.strong_edge_units < settings.standard_units) {
+      return 'Strong edge units should be at least as large as standard pick units.'
+    }
+    if (settings.strong_edge_threshold_pct < 0) return 'Strong edge threshold cannot be negative.'
+    if (settings.max_units_per_pick < settings.standard_units) {
+      return 'Max units per pick must be at least the standard pick size.'
+    }
+    return null
+  }
+
   async function saveSettings() {
     setIsSaving(true)
+    setActiveAction('save')
     setActionMessage(null)
+    setMessageTone('info')
 
     try {
+      const validationMessage = validateSettings()
+      if (validationMessage) {
+        setMessageTone('danger')
+        setActionMessage(validationMessage)
+        return
+      }
+
       const response = await apiFetch('/api/bankroll', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -54,15 +80,19 @@ export default function BankrollPage({
       setActionMessage('Bankroll settings saved.')
       await onRefresh()
     } catch (error) {
+      setMessageTone('danger')
       setActionMessage(error instanceof Error ? error.message : 'Unknown bankroll save error')
     } finally {
       setIsSaving(false)
+      setActiveAction(null)
     }
   }
 
   async function syncFromSettledBets() {
     setIsSaving(true)
+    setActiveAction('sync')
     setActionMessage(null)
+    setMessageTone('info')
 
     try {
       const response = await apiFetch('/api/bankroll/sync-from-bets', { method: 'POST' })
@@ -76,9 +106,11 @@ export default function BankrollPage({
       setActionMessage('Current bankroll synced from settled bets.')
       await onRefresh()
     } catch (error) {
+      setMessageTone('danger')
       setActionMessage(error instanceof Error ? error.message : 'Unknown bankroll sync error')
     } finally {
       setIsSaving(false)
+      setActiveAction(null)
     }
   }
 
@@ -101,16 +133,20 @@ export default function BankrollPage({
             <div className="button-row">
               <button className="secondary-button" onClick={syncFromSettledBets} disabled={isSaving}>
                 <RefreshCw className={isSaving ? 'spin-icon-small' : undefined} size={16} />
-                {isSaving ? 'Working...' : 'Sync from settled bets'}
+                {activeAction === 'sync' ? 'Syncing...' : 'Sync from settled bets'}
               </button>
               <button className="primary-button" onClick={saveSettings} disabled={isSaving}>
                 <Save size={16} />
-                {isSaving ? 'Saving...' : 'Save settings'}
+                {activeAction === 'save' ? 'Saving...' : 'Save settings'}
               </button>
             </div>
           </div>
 
-          {actionMessage ? <p className="action-message">{actionMessage}</p> : null}
+          {actionMessage ? (
+            <p className={messageTone === 'danger' ? 'action-message danger-message' : 'action-message'}>
+              {actionMessage}
+            </p>
+          ) : null}
 
           <div className="filter-grid">
             <label className="filter-control">

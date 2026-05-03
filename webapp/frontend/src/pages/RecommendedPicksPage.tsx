@@ -38,6 +38,7 @@ export default function RecommendedPicksPage({
   const [showRawTable, setShowRawTable] = useState(false)
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
+  const [savingPickKey, setSavingPickKey] = useState<string | null>(null)
   const [activePickTab, setActivePickTab] = useState<'recommended' | 'watchlist'>('recommended')
   const [toast, setToast] = useState<ToastMessage | null>(null)
 
@@ -107,25 +108,34 @@ export default function RecommendedPicksPage({
     if (!pick.pick_key) return
     setStatusMessage(null)
     setToast(null)
-    const nextStates = {
-      ...Object.fromEntries(picks.filter((item) => item.pick_key).map((item) => [item.pick_key, item.workflow_status ?? 'New'])),
-      [pick.pick_key]: status,
-    }
-    const response = await apiFetch('/api/pick-states', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ states: nextStates }),
-    })
-    if (!response.ok) {
-      const message = `Status save failed with ${response.status}`
+    setSavingPickKey(pick.pick_key)
+
+    try {
+      const nextStates = {
+        ...Object.fromEntries(picks.filter((item) => item.pick_key).map((item) => [item.pick_key, item.workflow_status ?? 'New'])),
+        [pick.pick_key]: status,
+      }
+      const response = await apiFetch('/api/pick-states', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ states: nextStates }),
+      })
+      if (!response.ok) {
+        throw new Error(`Status save failed with ${response.status}`)
+      }
+
+      const message = `Marked ${pick.batter_name ?? 'pick'} as ${status}.`
+      setStatusMessage(message)
+      setToast({ message, tone: 'success' })
+      await onRefresh()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown status save error'
       setStatusMessage(message)
       setToast({ message, tone: 'danger' })
       return
+    } finally {
+      setSavingPickKey(null)
     }
-    const message = `Marked ${pick.batter_name ?? 'pick'} as ${status}.`
-    setStatusMessage(message)
-    setToast({ message, tone: 'success' })
-    await onRefresh()
   }
 
   return (
@@ -289,13 +299,25 @@ export default function RecommendedPicksPage({
                   <span className={pick.workflow_status === 'Lineup Changed' ? 'status-badge warn' : 'status-badge'}>
                     {pick.workflow_status ?? 'New'}
                   </span>
-                  <button className="secondary-button compact-button" onClick={() => updatePickStatus(pick, 'Viewed')}>
-                    Viewed
+                  <button
+                    className="secondary-button compact-button"
+                    onClick={() => updatePickStatus(pick, 'Viewed')}
+                    disabled={savingPickKey === pick.pick_key}
+                  >
+                    {savingPickKey === pick.pick_key ? 'Saving...' : 'Viewed'}
                   </button>
-                  <button className="secondary-button compact-button" onClick={() => updatePickStatus(pick, 'Skipped')}>
+                  <button
+                    className="secondary-button compact-button"
+                    onClick={() => updatePickStatus(pick, 'Skipped')}
+                    disabled={savingPickKey === pick.pick_key}
+                  >
                     Skip
                   </button>
-                  <button className="secondary-button compact-button" onClick={() => updatePickStatus(pick, 'Odds Moved')}>
+                  <button
+                    className="secondary-button compact-button"
+                    onClick={() => updatePickStatus(pick, 'Odds Moved')}
+                    disabled={savingPickKey === pick.pick_key}
+                  >
                     <Save size={14} />
                     Odds moved
                   </button>

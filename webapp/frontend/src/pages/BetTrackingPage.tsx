@@ -38,6 +38,19 @@ type BetIdentityInput = {
   americanOdds?: string | number | null
 }
 
+function normalizeIdentityText(value?: string | number | null, options: { upper?: boolean; lower?: boolean } = {}) {
+  const text = String(value ?? '').trim()
+  if (options.upper) return text.toUpperCase()
+  if (options.lower) return text.toLowerCase()
+  return text
+}
+
+function normalizeIdentityNumber(value?: string | number | null, fallback = 0) {
+  const numericValue = Number(value ?? fallback)
+  if (!Number.isFinite(numericValue)) return String(fallback)
+  return String(numericValue)
+}
+
 function betIdentity({
   gameDate,
   batterId,
@@ -49,18 +62,30 @@ function betIdentity({
   americanOdds,
 }: BetIdentityInput) {
   return [
-    gameDate ?? '',
-    batterId ? String(batterId) : batterName ?? '',
-    team ?? '',
-    sportsbook ?? '',
-    market ?? 'over_hits',
-    Number(line ?? 0.5),
-    Number(americanOdds ?? 0),
+    normalizeIdentityText(gameDate),
+    batterId ? normalizeIdentityText(batterId) : normalizeIdentityText(batterName, { lower: true }),
+    normalizeIdentityText(team, { upper: true }),
+    normalizeIdentityText(sportsbook, { lower: true }),
+    normalizeIdentityText(market ?? 'over_hits', { lower: true }),
+    normalizeIdentityNumber(line, 0.5),
+    normalizeIdentityNumber(americanOdds, 0),
   ].join('|')
 }
 
-function pickKey(pick: PickRow, index: number) {
-  return `${pick.batter_id ?? pick.batter_name}-${pick.team}-${pick.sportsbook}-${pick.american_odds}-${index}`
+function pickKey(pick: PickRow) {
+  return (
+    pick.pick_key ||
+    betIdentity({
+      gameDate: pick.game_date,
+      batterId: pick.batter_id,
+      batterName: pick.batter_name,
+      team: pick.team,
+      sportsbook: pick.sportsbook,
+      market: pick.market,
+      line: pick.line,
+      americanOdds: pick.american_odds,
+    })
+  )
 }
 
 function strategyLabel(value?: string | null) {
@@ -89,6 +114,7 @@ export default function BetTrackingPage({
   const [betDate, setBetDate] = useState(getLocalDateString())
   const [notes, setNotes] = useState('')
   const [isSaving, setIsSaving] = useState(false)
+  const [activeBetAction, setActiveBetAction] = useState<string | null>(null)
   const [isEditMode, setIsEditMode] = useState(false)
   const [actionMessage, setActionMessage] = useState<string | null>(null)
   const [editableBetRows, setEditableBetRows] = useState<BetLogRow[]>([])
@@ -98,6 +124,7 @@ export default function BetTrackingPage({
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const [isMobileSlipExpanded, setIsMobileSlipExpanded] = useState(false)
   const [isManualBetOpen, setIsManualBetOpen] = useState(false)
+  const [pendingDeleteConfirmCount, setPendingDeleteConfirmCount] = useState<number | null>(null)
   const [manualPlayerSearch, setManualPlayerSearch] = useState('')
   const [manualOddsInput, setManualOddsInput] = useState('+100')
   const [manualBet, setManualBet] = useState<BetLogRow>({
@@ -130,6 +157,7 @@ export default function BetTrackingPage({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setEditableBetRows(sortedBetRows)
     setDeleteIndexes([])
+    setPendingDeleteConfirmCount(null)
     setIsEditMode(false)
   }, [betRows])
 
@@ -198,12 +226,18 @@ export default function BetTrackingPage({
     () => [...loggedPicks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
     [loggedPicks],
   )
+
+  useEffect(() => {
+    const availableKeys = new Set(sortedPicks.map((pick) => pickKey(pick)))
+    setSelectedKeys((currentKeys) => currentKeys.filter((key) => availableKeys.has(key)))
+  }, [sortedPicks])
+
   const hiddenLoggedPickCount = picks.length - visiblePicks.length
   const watchlistPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Watchlist').length
   const selectedDeleteCount = deleteIndexes.length
 
   const selectedPickItems = sortedPicks
-    .map((pick, index) => ({ pick, key: pickKey(pick, index) }))
+    .map((pick) => ({ pick, key: pickKey(pick) }))
     .filter((item) => selectedKeys.includes(item.key))
   const selectedPickCount = selectedPickItems.length
   const selectedStakeTotal = selectedPickItems.reduce(
@@ -302,6 +336,7 @@ export default function BetTrackingPage({
 
   async function addManualBet() {
     setIsSaving(true)
+    setActiveBetAction('manual-add')
     setActionMessage(null)
     setToast(null)
 
@@ -322,8 +357,23 @@ export default function BetTrackingPage({
         return
       }
 
-      if (!manualBet.team.trim() || !manualBet.sportsbook.trim()) {
-        showFeedback('Manual bet needs a team and sportsbook.', 'danger')
+      if (!manualBet.bet_date || !manualBet.game_date) {
+        showFeedback('Manual bet needs both a bet date and game date.', 'danger')
+        return
+      }
+
+      if (!manualBet.team.trim() || !manualBet.opponent.trim() || !manualBet.sportsbook.trim()) {
+        showFeedback('Manual bet needs a team, opponent, and sportsbook.', 'danger')
+        return
+      }
+
+      if (Number(manualBet.line || 0) <= 0) {
+        showFeedback('Manual bet line must be greater than 0.', 'danger')
+        return
+      }
+
+      if (Number(manualBet.stake_units || 0) <= 0 || Number(manualBet.stake_dollars || 0) <= 0) {
+        showFeedback('Manual bet needs positive units and stake dollars.', 'danger')
         return
       }
 
@@ -386,17 +436,19 @@ export default function BetTrackingPage({
       showFeedback(error instanceof Error ? error.message : 'Unknown manual add error', 'danger')
     } finally {
       setIsSaving(false)
+      setActiveBetAction(null)
     }
   }
 
   async function addSelectedPicks() {
     setIsSaving(true)
+    setActiveBetAction('add-picks')
     setActionMessage(null)
     setToast(null)
 
     try {
       const rows = sortedPicks
-        .map((pick, index) => ({ pick, key: pickKey(pick, index) }))
+        .map((pick) => ({ pick, key: pickKey(pick) }))
         .filter((item) => selectedKeys.includes(item.key))
         .map(({ pick }) => ({
           bet_date: betDate,
@@ -439,8 +491,23 @@ export default function BetTrackingPage({
           }),
         ),
       )
+      const rowsToAdd = rows.filter(
+        (row) =>
+          !existingKeys.has(
+            betIdentity({
+              gameDate: row.game_date,
+              batterId: row.batter_id,
+              batterName: row.batter_name,
+              team: row.team,
+              sportsbook: row.sportsbook,
+              market: row.market,
+              line: row.line,
+              americanOdds: row.american_odds,
+            }),
+          ),
+      )
 
-      if (duplicateRows.length > 0) {
+      if (duplicateRows.length > 0 && rowsToAdd.length === 0) {
         showFeedback(`Skipped add: ${duplicateRows.length} selected bet(s) already exist in the bet log.`, 'info')
         return
       }
@@ -448,7 +515,7 @@ export default function BetTrackingPage({
       const response = await apiFetch('/api/bet-log/add', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows }),
+        body: JSON.stringify({ rows: rowsToAdd }),
       })
 
       if (!response.ok) {
@@ -460,9 +527,9 @@ export default function BetTrackingPage({
       setSelectedKeys([])
       setNotes('')
       showFeedback(
-        skippedCount
-          ? `Added ${rows.length - skippedCount} pending bet(s); ${skippedCount} duplicate(s) were already logged.`
-          : `Added ${rows.length} pending bet(s).`,
+        skippedCount || duplicateRows.length
+          ? `Added ${rowsToAdd.length - skippedCount} pending bet(s); ${skippedCount + duplicateRows.length} duplicate(s) were already logged.`
+          : `Added ${rowsToAdd.length} pending bet(s).`,
         'success',
       )
       await onRefresh()
@@ -470,11 +537,13 @@ export default function BetTrackingPage({
       showFeedback(error instanceof Error ? error.message : 'Unknown add-bets error', 'danger')
     } finally {
       setIsSaving(false)
+      setActiveBetAction(null)
     }
   }
 
   async function settlePendingBets() {
     setIsSaving(true)
+    setActiveBetAction('settle')
     setActionMessage(null)
     setToast(null)
 
@@ -486,17 +555,25 @@ export default function BetTrackingPage({
       }
 
       const payload = await response.json()
-      showFeedback(payload.output || 'Settlement complete.', 'success')
+      const summary = payload.summary
+      showFeedback(
+        summary
+          ? `Settlement complete: ${summary.settled_bets} settled, ${summary.pending_bets} still pending.`
+          : 'Settlement complete.',
+        'success',
+      )
       await onRefresh()
     } catch (error) {
       showFeedback(error instanceof Error ? error.message : 'Unknown settlement error', 'danger')
     } finally {
       setIsSaving(false)
+      setActiveBetAction(null)
     }
   }
 
   async function syncBankroll() {
     setIsSaving(true)
+    setActiveBetAction('sync-bankroll')
     setActionMessage(null)
     setToast(null)
 
@@ -513,6 +590,7 @@ export default function BetTrackingPage({
       showFeedback(error instanceof Error ? error.message : 'Unknown bankroll sync error', 'danger')
     } finally {
       setIsSaving(false)
+      setActiveBetAction(null)
     }
   }
 
@@ -530,6 +608,7 @@ export default function BetTrackingPage({
   }
 
   function toggleDeleteIndex(index: number) {
+    setPendingDeleteConfirmCount(null)
     setDeleteIndexes((currentIndexes) =>
       currentIndexes.includes(index)
         ? currentIndexes.filter((currentIndex) => currentIndex !== index)
@@ -551,12 +630,53 @@ export default function BetTrackingPage({
     return 'status-badge'
   }
 
+  function validateEditableBetRows(rows: BetLogRow[]) {
+    for (const [index, row] of rows.entries()) {
+      const rowLabel = row.batter_name || `row ${index + 1}`
+      const status = String(row.status || '').trim()
+      const result = String(row.result || '').trim()
+
+      if (!row.bet_date && !row.game_date) {
+        return `${rowLabel} needs either a bet date or game date.`
+      }
+
+      if (!row.batter_name || !row.team || !row.sportsbook) {
+        return `${rowLabel} needs batter, team, and sportsbook values.`
+      }
+
+      if (!Number.isFinite(Number(row.american_odds)) || Number(row.american_odds) === 0) {
+        return `${rowLabel} needs valid American odds.`
+      }
+
+      if (Number(row.stake_units) < 0 || Number(row.stake_dollars) < 0) {
+        return `${rowLabel} cannot have negative units or stake dollars.`
+      }
+
+      if (status === 'Pending' && result !== 'Pending') {
+        return `${rowLabel} is pending, so its result should also be Pending.`
+      }
+
+      if (status === 'Settled' && !['Win', 'Loss', 'Push/Void'].includes(result)) {
+        return `${rowLabel} is settled, so choose Win, Loss, or Push/Void.`
+      }
+    }
+
+    return null
+  }
+
   async function saveBetLogChanges() {
     setIsSaving(true)
+    setActiveBetAction('save-bet-log')
     setActionMessage(null)
     setToast(null)
 
     try {
+      const validationMessage = validateEditableBetRows(editableBetRows)
+      if (validationMessage) {
+        showFeedback(validationMessage, 'danger')
+        return
+      }
+
       const response = await apiFetch('/api/bet-log', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -574,11 +694,13 @@ export default function BetTrackingPage({
       showFeedback(error instanceof Error ? error.message : 'Unknown bet-log save error', 'danger')
     } finally {
       setIsSaving(false)
+      setActiveBetAction(null)
     }
   }
 
   async function deleteSelectedBets() {
     setIsSaving(true)
+    setActiveBetAction('delete-bets')
     setActionMessage(null)
     setToast(null)
 
@@ -588,9 +710,9 @@ export default function BetTrackingPage({
         return
       }
 
-      const shouldDelete = window.confirm(`Delete ${deleteIndexes.length} selected bet(s)? This cannot be undone.`)
-      if (!shouldDelete) {
-        showFeedback('Delete canceled.', 'info')
+      if (pendingDeleteConfirmCount !== deleteIndexes.length) {
+        setPendingDeleteConfirmCount(deleteIndexes.length)
+        showFeedback(`Click Delete ${deleteIndexes.length} selected again to confirm. This cannot be undone.`, 'info')
         return
       }
 
@@ -607,12 +729,14 @@ export default function BetTrackingPage({
       }
 
       showFeedback(`Deleted ${deleteIndexes.length} bet(s).`, 'success')
+      setPendingDeleteConfirmCount(null)
       setIsEditMode(false)
       await onRefresh()
     } catch (error) {
       showFeedback(error instanceof Error ? error.message : 'Unknown delete-bets error', 'danger')
     } finally {
       setIsSaving(false)
+      setActiveBetAction(null)
     }
   }
 
@@ -653,7 +777,11 @@ export default function BetTrackingPage({
             disabled={isSaving || selectedPickCount === 0}
           >
             <Plus size={16} />
-            {selectedPickCount > 0 ? `Add ${selectedPickCount} selected` : 'Select picks to add'}
+            {activeBetAction === 'add-picks'
+              ? 'Adding selected...'
+              : selectedPickCount > 0
+                ? `Add ${selectedPickCount} selected`
+                : 'Select picks to add'}
           </button>
           <button
             className="secondary-button add-selected-button"
@@ -766,7 +894,7 @@ export default function BetTrackingPage({
               </label>
               <button className="secondary-button add-selected-button" onClick={addManualBet} disabled={isSaving}>
                 <Plus size={16} />
-                Add manual bet
+                {activeBetAction === 'manual-add' ? 'Adding manual bet...' : 'Add manual bet'}
               </button>
             </div>
           </div>
@@ -792,8 +920,8 @@ export default function BetTrackingPage({
 
         <div className="mobile-pick-selector" aria-label="Recommended picks mobile selector">
           {sortedPicks.length ? (
-            sortedPicks.map((pick, index) => {
-              const key = pickKey(pick, index)
+            sortedPicks.map((pick) => {
+              const key = pickKey(pick)
               const isSelected = selectedKeys.includes(key)
               const confidence = getPickConfidence(pick)
               return (
@@ -890,7 +1018,7 @@ export default function BetTrackingPage({
                 disabled={isSaving || selectedPickCount === 0}
               >
                 <Plus size={16} />
-                Add
+                {activeBetAction === 'add-picks' ? 'Adding...' : 'Add'}
               </button>
             </div>
           </div>
@@ -914,8 +1042,8 @@ export default function BetTrackingPage({
               </tr>
             </thead>
             <tbody>
-              {sortedPicks.map((pick, index) => {
-                const key = pickKey(pick, index)
+              {sortedPicks.map((pick) => {
+                const key = pickKey(pick)
                 return (
                   <tr key={key}>
                     <td data-label="Add">
@@ -968,14 +1096,16 @@ export default function BetTrackingPage({
             >
               <ReceiptText size={16} />
               {isSaving
-                ? 'Working...'
+                ? activeBetAction === 'settle'
+                  ? 'Settling...'
+                  : 'Working...'
                 : betSummary.pending_bets === 0
                   ? 'No pending bets'
                   : `Settle ${betSummary.pending_bets} pending`}
             </button>
             <button className="secondary-button" onClick={syncBankroll} disabled={isSaving || isEditMode}>
-              <RefreshCw className={isSaving ? 'spin-icon-small' : undefined} size={16} />
-              {isSaving ? 'Working...' : 'Sync bankroll'}
+              <RefreshCw className={activeBetAction === 'sync-bankroll' ? 'spin-icon-small' : undefined} size={16} />
+              {activeBetAction === 'sync-bankroll' ? 'Syncing...' : 'Sync bankroll'}
             </button>
             <button
               className="secondary-button"
@@ -1009,7 +1139,7 @@ export default function BetTrackingPage({
               <div className="button-row bet-log-actions">
                 <button className="primary-button" onClick={saveBetLogChanges} disabled={isSaving}>
                   <Save size={16} />
-                  {isSaving ? 'Saving...' : 'Save bet log changes'}
+                  {activeBetAction === 'save-bet-log' ? 'Saving...' : 'Save bet log changes'}
                 </button>
                 <button
                   className="danger-button"
@@ -1017,7 +1147,11 @@ export default function BetTrackingPage({
                   disabled={isSaving || selectedDeleteCount === 0}
                 >
                   <Trash2 size={16} />
-                  {selectedDeleteCount > 0 ? `Delete ${selectedDeleteCount} selected` : 'Select bets to delete'}
+                  {selectedDeleteCount > 0
+                    ? pendingDeleteConfirmCount === selectedDeleteCount
+                      ? `Confirm delete ${selectedDeleteCount}`
+                      : `Delete ${selectedDeleteCount} selected`
+                    : 'Select bets to delete'}
                 </button>
               </div>
             ) : null}

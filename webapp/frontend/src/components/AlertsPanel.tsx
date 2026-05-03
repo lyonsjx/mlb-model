@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { AlertTriangle, Bell, CheckCheck, CircleAlert, Info } from 'lucide-react'
 import { apiFetch } from '../lib/api'
 import { formatDateTime } from '../lib/formatters'
@@ -32,16 +33,30 @@ export default function AlertsPanel({
 }) {
   const alerts = alertsPayload?.alerts ?? []
   const unreadCount = alertsPayload?.summary.unread_count ?? 0
+  const [isMarkingRead, setIsMarkingRead] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
 
   async function markAllRead() {
-    const response = await apiFetch('/api/alerts/read', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ alert_id: null }),
-    })
+    setIsMarkingRead(true)
+    setMessage(null)
 
-    if (response.ok) {
+    try {
+      const response = await apiFetch('/api/alerts/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ alert_id: null }),
+      })
+
+      if (!response.ok) {
+        throw new Error(`Alert update failed with ${response.status}`)
+      }
+
       await onRefresh()
+      setMessage('Alerts marked read.')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unknown alert update error')
+    } finally {
+      setIsMarkingRead(false)
     }
   }
 
@@ -56,12 +71,18 @@ export default function AlertsPanel({
           <span className={unreadCount ? 'status-badge warn' : 'status-badge ok'}>
             <Bell size={14} /> {unreadCount} unread
           </span>
-          <button className="secondary-button compact-button" onClick={markAllRead} disabled={!unreadCount}>
+          <button
+            className="secondary-button compact-button"
+            onClick={markAllRead}
+            disabled={!unreadCount || isMarkingRead}
+          >
             <CheckCheck size={15} />
-            Mark read
+            {isMarkingRead ? 'Marking...' : 'Mark read'}
           </button>
         </div>
       </div>
+
+      {message ? <p className="action-message">{message}</p> : null}
 
       {alerts.length ? (
         <div className="alert-list">
