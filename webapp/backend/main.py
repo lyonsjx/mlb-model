@@ -2395,6 +2395,26 @@ def build_game_blocker_rows(edge_df: pd.DataFrame, limit: int = 5, preferences: 
     return rows
 
 
+def read_prediction_rows_for_coverage_dates(coverage_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Reads dated model prediction reports for the dates present in lineup coverage.
+    """
+    if len(coverage_df) == 0 or "game_date" not in coverage_df.columns:
+        return pd.DataFrame()
+
+    prediction_frames = []
+    for game_date in sorted(coverage_df["game_date"].dropna().astype(str).unique().tolist()):
+        prediction_path = REPORTS_PATH / f"batter_hit_predictions_{game_date}.csv"
+        prediction_df = read_csv(prediction_path)
+        if len(prediction_df) > 0:
+            prediction_frames.append(prediction_df)
+
+    if not prediction_frames:
+        return pd.DataFrame()
+
+    return pd.concat(prediction_frames, ignore_index=True)
+
+
 def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, Any] | None = None) -> str | None:
     if len(edge_df) == 0:
         return None
@@ -2470,21 +2490,23 @@ def build_games_summary(
     picks_df: pd.DataFrame,
     coverage_df: pd.DataFrame | None = None,
     preferences: dict[str, Any] | None = None,
+    predictions_df: pd.DataFrame | None = None,
 ) -> list[dict[str, Any]]:
-    if len(edge_df) == 0 or "team" not in edge_df.columns or "opponent" not in edge_df.columns:
+    if (
+        (coverage_df is None or len(coverage_df) == 0)
+        and (len(edge_df) == 0 or "team" not in edge_df.columns or "opponent" not in edge_df.columns)
+    ):
         return []
 
     edge_working_df = edge_df.copy()
-    if (
-        coverage_df is not None
-        and len(coverage_df) > 0
-        and "game_date" in coverage_df.columns
-        and "game_date" in edge_working_df.columns
-    ):
+    if len(edge_working_df) > 0 and "team" in edge_working_df.columns and "opponent" in edge_working_df.columns:
+        edge_working_df["matchup"] = edge_working_df["team"].astype(str) + " vs " + edge_working_df["opponent"].astype(str)
+    if "matchup" not in edge_working_df.columns:
+        edge_working_df = pd.DataFrame(columns=["matchup"])
+
+    if coverage_df is not None and len(coverage_df) > 0 and "game_date" in coverage_df.columns and "game_date" in edge_working_df.columns:
         coverage_dates = set(coverage_df["game_date"].dropna().astype(str))
         edge_working_df = edge_working_df[edge_working_df["game_date"].astype(str).isin(coverage_dates)].copy()
-
-    edge_working_df["matchup"] = edge_working_df["team"].astype(str) + " vs " + edge_working_df["opponent"].astype(str)
 
     if len(picks_df) > 0 and "team" in picks_df.columns and "opponent" in picks_df.columns:
         picks_working_df = picks_df.copy()
@@ -2500,6 +2522,39 @@ def build_games_summary(
         picks_working_df["matchup"] = picks_working_df["team"].astype(str) + " vs " + picks_working_df["opponent"].astype(str)
     else:
         picks_working_df = pd.DataFrame(columns=["matchup"])
+
+    if predictions_df is not None and len(predictions_df) > 0 and {"team", "opponent"}.issubset(predictions_df.columns):
+        predictions_working_df = predictions_df.copy()
+        predictions_working_df["matchup"] = predictions_working_df["team"].astype(str) + " vs " + predictions_working_df["opponent"].astype(str)
+    else:
+        predictions_working_df = pd.DataFrame(columns=["matchup"])
+
+    def game_readiness(coverage_row, prediction_rows, edge_rows, pick_rows):
+        away_posted = bool(coverage_row.get("away_lineup_posted"))
+        home_posted = bool(coverage_row.get("home_lineup_posted"))
+        both_posted = away_posted and home_posted
+        any_posted = away_posted or home_posted
+
+        if not any_posted:
+            return "Waiting for lineups", "No official batting order has been imported for either team."
+
+        if not both_posted:
+            missing_side = "away" if not away_posted else "home"
+            return "Partial lineups", f"The {missing_side} lineup is still missing."
+
+        if prediction_rows == 0 and edge_rows == 0:
+            return "Lineups imported", "Both lineups are in. Waiting for model predictions and matched odds."
+
+        if prediction_rows > 0 and edge_rows == 0:
+            return "Predictions ready", "The model has prediction rows, but odds have not matched yet."
+
+        if edge_rows > 0 and pick_rows > 0:
+            return "Picks available", "Lineups, predictions, odds, and recommendation gates are all complete."
+
+        if edge_rows > 0:
+            return "No qualifying picks", "Odds are matched, but no rows passed the recommendation gates."
+
+        return "Review", "The game needs a manual pipeline review."
 
     if (
         coverage_df is not None
@@ -2517,15 +2572,21 @@ def build_games_summary(
             }
             matchup_edge_df = edge_working_df[edge_working_df["matchup"].isin(matchup_keys)].copy()
             matchup_picks_df = picks_working_df[picks_working_df["matchup"].isin(matchup_keys)].copy()
+            matchup_predictions_df = predictions_working_df[predictions_working_df["matchup"].isin(matchup_keys)].copy()
             candidate_df = build_recommendation_candidate_df(matchup_edge_df, preferences)
             watchlist_df = build_watchlist_candidate_df(matchup_edge_df, preferences)
-
-            if len(matchup_edge_df) == 0 and len(matchup_picks_df) == 0:
-                continue
+            readiness_status, readiness_detail = game_readiness(
+                coverage_row,
+                prediction_rows=len(matchup_predictions_df),
+                edge_rows=len(matchup_edge_df),
+                pick_rows=len(matchup_picks_df),
+            )
 
             rows.append(
                 {
                     "matchup": f"{away_team} vs {home_team}",
+                    "readiness_status": readiness_status,
+                    "readiness_detail": readiness_detail,
                     "recommended_picks": int(len(matchup_picks_df)),
                     "recommendation_candidate_rows": int(len(candidate_df)),
                     "watchlist_rows": int(len(watchlist_df)),
@@ -2534,6 +2595,8 @@ def build_games_summary(
                     else None,
                     "top_edge_rows": build_game_blocker_rows(matchup_edge_df, preferences=preferences),
                     "edge_rows": int(len(matchup_edge_df)),
+                    "prediction_rows": int(len(matchup_predictions_df)),
+                    "odds_matched_rows": int(len(matchup_edge_df)),
                     "first_pitch_time_utc": clean_value(coverage_row.get("first_pitch_time_utc")),
                     "max_edge_pct": clean_value(matchup_edge_df["model_edge_pct"].max())
                     if "model_edge_pct" in matchup_edge_df.columns
@@ -2553,9 +2616,12 @@ def build_games_summary(
         matchup_picks_df = picks_working_df[picks_working_df["matchup"] == matchup].copy()
         candidate_df = build_recommendation_candidate_df(matchup_edge_df, preferences)
         watchlist_df = build_watchlist_candidate_df(matchup_edge_df, preferences)
+        matchup_predictions_df = predictions_working_df[predictions_working_df["matchup"] == matchup].copy()
         rows.append(
             {
                 "matchup": matchup,
+                "readiness_status": "Picks available" if len(matchup_picks_df) else "No qualifying picks",
+                "readiness_detail": "Built from available prediction/odds rows.",
                 "recommended_picks": int(len(matchup_picks_df)),
                 "recommendation_candidate_rows": int(len(candidate_df)),
                 "watchlist_rows": int(len(watchlist_df)),
@@ -2564,6 +2630,8 @@ def build_games_summary(
                 else None,
                 "top_edge_rows": build_game_blocker_rows(matchup_edge_df, preferences=preferences),
                 "edge_rows": int(len(matchup_edge_df)),
+                "prediction_rows": int(len(matchup_predictions_df)),
+                "odds_matched_rows": int(len(matchup_edge_df)),
                 "first_pitch_time_utc": first_pitch_lookup.get(matchup),
                 "max_edge_pct": clean_value(matchup_edge_df["model_edge_pct"].max()) if "model_edge_pct" in matchup_edge_df.columns else None,
                 "avg_edge_pct": clean_value(matchup_edge_df["model_edge_pct"].mean()) if "model_edge_pct" in matchup_edge_df.columns else None,
@@ -2732,8 +2800,9 @@ def todays_games(request: Request = None):
         picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
     picks_df = ensure_pick_strategy_mode(picks_df, preferences)
     coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
+    predictions_df = read_prediction_rows_for_coverage_dates(coverage_df)
     return {
-        "summary": build_games_summary(edge_df, picks_df, coverage_df, preferences),
+        "summary": build_games_summary(edge_df, picks_df, coverage_df, preferences, predictions_df),
         "recommended_picks": dataframe_to_records(picks_df),
         "watchlist_rows": build_watchlist_rows_with_fallback(edge_df, username, preferences),
         "edge_rows": dataframe_to_records(edge_df),
@@ -2883,10 +2952,117 @@ def mark_alerts_read(payload: AlertReadPayload | None = None):
     }
 
 
+def build_automation_timeline(run_log_df: pd.DataFrame, scheduler_state: dict[str, Any]) -> list[dict[str, Any]]:
+    coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
+    edge_df = read_csv(LATEST_FILES["edge_report_csv"])
+    picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
+
+    coverage_status = get_file_status(LATEST_FILES["lineup_coverage_csv"])
+    edge_status = get_file_status(LATEST_FILES["edge_report_csv"])
+    picks_status = get_file_status(LATEST_FILES["recommended_picks_csv"])
+
+    latest_check = {}
+    latest_workflow = {}
+
+    if len(run_log_df) > 0:
+        working_df = run_log_df.copy()
+        if "checked_at_utc" in working_df.columns:
+            working_df["checked_at_utc_sort"] = pd.to_datetime(
+                working_df["checked_at_utc"],
+                errors="coerce",
+                utc=True,
+            )
+            working_df = working_df.sort_values("checked_at_utc_sort", ascending=False)
+
+        latest_check = working_df.iloc[0].to_dict()
+
+        if "workflow_status" in working_df.columns:
+            workflow_df = working_df[working_df["workflow_status"].notna()].copy()
+            if len(workflow_df) > 0:
+                latest_workflow = workflow_df.iloc[0].to_dict()
+
+    imported_batters = 0
+    games_with_both_lineups = 0
+    total_games = 0
+    if len(coverage_df) > 0:
+        total_games = int(len(coverage_df))
+        if "both_lineups_posted" in coverage_df.columns:
+            games_with_both_lineups = int(coverage_df["both_lineups_posted"].astype(bool).sum())
+        for column in ["away_batters_imported", "home_batters_imported"]:
+            if column in coverage_df.columns:
+                imported_batters += int(pd.to_numeric(coverage_df[column], errors="coerce").fillna(0).sum())
+
+    edge_rows = int(len(edge_df))
+    pick_rows = int(len(picks_df))
+    latest_workflow_status = clean_value(latest_workflow.get("workflow_status"))
+
+    prediction_status = "complete" if edge_rows > 0 else "waiting"
+    if latest_workflow_status == "failed":
+        prediction_status = "failed"
+
+    pick_status = "complete" if pick_rows > 0 else "waiting"
+    if edge_rows > 0 and pick_rows == 0:
+        pick_status = "review"
+    if latest_workflow_status == "failed":
+        pick_status = "failed"
+
+    return sanitize_for_json(
+        [
+            {
+                "key": "scheduler",
+                "label": "Cloud scheduler",
+                "status": "complete" if scheduler_state.get("enabled") and scheduler_state.get("running") else "waiting",
+                "timestamp": scheduler_state.get("last_started_at_utc"),
+                "detail": f"Every {int((scheduler_state.get('interval_seconds') or 0) / 60)} minutes"
+                if scheduler_state.get("interval_seconds")
+                else "Scheduler is not enabled.",
+                "count": None,
+            },
+            {
+                "key": "lineup_check",
+                "label": "Lineup check",
+                "status": "complete" if latest_check else "waiting",
+                "timestamp": clean_value(latest_check.get("checked_at_utc")),
+                "detail": clean_value(latest_check.get("reason")) or "No lineup checks logged yet.",
+                "count": clean_value(latest_check.get("posted_lineup_games")),
+            },
+            {
+                "key": "lineup_import",
+                "label": "Lineups imported",
+                "status": "complete" if imported_batters > 0 else "waiting",
+                "timestamp": coverage_status.get("modified_at"),
+                "detail": f"{games_with_both_lineups}/{total_games} games have both lineups.",
+                "count": imported_batters,
+            },
+            {
+                "key": "predictions_odds",
+                "label": "Predictions and odds",
+                "status": prediction_status,
+                "timestamp": edge_status.get("modified_at"),
+                "detail": "Prediction rows have been matched to sportsbook odds."
+                if edge_rows > 0
+                else clean_value(latest_workflow.get("workflow_error")) or "Waiting for the next successful pick refresh.",
+                "count": edge_rows,
+            },
+            {
+                "key": "recommended_picks",
+                "label": "Recommended picks",
+                "status": pick_status,
+                "timestamp": picks_status.get("modified_at"),
+                "detail": "Recommended picks are available."
+                if pick_rows > 0
+                else "No rows passed the current recommendation gates yet.",
+                "count": pick_rows,
+            },
+        ]
+    )
+
+
 @app.get("/api/automation/status")
 def automation_status():
     run_log_df = read_csv(LOGS_PATH / "run_if_ready_log.csv")
     scheduler_state = get_lineup_scheduler_state()
+    timeline = build_automation_timeline(run_log_df, scheduler_state)
 
     if len(run_log_df) == 0:
         return {
@@ -2909,6 +3085,7 @@ def automation_status():
                 **scheduler_state,
             },
             "recent_checks": [],
+            "timeline": timeline,
         }
 
     working_df = run_log_df.copy()
@@ -2972,6 +3149,7 @@ def automation_status():
         "recent_checks": dataframe_to_records(
             working_df.drop(columns=["checked_at_utc_sort"], errors="ignore").head(8)
         ),
+        "timeline": timeline,
     }
 
 
@@ -3266,6 +3444,7 @@ def overview(request: Request = None):
     picks_df = add_bet_sizing(picks_df, settings)
     calibration_df = read_csv(LATEST_FILES["calibration_history_csv"])
     coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
+    predictions_df = read_prediction_rows_for_coverage_dates(coverage_df)
     bet_log_df = read_bet_log(username)
 
     calibration_summary = None
@@ -3282,7 +3461,7 @@ def overview(request: Request = None):
         "max_edge_pct": sanitize_for_json(clean_value(picks_df["model_edge_pct"].max())) if len(picks_df) and "model_edge_pct" in picks_df.columns else None,
         "avg_edge_pct": sanitize_for_json(clean_value(picks_df["model_edge_pct"].mean())) if len(picks_df) and "model_edge_pct" in picks_df.columns else None,
         "top_picks": dataframe_to_records(picks_df.sort_values("model_edge_pct", ascending=False).head(6)) if len(picks_df) else [],
-        "games_summary": build_games_summary(edge_df, picks_df, coverage_df, preferences),
+        "games_summary": build_games_summary(edge_df, picks_df, coverage_df, preferences, predictions_df),
         "bet_summary": summarize_bet_log(bet_log_df),
         "bankroll": build_bankroll_payload(username),
         "calibration_summary": calibration_summary,

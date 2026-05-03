@@ -5,7 +5,7 @@ import type { AutomationStatusPayload } from '../types/dashboard'
 function workflowBadgeClass(status?: string | null) {
   if (status === 'complete') return 'status-badge ok'
   if (status === 'failed') return 'status-badge danger'
-  if (status === 'skipped') return 'status-badge'
+  if (status === 'skipped' || status === 'review') return 'status-badge warn'
   return 'status-badge warn'
 }
 
@@ -53,6 +53,27 @@ export default function AutomationStatusPanel({
 
       {summary?.last_error ? <p className="action-message danger-message">{summary.last_error}</p> : null}
       {summary?.last_reason ? <p className="muted">{summary.last_reason}</p> : null}
+
+      {automationStatus?.timeline?.length ? (
+        <div className="automation-timeline">
+          {automationStatus.timeline.map((item) => (
+            <div className="automation-timeline-step" key={item.key}>
+              <span className={`timeline-dot ${item.status}`} />
+              <div>
+                <div className="timeline-step-header">
+                  <strong>{item.label}</strong>
+                  <span className={workflowBadgeClass(item.status)}>{item.status}</span>
+                </div>
+                <p>{item.detail ?? 'No detail available.'}</p>
+                <div className="pipeline-run-metadata">
+                  <span>{item.count == null ? 'No row count' : `${item.count} rows`}</span>
+                  <span>{formatDateTime(item.timestamp)}</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {automationStatus?.recent_checks?.length ? (
         <div className="table-card compact-table-card">

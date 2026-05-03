@@ -50,12 +50,16 @@ export type GameTopEdgeRow = {
 
 export type GameSummaryRow = {
   matchup: string
+  readiness_status?: string
+  readiness_detail?: string
   recommended_picks: number
   recommendation_candidate_rows?: number
   watchlist_rows?: number
   recommendation_block_reason?: string | null
   top_edge_rows?: GameTopEdgeRow[]
   edge_rows: number
+  prediction_rows?: number
+  odds_matched_rows?: number
   first_pitch_time_utc?: string | null
   max_edge_pct?: number | null
   avg_edge_pct?: number | null
@@ -284,6 +288,14 @@ export type AutomationStatusPayload = {
     last_error?: string | null
   }
   recent_checks: Record<string, string | number | null>[]
+  timeline?: Array<{
+    key: string
+    label: string
+    status: 'complete' | 'waiting' | 'review' | 'failed' | string
+    timestamp?: string | null
+    detail?: string | null
+    count?: number | string | null
+  }>
 }
 
 export type FileStatusEntry = {

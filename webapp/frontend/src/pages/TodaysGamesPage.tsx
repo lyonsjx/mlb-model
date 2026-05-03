@@ -20,6 +20,14 @@ export default function TodaysGamesPage({
 }) {
   const [selectedGame, setSelectedGame] = useState<GameSummaryRow | null>(null)
   const coverageSummary = lineupCoverage?.summary
+
+  function readinessClass(status?: string) {
+    if (status === 'Picks available') return 'status-badge ok'
+    if (status === 'No qualifying picks' || status === 'Predictions ready') return 'status-badge warn'
+    if (status === 'Review') return 'status-badge danger'
+    return 'status-badge'
+  }
+
   function renderMatchup(matchup: string) {
     const [team, opponent] = matchup.split(' vs ')
 
@@ -124,7 +132,10 @@ export default function TodaysGamesPage({
                 <tr>
                   <th>Matchup</th>
                   <th>First Pitch</th>
+                  <th>Pipeline State</th>
                   <th>Recommended Picks</th>
+                  <th>Predictions</th>
+                  <th>Matched Odds</th>
                   <th>Qualified Rows</th>
                   <th>Watchlist</th>
                   <th>Edge Rows</th>
@@ -139,7 +150,13 @@ export default function TodaysGamesPage({
                   <tr key={game.matchup}>
                     <td data-label="Matchup">{renderMatchup(game.matchup)}</td>
                     <td data-label="First Pitch">{formatTime(game.first_pitch_time_utc)}</td>
+                    <td data-label="Pipeline State">
+                      <span className={readinessClass(game.readiness_status)}>{game.readiness_status ?? 'Review'}</span>
+                      {game.readiness_detail ? <p className="table-subtext">{game.readiness_detail}</p> : null}
+                    </td>
                     <td data-label="Recommended Picks">{game.recommended_picks}</td>
+                    <td data-label="Predictions">{game.prediction_rows ?? 0}</td>
+                    <td data-label="Matched Odds">{game.odds_matched_rows ?? game.edge_rows}</td>
                     <td data-label="Qualified Rows">{game.recommendation_candidate_rows ?? 0}</td>
                     <td data-label="Watchlist">
                       {game.watchlist_rows ? <span className="status-badge warn">{game.watchlist_rows}</span> : 0}
