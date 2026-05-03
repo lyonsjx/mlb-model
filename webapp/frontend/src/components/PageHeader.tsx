@@ -1,18 +1,14 @@
-import { LogOut, RefreshCw } from 'lucide-react'
+import { LogOut } from 'lucide-react'
 
 export default function PageHeader({
   eyebrow,
   title,
   description,
-  onRefresh,
-  isRefreshing = false,
   onLogout,
 }: {
   eyebrow: string
   title: string
   description: string
-  onRefresh: () => void | Promise<void>
-  isRefreshing?: boolean
   onLogout?: () => void | Promise<void>
 }) {
   return (
@@ -28,10 +24,6 @@ export default function PageHeader({
             <LogOut size={18} />
           </button>
         ) : null}
-        <button className="primary-button" onClick={onRefresh} disabled={isRefreshing} type="button">
-          <RefreshCw className={isRefreshing ? 'spin-icon-small' : undefined} size={18} />
-          {isRefreshing ? 'Refreshing...' : 'Refresh'}
-        </button>
       </div>
     </header>
   )

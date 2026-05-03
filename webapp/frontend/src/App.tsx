@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Activity, Database, Download, Play, RefreshCw } from 'lucide-react'
 import Sidebar from './components/Sidebar'
 import PageHeader from './components/PageHeader'
@@ -120,6 +120,11 @@ function App() {
   const [activePipelineJob, setActivePipelineJob] = useState<PipelineJob | null>(null)
   const [pipelineActionNotice, setPipelineActionNotice] = useState<string | null>(null)
   const [pipelineActionError, setPipelineActionError] = useState<string | null>(null)
+  const refreshGuardRef = useRef({
+    isLoading: true,
+    isRefreshing: false,
+    isRunningPipeline: false,
+  })
 
   async function loadAuthStatus() {
     const response = await apiFetch('/api/auth/status')
@@ -342,6 +347,42 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  useEffect(() => {
+    refreshGuardRef.current = {
+      isLoading,
+      isRefreshing,
+      isRunningPipeline,
+    }
+  }, [isLoading, isRefreshing, isRunningPipeline])
+
+  useEffect(() => {
+    const authReady = !authStatus?.auth_required || authStatus.authenticated
+    if (!authReady || !overview) return undefined
+
+    const refreshQuietly = () => {
+      const guard = refreshGuardRef.current
+      if (guard.isLoading || guard.isRefreshing || guard.isRunningPipeline) return
+      void loadDashboard({ showFullScreen: false })
+    }
+
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') {
+        refreshQuietly()
+      }
+    }
+
+    const intervalId = window.setInterval(refreshQuietly, 90_000)
+    window.addEventListener('focus', refreshQuietly)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+
+    return () => {
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', refreshQuietly)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authStatus?.auth_required, authStatus?.authenticated, Boolean(overview)])
+
   if (isLoading) {
     return (
       <main className="app-shell centered-state">
@@ -433,8 +474,6 @@ function App() {
           eyebrow={pageHeader.eyebrow}
           title={pageHeader.title}
           description={pageHeader.description}
-          onRefresh={() => loadDashboard({ showFullScreen: false })}
-          isRefreshing={isRefreshing}
           onLogout={authStatus?.auth_required ? logout : undefined}
         />
 
