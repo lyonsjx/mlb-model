@@ -1,22 +1,25 @@
 
 import { useState } from 'react'
 import { Activity, BarChart3, CalendarDays, ShieldCheck } from 'lucide-react'
+import AutomationHealthBanner from '../components/AutomationHealthBanner'
 import EmptyState from '../components/EmptyState'
 import GameDrilldownDrawer from '../components/GameDrilldownDrawer'
 import MetricCard from '../components/MetricCard'
 import LineupWatchPanel from '../components/LineupWatchPanel'
 import TeamBadge from '../components/TeamBadge'
 import { formatPercent, formatTime } from '../lib/formatters'
-import type { GameSummaryRow, LineupCoveragePayload, LineupWatchPayload, OverviewPayload } from '../types/dashboard'
+import type { AutomationStatusPayload, GameSummaryRow, LineupCoveragePayload, LineupWatchPayload, OverviewPayload } from '../types/dashboard'
 
 export default function TodaysGamesPage({
   overview,
   lineupCoverage,
   lineupWatch,
+  automationStatus,
 }: {
   overview: OverviewPayload
   lineupCoverage: LineupCoveragePayload | null
   lineupWatch: LineupWatchPayload | null
+  automationStatus: AutomationStatusPayload | null
 }) {
   const [selectedGame, setSelectedGame] = useState<GameSummaryRow | null>(null)
   const coverageSummary = lineupCoverage?.summary
@@ -59,6 +62,8 @@ export default function TodaysGamesPage({
           <MetricCard label="Imported Batters" value={coverageSummary.imported_batters} icon={<BarChart3 size={22} />} tone="neutral" />
         </section>
       ) : null}
+
+      <AutomationHealthBanner automationStatus={automationStatus} compact />
 
       <LineupWatchPanel lineupWatch={lineupWatch} />
 

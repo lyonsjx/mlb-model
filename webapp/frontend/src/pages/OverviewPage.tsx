@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { Activity, CircleDollarSign, ShieldCheck, TrendingUp } from 'lucide-react'
 import AlertsPanel from '../components/AlertsPanel'
+import AutomationHealthBanner from '../components/AutomationHealthBanner'
 import DataFreshnessPanel from '../components/DataFreshnessPanel'
 import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
@@ -9,19 +10,21 @@ import PickCard from '../components/PickCard'
 import PickDetailDrawer from '../components/PickDetailDrawer'
 import TeamBadge from '../components/TeamBadge'
 import { formatCurrency, formatDateTime, formatPercent, formatTime } from '../lib/formatters'
-import type { AlertsPayload, FileStatusPayload, OverviewPayload, PickRow, PipelineStatus } from '../types/dashboard'
+import type { AlertsPayload, AutomationStatusPayload, FileStatusPayload, OverviewPayload, PickRow, PipelineStatus } from '../types/dashboard'
 
 export default function OverviewPage({
   overview,
   pipelineStatus,
   fileStatus,
   alertsPayload,
+  automationStatus,
   onRefresh,
 }: {
   overview: OverviewPayload
   pipelineStatus: PipelineStatus | null
   fileStatus: FileStatusPayload | null
   alertsPayload: AlertsPayload | null
+  automationStatus: AutomationStatusPayload | null
   onRefresh: () => Promise<void>
 }) {
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
@@ -87,6 +90,8 @@ export default function OverviewPage({
         <span>Picks {formatDateTime(fileStatus?.files.recommended_picks_csv?.modified_at)}</span>
         <span>Bet log {formatDateTime(fileStatus?.files.bet_log_csv?.modified_at)}</span>
       </section>
+
+      <AutomationHealthBanner automationStatus={automationStatus} compact />
 
       <AlertsPanel alertsPayload={alertsPayload} onRefresh={onRefresh} />
 

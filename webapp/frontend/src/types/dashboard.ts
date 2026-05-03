@@ -288,6 +288,19 @@ export type AutomationStatusPayload = {
     last_error?: string | null
   }
   recent_checks: Record<string, string | number | null>[]
+  health?: {
+    status: 'healthy' | 'warning' | 'danger' | string
+    headline: string
+    message: string
+    warnings: Array<{
+      severity: 'low' | 'medium' | 'high' | string
+      title: string
+      body: string
+    }>
+    last_checked_age_minutes?: number | null
+    open_active_games?: number
+    active_watch_games?: number
+  }
   timeline?: Array<{
     key: string
     label: string

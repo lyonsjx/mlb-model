@@ -540,6 +540,90 @@ h3 {
   box-shadow: var(--shadow-subtle);
 }
 
+.automation-health-banner {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 12px;
+  align-items: flex-start;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-soft);
+  background: #ffffff;
+  padding: 13px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow-subtle);
+}
+
+.automation-health-banner.ok {
+  border-color: #abefc6;
+  background: var(--green-bg);
+}
+
+.automation-health-banner.warn {
+  border-color: #fedf89;
+  background: var(--amber-bg);
+}
+
+.automation-health-banner.danger {
+  border-color: #fecdca;
+  background: var(--red-bg);
+}
+
+.automation-health-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--accent);
+  border: 1px solid var(--border-soft);
+}
+
+.automation-health-banner.ok .automation-health-icon {
+  color: var(--green);
+}
+
+.automation-health-banner.warn .automation-health-icon {
+  color: var(--amber);
+}
+
+.automation-health-banner.danger .automation-health-icon {
+  color: var(--red);
+}
+
+.automation-health-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.automation-health-header h2 {
+  margin-bottom: 4px;
+  color: var(--text-strong);
+  font-size: 0.98rem;
+}
+
+.automation-health-banner p {
+  margin: 0;
+  color: var(--text-main);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.automation-health-warning-list {
+  display: grid;
+  gap: 5px;
+  margin-top: 9px;
+}
+
+.automation-health-warning-list span {
+  color: var(--text-main);
+  font-size: 0.8rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
 .toast-stack {
   position: fixed;
   right: 18px;

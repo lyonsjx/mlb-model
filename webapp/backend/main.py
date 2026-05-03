@@ -3058,11 +3058,143 @@ def build_automation_timeline(run_log_df: pd.DataFrame, scheduler_state: dict[st
     )
 
 
+def minutes_since_utc(value: Any) -> int | None:
+    parsed_value = parse_utc_datetime(value)
+    if parsed_value is None:
+        return None
+
+    return max(0, int((datetime.now(timezone.utc) - parsed_value).total_seconds() // 60))
+
+
+def build_automation_health(run_log_df: pd.DataFrame, scheduler_state: dict[str, Any]) -> dict[str, Any]:
+    coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
+    watch_rows = build_lineup_watch_rows(coverage_df)
+    active_watch_rows = [
+        row
+        for row in watch_rows
+        if row.get("priority") in {"High", "Medium", "Review"}
+    ]
+    open_active_rows = [
+        row
+        for row in active_watch_rows
+        if not row.get("both_lineups_posted")
+    ]
+
+    latest_check = {}
+    latest_workflow = {}
+    if len(run_log_df) > 0:
+        working_df = run_log_df.copy()
+        if "checked_at_utc" in working_df.columns:
+            working_df["checked_at_utc_sort"] = pd.to_datetime(
+                working_df["checked_at_utc"],
+                errors="coerce",
+                utc=True,
+            )
+            working_df = working_df.sort_values("checked_at_utc_sort", ascending=False)
+        latest_check = working_df.iloc[0].to_dict()
+
+        if "workflow_status" in working_df.columns:
+            workflow_df = working_df[working_df["workflow_status"].notna()].copy()
+            if len(workflow_df) > 0:
+                latest_workflow = workflow_df.iloc[0].to_dict()
+
+    warnings = []
+    deployment_environment = deployment_metadata().get("environment")
+    scheduler_enabled = bool(scheduler_state.get("enabled"))
+    scheduler_running = bool(scheduler_state.get("running"))
+
+    if deployment_environment == "railway" and open_active_rows and not (scheduler_enabled and scheduler_running):
+        warnings.append(
+            {
+                "severity": "high",
+                "title": "Cloud scheduler is off",
+                "body": "Games are inside the lineup window, but Railway is not reporting an active lineup scheduler.",
+            }
+        )
+
+    last_checked_age_minutes = minutes_since_utc(latest_check.get("checked_at_utc"))
+    if open_active_rows and (last_checked_age_minutes is None or last_checked_age_minutes > 25):
+        warnings.append(
+            {
+                "severity": "high",
+                "title": "Lineup checks look stale",
+                "body": "Games are waiting for lineups, but the latest lineup check is more than 25 minutes old.",
+            }
+        )
+
+    lineup_updated_at = get_file_status(LATEST_FILES["lineup_coverage_csv"]).get("modified_at")
+    picks_updated_at = get_file_status(LATEST_FILES["recommended_picks_csv"]).get("modified_at")
+    lineup_updated_dt = parse_utc_datetime(lineup_updated_at)
+    picks_updated_dt = parse_utc_datetime(picks_updated_at)
+    lineup_is_materially_newer = bool(
+        lineup_updated_dt
+        and (
+            picks_updated_dt is None
+            or (lineup_updated_dt - picks_updated_dt).total_seconds() > 60
+        )
+    )
+    if lineup_is_materially_newer:
+        warnings.append(
+            {
+                "severity": "medium",
+                "title": "Picks need refresh",
+                "body": "Lineup coverage is newer than the recommended-picks artifact.",
+            }
+        )
+
+    if str(latest_workflow.get("workflow_status") or "").lower() == "failed":
+        warnings.append(
+            {
+                "severity": "high",
+                "title": "Latest pick refresh failed",
+                "body": clean_value(latest_workflow.get("workflow_error")) or "The last lineup-triggered pick refresh did not complete.",
+            }
+        )
+
+    if scheduler_state.get("last_error"):
+        warnings.append(
+            {
+                "severity": "high",
+                "title": "Scheduler error",
+                "body": str(scheduler_state.get("last_error")),
+            }
+        )
+
+    status = "healthy"
+    if any(warning["severity"] == "high" for warning in warnings):
+        status = "danger"
+    elif warnings:
+        status = "warning"
+
+    if status == "healthy":
+        headline = "Automation looks healthy"
+        message = "Lineup checks, pick refreshes, and dashboard artifacts are in sync."
+    elif status == "danger":
+        headline = "Automation needs attention"
+        message = warnings[0]["body"]
+    else:
+        headline = "Automation should be reviewed"
+        message = warnings[0]["body"]
+
+    return sanitize_for_json(
+        {
+            "status": status,
+            "headline": headline,
+            "message": message,
+            "warnings": warnings,
+            "last_checked_age_minutes": last_checked_age_minutes,
+            "open_active_games": len(open_active_rows),
+            "active_watch_games": len(active_watch_rows),
+        }
+    )
+
+
 @app.get("/api/automation/status")
 def automation_status():
     run_log_df = read_csv(LOGS_PATH / "run_if_ready_log.csv")
     scheduler_state = get_lineup_scheduler_state()
     timeline = build_automation_timeline(run_log_df, scheduler_state)
+    health = build_automation_health(run_log_df, scheduler_state)
 
     if len(run_log_df) == 0:
         return {
@@ -3086,6 +3218,7 @@ def automation_status():
             },
             "recent_checks": [],
             "timeline": timeline,
+            "health": health,
         }
 
     working_df = run_log_df.copy()
@@ -3150,6 +3283,7 @@ def automation_status():
             working_df.drop(columns=["checked_at_utc_sort"], errors="ignore").head(8)
         ),
         "timeline": timeline,
+        "health": health,
     }
 
 

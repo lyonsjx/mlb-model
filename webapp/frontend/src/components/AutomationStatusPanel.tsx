@@ -1,5 +1,6 @@
 import { Clock3, RadioTower } from 'lucide-react'
 import { formatDateTime } from '../lib/formatters'
+import AutomationHealthBanner from './AutomationHealthBanner'
 import type { AutomationStatusPayload } from '../types/dashboard'
 
 function workflowBadgeClass(status?: string | null) {
@@ -53,6 +54,8 @@ export default function AutomationStatusPanel({
 
       {summary?.last_error ? <p className="action-message danger-message">{summary.last_error}</p> : null}
       {summary?.last_reason ? <p className="muted">{summary.last_reason}</p> : null}
+
+      <AutomationHealthBanner automationStatus={automationStatus} />
 
       {automationStatus?.timeline?.length ? (
         <div className="automation-timeline">

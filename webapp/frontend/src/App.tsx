@@ -494,6 +494,7 @@ function App() {
             pipelineStatus={pipelineStatus}
             fileStatus={fileStatus}
             alertsPayload={alertsPayload}
+            automationStatus={automationStatus}
             onRefresh={() => loadDashboard({ showFullScreen: false })}
           />
         ) : null}
@@ -512,7 +513,12 @@ function App() {
         ) : null}
 
         {activePage === 'todays-games' ? (
-          <TodaysGamesPage overview={overview} lineupCoverage={lineupCoverage} lineupWatch={lineupWatch} />
+          <TodaysGamesPage
+            overview={overview}
+            lineupCoverage={lineupCoverage}
+            lineupWatch={lineupWatch}
+            automationStatus={automationStatus}
+          />
         ) : null}
 
         {activePage === 'bankroll' ? (
