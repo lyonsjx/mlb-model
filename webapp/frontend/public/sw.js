@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mlb-picks-shell-v1'
+const CACHE_NAME = 'mlb-picks-shell-v2'
 const SHELL_ASSETS = ['/', '/manifest.webmanifest', '/mlb-logo.svg']
 
 self.addEventListener('install', (event) => {

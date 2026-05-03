@@ -149,34 +149,29 @@ h3 {
   width: 100%;
   height: 100%;
   display: block;
+  object-fit: contain;
   filter: drop-shadow(0 1px 2px rgba(16, 24, 40, 0.16));
 }
 
 .brand-logo-sm {
   width: 54px;
-  height: 34px;
+  height: 29px;
 }
 
 .brand-logo-md {
   width: 64px;
-  height: 40px;
+  height: 35px;
 }
 
 .brand-logo-lg {
   width: 92px;
-  height: 56px;
+  height: 50px;
 }
 
 .brand-title {
   color: #ffffff;
   font-weight: 780;
   letter-spacing: 0;
-}
-
-.brand-subtitle {
-  color: #98a2b3;
-  font-size: 0.78rem;
-  font-weight: 650;
 }
 
 .sidebar-nav {
@@ -240,22 +235,13 @@ h3 {
 
 .hero-title-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 13px;
   min-width: 0;
 }
 
 .hero-title-row > div {
   min-width: 0;
-}
-
-.eyebrow {
-  color: var(--text-muted);
-  font-size: 0.74rem;
-  font-weight: 760;
-  letter-spacing: 0;
-  text-transform: uppercase;
-  margin-bottom: 7px;
 }
 
 .hero-header p,
@@ -2403,10 +2389,6 @@ input[type='range']::-moz-range-thumb {
 
   .brand-title {
     font-size: 0.95rem;
-  }
-
-  .brand-subtitle {
-    font-size: 0.72rem;
   }
 
   .sidebar-nav {

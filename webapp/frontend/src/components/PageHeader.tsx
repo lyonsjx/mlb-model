@@ -1,13 +1,10 @@
 import { LogOut } from 'lucide-react'
-import BrandLogo from './BrandLogo'
 
 export default function PageHeader({
-  eyebrow,
   title,
   description,
   onLogout,
 }: {
-  eyebrow: string
   title: string
   description: string
   onLogout?: () => void | Promise<void>
@@ -15,9 +12,7 @@ export default function PageHeader({
   return (
     <header className="hero-header">
       <div className="hero-title-row">
-        <BrandLogo size="md" />
         <div>
-          <div className="eyebrow">{eyebrow}</div>
           <h1>{title}</h1>
           <p>{description}</p>
         </div>

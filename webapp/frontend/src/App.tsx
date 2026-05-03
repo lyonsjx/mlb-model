@@ -424,49 +424,40 @@ function App() {
     )
   }
 
-  const pageTitleMap: Record<PageKey, { title: string; description: string; eyebrow: string }> = {
+  const pageTitleMap: Record<PageKey, { title: string; description: string }> = {
     overview: {
-      eyebrow: 'Daily Dashboard',
       title: 'MLB Picks',
       description: 'A daily view of picks, lineups, bet tracking, bankroll, and model performance.',
     },
     'recommended-picks': {
-      eyebrow: 'Picks',
       title: 'Recommended Picks',
       description: 'Review the best current edges, suggested stakes, watchlist candidates, and price targets.',
     },
     performance: {
-      eyebrow: 'Results',
       title: 'Performance',
       description: 'Track profit, ROI, settlement quality, and how your prices moved after logging bets.',
     },
     'todays-games': {
-      eyebrow: 'Slate',
       title: "Today's Games",
       description: 'See which lineups are posted, which games have odds, and whether picks are ready.',
     },
     bankroll: {
-      eyebrow: 'Risk Management',
       title: 'Bankroll',
       description: 'Track current bankroll, unit size, and staking rules.',
     },
     'bet-tracking': {
-      eyebrow: 'Tracking',
       title: 'Bet Tracking',
       description: 'Add, settle, and audit bets from recommended picks.',
     },
     settings: {
-      eyebrow: 'Preferences',
       title: 'Settings',
       description: 'Manage sportsbook preferences, default pick filters, and account settings.',
     },
     reports: {
-      eyebrow: 'Reports',
       title: 'Reports',
       description: 'Read the latest model, betting, calibration, and data-quality reports.',
     },
     'pipeline-status': {
-      eyebrow: 'System Health',
       title: 'Pipeline Status',
       description: 'Run maintenance actions and check whether lineup automation is working.',
     },
@@ -483,7 +474,6 @@ function App() {
 
       <main className="app-shell">
         <PageHeader
-          eyebrow={pageHeader.eyebrow}
           title={pageHeader.title}
           description={pageHeader.description}
           onLogout={authStatus?.auth_required ? logout : undefined}

@@ -42,7 +42,6 @@ export default function Sidebar({
         </div>
         <div>
           <div className="brand-title">MLB Picks</div>
-          <div className="brand-subtitle">Daily Picks</div>
         </div>
       </div>
 

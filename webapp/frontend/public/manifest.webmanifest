@@ -10,7 +10,7 @@
   "icons": [
     {
       "src": "/mlb-logo.svg",
-      "sizes": "64x64",
+      "sizes": "172x93",
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
