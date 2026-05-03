@@ -25,6 +25,7 @@ export type PickRow = {
   lineup_impact_status?: string
   watchlist_reason?: string
   recommendation_tier?: 'Recommended' | 'Watchlist' | string
+  strategy_mode?: string
   suggested_units?: number
   suggested_stake_dollars?: number
   batting_order?: number | string
@@ -85,6 +86,7 @@ export type BetLogRow = {
   status: string
   result: string
   profit_loss_dollars: number
+  strategy_mode?: string
   notes: string
 }
 
@@ -334,6 +336,7 @@ export type PerformancePayload = {
   by_day: PerformanceGroupRow[]
   by_book: PerformanceGroupRow[]
   by_team: PerformanceGroupRow[]
+  by_strategy: PerformanceGroupRow[]
   evaluation_history: Record<string, string | number | null>[]
   bet_details: PerformanceBetDetail[]
 }

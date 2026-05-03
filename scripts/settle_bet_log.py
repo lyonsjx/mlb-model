@@ -28,6 +28,7 @@ BET_LOG_COLUMNS = [
     "status",
     "result",
     "profit_loss_dollars",
+    "strategy_mode",
     "notes",
 ]
 
@@ -210,6 +211,7 @@ def prepare_bet_log_for_matching(bet_log_df):
     prepared_df.loc[prepared_df["join_line"] == 0, "join_line"] = 0.5
 
     prepared_df["status"] = prepared_df["status"].fillna("").astype(str).str.strip()
+    prepared_df["strategy_mode"] = prepared_df["strategy_mode"].fillna("untracked").astype(str).str.strip().str.lower()
 
     prepared_df["american_odds"] = pd.to_numeric(prepared_df["american_odds"], errors="coerce").fillna(0)
     prepared_df["stake_units"] = pd.to_numeric(prepared_df["stake_units"], errors="coerce").fillna(0)

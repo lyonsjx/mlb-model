@@ -4,6 +4,15 @@ import TeamBadge from './TeamBadge'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import type { BetLogRow, PerformanceBetDetail } from '../types/dashboard'
 
+function strategyLabel(value?: string | null) {
+  if (!value) return 'Untracked'
+  return value
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+}
+
 export default function BetDetailDrawer({
   bet,
   onClose,
@@ -57,6 +66,7 @@ export default function BetDetailDrawer({
             <div><span>Game date</span><strong>{bet.game_date || 'N/A'}</strong></div>
             <div><span>Status</span><strong>{bet.status}</strong></div>
             <div><span>Source</span><strong>{source}</strong></div>
+            <div><span>Strategy</span><strong>{strategyLabel(bet.strategy_mode)}</strong></div>
           </div>
         </div>
 

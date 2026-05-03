@@ -145,6 +145,7 @@ BET_LOG_COLUMNS = [
     "status",
     "result",
     "profit_loss_dollars",
+    "strategy_mode",
     "notes",
 ]
 
@@ -427,6 +428,7 @@ class BetLogRow(BaseModel):
     status: str = "Pending"
     result: str = "Pending"
     profit_loss_dollars: float = 0
+    strategy_mode: str = "manual"
     notes: str = ""
 
 
@@ -663,6 +665,16 @@ def save_dashboard_preferences(username: str, preferences: dict[str, Any]) -> No
 def normalize_strategy_mode(value: Any) -> str:
     mode = str(value or "balanced").strip().lower()
     return mode if mode in STRATEGY_PROFILES else "balanced"
+
+
+def normalize_bet_strategy_mode(value: Any) -> str:
+    text_value = str(value or "").strip().lower()
+    if not text_value or text_value == "nan":
+        return "untracked"
+    normalized_value = text_value.replace(" ", "_").replace("-", "_")
+    if normalized_value in {*STRATEGY_PROFILES.keys(), "manual", "watchlist", "untracked"}:
+        return normalized_value
+    return normalized_value
 
 
 def apply_strategy_profile_defaults(preferences: dict[str, Any]) -> dict[str, Any]:
@@ -1273,6 +1285,7 @@ def normalize_bet_log_df(df: pd.DataFrame) -> pd.DataFrame:
 
     working_df["status"] = working_df["status"].astype(str).str.strip().replace({"": "Pending"})
     working_df["result"] = working_df["result"].astype(str).str.strip().replace({"": "Pending"})
+    working_df["strategy_mode"] = working_df["strategy_mode"].apply(normalize_bet_strategy_mode)
 
     working_df.loc[working_df["line"] == 0, "line"] = 0.5
     return working_df[BET_LOG_COLUMNS].copy()
@@ -1356,6 +1369,14 @@ def summarize_group_performance(df: pd.DataFrame, group_column: str) -> list[dic
     return sorted(rows, key=lambda row: row["profit_loss_dollars"] or 0, reverse=True)
 
 
+def summarize_strategy_performance(df: pd.DataFrame) -> list[dict[str, Any]]:
+    if len(df) == 0:
+        return []
+
+    working_df = normalize_bet_log_df(df)
+    return summarize_group_performance(working_df, "strategy_mode")
+
+
 def build_bet_detail_rows(bet_log_df: pd.DataFrame, evaluation_df: pd.DataFrame) -> list[dict[str, Any]]:
     if len(bet_log_df) == 0:
         return []
@@ -1425,6 +1446,7 @@ def build_performance_payload(username: str) -> dict[str, Any]:
         "by_day": summarize_group_performance(bet_log_df, "bet_date"),
         "by_book": summarize_group_performance(bet_log_df, "sportsbook"),
         "by_team": summarize_group_performance(bet_log_df, "team"),
+        "by_strategy": summarize_strategy_performance(bet_log_df),
         "evaluation_history": dataframe_to_records(evaluation_history_df.tail(30)) if len(evaluation_history_df) else [],
         "bet_details": build_bet_detail_rows(bet_log_df, evaluation_df),
     }
@@ -1601,6 +1623,22 @@ def build_strategy_recommendation_rows(edge_df: pd.DataFrame, preferences: dict[
     return output_df
 
 
+def ensure_pick_strategy_mode(picks_df: pd.DataFrame, preferences: dict[str, Any]) -> pd.DataFrame:
+    if len(picks_df) == 0:
+        return picks_df
+
+    working_df = picks_df.copy()
+    if "strategy_mode" not in working_df.columns:
+        working_df["strategy_mode"] = strategy_thresholds(preferences)["strategy_mode"]
+    else:
+        working_df["strategy_mode"] = working_df["strategy_mode"].apply(
+            lambda value: normalize_bet_strategy_mode(value)
+            if normalize_bet_strategy_mode(value) != "untracked"
+            else strategy_thresholds(preferences)["strategy_mode"]
+        )
+    return working_df
+
+
 def build_watchlist_rows(edge_df: pd.DataFrame, username: str, preferences: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     watch_df = build_watchlist_candidate_df(edge_df, preferences)
     if len(watch_df) == 0:
@@ -1621,6 +1659,7 @@ def build_watchlist_rows(edge_df: pd.DataFrame, username: str, preferences: dict
         best_row = group.sort_values("model_edge_pct", ascending=False).iloc[0].copy()
         best_row["watchlist_reason"] = row_recommendation_block_reason(best_row, preferences) or "Manual review"
         best_row["recommendation_tier"] = "Watchlist"
+        best_row["strategy_mode"] = strategy_thresholds(preferences)["strategy_mode"]
         best_rows.append(best_row)
 
     if not best_rows:
@@ -2256,6 +2295,7 @@ def recommended_picks(request: Request = None):
     picks_df = build_strategy_recommendation_rows(edge_df, preferences)
     if len(picks_df) == 0 and len(edge_df) == 0:
         picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
+    picks_df = ensure_pick_strategy_mode(picks_df, preferences)
     picks_df = add_bet_sizing(picks_df, settings)
     picks_df = add_pick_workflow_status(
         picks_df,
@@ -2338,6 +2378,7 @@ def todays_games(request: Request = None):
     picks_df = build_strategy_recommendation_rows(edge_df, preferences)
     if len(picks_df) == 0 and len(edge_df) == 0:
         picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
+    picks_df = ensure_pick_strategy_mode(picks_df, preferences)
     coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
     return {
         "summary": build_games_summary(edge_df, picks_df, coverage_df, preferences),
@@ -2571,7 +2612,7 @@ def update_bankroll(settings: BankrollSettings, request: Request = None):
 
 @app.get("/api/bet-log")
 def bet_log(request: Request = None):
-    df = read_bet_log(current_username(request))
+    df = normalize_bet_log_df(read_bet_log(current_username(request)))
     return {
         "summary": summarize_bet_log(df),
         "rows": dataframe_to_records(df),
@@ -2837,6 +2878,7 @@ def overview(request: Request = None):
     picks_df = build_strategy_recommendation_rows(edge_df, preferences)
     if len(picks_df) == 0 and len(edge_df) == 0:
         picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
+    picks_df = ensure_pick_strategy_mode(picks_df, preferences)
     picks_df = add_bet_sizing(picks_df, settings)
     calibration_df = read_csv(LATEST_FILES["calibration_history_csv"])
     coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])

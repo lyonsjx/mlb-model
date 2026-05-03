@@ -8,6 +8,15 @@ import TeamBadge from '../components/TeamBadge'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import type { PerformanceBetDetail, PerformanceGroupRow, PerformancePayload } from '../types/dashboard'
 
+function groupLabel(value?: string | null) {
+  if (!value) return 'Untracked'
+  return value
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+}
+
 function PerformanceTable({ title, rows }: { title: string; rows: PerformanceGroupRow[] }) {
   return (
     <section className="panel">
@@ -51,6 +60,49 @@ function PerformanceTable({ title, rows }: { title: string; rows: PerformanceGro
   )
 }
 
+function StrategyTable({ rows }: { rows: PerformanceGroupRow[] }) {
+  return (
+    <section className="panel">
+      <div className="panel-header">
+        <div>
+          <h2>By Strategy</h2>
+          <p>Track whether Balanced, Selective, Aggressive, Custom, manual, or watchlist bets are actually winning.</p>
+        </div>
+      </div>
+      {rows.length ? (
+        <div className="table-card compact-table-card">
+          <table>
+            <thead>
+              <tr>
+                <th>Strategy</th>
+                <th>Bets</th>
+                <th>Win Rate</th>
+                <th>Stake</th>
+                <th>P/L</th>
+                <th>ROI</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={`strategy-${row.group}`}>
+                  <td data-label="Strategy">{groupLabel(row.group)}</td>
+                  <td data-label="Bets">{row.settled_bets}/{row.bets}</td>
+                  <td data-label="Win Rate">{formatPercent(row.win_rate_pct)}</td>
+                  <td data-label="Stake">{formatCurrency(row.stake_dollars)}</td>
+                  <td data-label="P/L">{formatCurrency(row.profit_loss_dollars)}</td>
+                  <td data-label="ROI">{formatPercent(row.roi_pct)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <EmptyState title="No strategy data yet" body="Newly logged bets will carry a strategy tag automatically." />
+      )}
+    </section>
+  )
+}
+
 export default function PerformancePage({ performance }: { performance: PerformancePayload | null }) {
   const [selectedBet, setSelectedBet] = useState<PerformanceBetDetail | null>(null)
   const summary = performance?.summary
@@ -65,6 +117,7 @@ export default function PerformancePage({ performance }: { performance: Performa
       </section>
 
       <section className="content-grid three-column">
+        <StrategyTable rows={performance?.by_strategy ?? []} />
         <PerformanceTable title="By Sportsbook" rows={performance?.by_book ?? []} />
         <PerformanceTable title="By Team" rows={performance?.by_team ?? []} />
         <PerformanceTable title="By Day" rows={performance?.by_day ?? []} />

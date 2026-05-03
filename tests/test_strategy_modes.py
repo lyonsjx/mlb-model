@@ -2,7 +2,13 @@ import unittest
 
 import pandas as pd
 
-from webapp.backend.main import build_recommendation_candidate_df, strategy_thresholds
+from webapp.backend.main import (
+    BET_LOG_COLUMNS,
+    build_recommendation_candidate_df,
+    build_strategy_recommendation_rows,
+    normalize_bet_log_df,
+    strategy_thresholds,
+)
 
 
 class StrategyModeTest(unittest.TestCase):
@@ -52,6 +58,49 @@ class StrategyModeTest(unittest.TestCase):
         filtered_df = build_recommendation_candidate_df(source_df, {"strategy_mode": "selective"})
 
         self.assertEqual(filtered_df["batter_name"].tolist(), ["Keep"])
+
+    def test_strategy_recommendation_rows_are_tagged(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": "1",
+                    "batter_name": "Tagged",
+                    "team": "BOS",
+                    "opponent": "NYY",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "fanduel",
+                    "american_odds": 120,
+                    "model_edge_pct": 12.5,
+                    "blended_hit_probability_pct": 66.0,
+                    "sportsbook_implied_probability_pct": 55.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        rows = build_strategy_recommendation_rows(source_df, {"strategy_mode": "selective"})
+
+        self.assertEqual(rows["strategy_mode"].tolist(), ["selective"])
+
+    def test_existing_bet_logs_get_untracked_strategy(self):
+        bet_log_df = pd.DataFrame(
+            [
+                {
+                    column: ""
+                    for column in BET_LOG_COLUMNS
+                    if column != "strategy_mode"
+                }
+            ]
+        )
+
+        normalized_df = normalize_bet_log_df(bet_log_df)
+
+        self.assertEqual(normalized_df.iloc[0]["strategy_mode"], "untracked")
 
 
 if __name__ == "__main__":

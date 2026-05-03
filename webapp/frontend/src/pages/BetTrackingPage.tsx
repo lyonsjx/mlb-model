@@ -63,6 +63,15 @@ function pickKey(pick: PickRow, index: number) {
   return `${pick.batter_id ?? pick.batter_name}-${pick.team}-${pick.sportsbook}-${pick.american_odds}-${index}`
 }
 
+function strategyLabel(value?: string | null) {
+  if (!value) return 'Untracked'
+  return value
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+}
+
 export default function BetTrackingPage({
   picks,
   playerOptions,
@@ -107,6 +116,7 @@ export default function BetTrackingPage({
     status: 'Pending',
     result: 'Pending',
     profit_loss_dollars: 0,
+    strategy_mode: 'manual',
     notes: '',
   })
 
@@ -330,6 +340,7 @@ export default function BetTrackingPage({
         status: 'Pending',
         result: 'Pending',
         profit_loss_dollars: 0,
+        strategy_mode: 'manual',
       }
 
       const rowKey = betIdentity({
@@ -403,6 +414,7 @@ export default function BetTrackingPage({
           status: 'Pending',
           result: 'Pending',
           profit_loss_dollars: 0,
+          strategy_mode: pick.strategy_mode ?? (pick.recommendation_tier === 'Watchlist' ? 'watchlist' : 'untracked'),
           notes: notesForPick(pick),
         }))
 
@@ -1018,6 +1030,7 @@ export default function BetTrackingPage({
                     <th>Bet Date</th>
                     <th>Batter</th>
                     <th>Team</th>
+                    <th>Strategy</th>
                     <th>Book</th>
                     <th>Odds</th>
                     <th>Units</th>
@@ -1053,6 +1066,25 @@ export default function BetTrackingPage({
                       </td>
                       <td data-label="Batter"><PlayerIdentity playerId={bet.batter_id} name={bet.batter_name} /></td>
                       <td data-label="Team"><TeamBadge team={bet.team} /></td>
+                      <td data-label="Strategy">
+                        {isEditMode ? (
+                          <select
+                            className="table-input"
+                            value={bet.strategy_mode ?? 'untracked'}
+                            onChange={(event) => updateBetRow(index, 'strategy_mode', event.target.value)}
+                          >
+                            <option value="balanced">Balanced</option>
+                            <option value="selective">Selective</option>
+                            <option value="aggressive">Aggressive</option>
+                            <option value="custom">Custom</option>
+                            <option value="watchlist">Watchlist</option>
+                            <option value="manual">Manual</option>
+                            <option value="untracked">Untracked</option>
+                          </select>
+                        ) : (
+                          <span className="status-badge">{strategyLabel(bet.strategy_mode)}</span>
+                        )}
+                      </td>
                       <td data-label="Book">{bet.sportsbook}</td>
                       <td data-label="Odds">
                         {isEditMode ? (

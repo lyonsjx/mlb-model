@@ -4,6 +4,15 @@ import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import { getPickConfidence } from '../lib/pickConfidence'
 import type { PickRow } from '../types/dashboard'
 
+function strategyLabel(value?: string | null) {
+  if (!value) return null
+  return value
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+}
+
 export default function PickCard({
   pick,
   onOpenDetails,
@@ -41,6 +50,7 @@ export default function PickCard({
 
       <div className="pill-row">
         <span className={`pill ${confidence.className}`}>{confidence.label}</span>
+        {pick.strategy_mode ? <span className="pill">{strategyLabel(pick.strategy_mode)} strategy</span> : null}
         <span className="pill pill-green">Blend Edge {formatPercent(pick.model_edge_pct)}</span>
         <span className="pill">Blended {formatPercent(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct)}</span>
         <span className="pill">Model {formatPercent(pick.calibrated_hit_probability_pct)}</span>
