@@ -2602,9 +2602,37 @@ def report_markdown(report_name: str):
         "feature-audit": LATEST_FILES["feature_audit_md"],
         "closing-line-value": LATEST_FILES["closing_line_value_md"],
     }
+    report_commands = {
+        "historical-betting-strategies": ".venv/bin/python scripts/backtest_historical_betting_strategies.py",
+        "segment-calibration": ".venv/bin/python scripts/create_historical_segment_calibration_report.py --min-rows 200",
+        "pa-adjusted-model": ".venv/bin/python scripts/backtest_plate_appearance_adjusted_model.py",
+        "model-family-comparison": ".venv/bin/python scripts/compare_batter_hit_model_families.py",
+        "feature-audit": ".venv/bin/python scripts/create_batter_hit_feature_audit.py --max-permutation-rows 1000",
+        "closing-line-value": ".venv/bin/python scripts/create_closing_line_value_report.py",
+    }
     if report_name not in allowed_reports:
         raise HTTPException(status_code=404, detail="Unknown report")
-    return {"name": report_name, "markdown": read_markdown(allowed_reports[report_name])}
+
+    markdown = read_markdown(allowed_reports[report_name])
+    if not str(markdown or "").strip():
+        command = report_commands.get(report_name)
+        fallback_lines = [
+            "# Report Not Generated Yet",
+            "",
+            "This report slot exists in the app, but no generated markdown artifact is available yet.",
+        ]
+        if command:
+            fallback_lines.extend(
+                [
+                    "",
+                    "Generate it from the project root with:",
+                    "",
+                    f"```bash\n{command}\n.venv/bin/python scripts/sync_dashboard_artifacts.py\n```",
+                ]
+            )
+        markdown = "\n".join(fallback_lines)
+
+    return {"name": report_name, "markdown": markdown}
 
 
 @app.get("/api/overview")
