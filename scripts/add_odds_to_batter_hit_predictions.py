@@ -110,6 +110,90 @@ TEAM_ABBR_FIXES = {
     "WASHINGTON NATIONALS": "WSH",
 }
 
+OUTPUT_COLUMNS = [
+    "game_date",
+    "batter_id",
+    "batter_name",
+    "team",
+    "opponent",
+    "batting_order",
+    "opposing_starting_pitcher_name",
+    "batter_stand",
+    "matchup_batter_stand",
+    "opposing_starting_pitcher_throws",
+    "market",
+    "line",
+    "sportsbook",
+    "american_odds",
+    "sportsbook_implied_probability_pct",
+    "event_matchup_matches_prediction",
+    "calibrated_hit_probability_pct",
+    "raw_hit_probability_pct",
+    "model_edge_pct",
+    "data_quality_flag",
+    "missing_batter_features",
+    "missing_pitcher_features",
+    "missing_pitcher_split_features",
+    "join_batter_name",
+    "join_team",
+    "join_opponent",
+    "join_home_team",
+    "join_away_team",
+    "same_team_match",
+    "batter_season_xba_before",
+    "batter_last_7_games_xba",
+    "batter_season_xslg_before",
+    "batter_last_7_games_xslg",
+    "batter_season_xwoba_before",
+    "batter_last_7_games_xwoba",
+    "batter_season_hard_hit_rate_before",
+    "batter_last_7_games_hard_hit_rate",
+    "batter_season_barrel_rate_before",
+    "batter_last_7_games_barrel_rate",
+    "batter_season_avg_exit_velocity_before",
+    "batter_last_7_games_avg_exit_velocity",
+    "batter_season_avg_launch_angle_before",
+    "batter_last_7_games_avg_launch_angle",
+    "opp_pitcher_season_xba_allowed_before",
+    "opp_pitcher_last_3_games_xba_allowed",
+    "opp_pitcher_season_xslg_allowed_before",
+    "opp_pitcher_last_3_games_xslg_allowed",
+    "opp_pitcher_season_xwoba_allowed_before",
+    "opp_pitcher_last_3_games_xwoba_allowed",
+    "opp_pitcher_season_hard_hit_rate_allowed_before",
+    "opp_pitcher_last_3_games_hard_hit_rate_allowed",
+    "opp_pitcher_season_barrel_rate_allowed_before",
+    "opp_pitcher_last_3_games_barrel_rate_allowed",
+    "opp_pitcher_season_avg_exit_velocity_allowed_before",
+    "opp_pitcher_last_3_games_avg_exit_velocity_allowed",
+    "opp_pitcher_season_avg_launch_angle_allowed_before",
+    "opp_pitcher_last_3_games_avg_launch_angle_allowed",
+    "batter_split_xba_before",
+    "batter_split_xslg_before",
+    "batter_split_xwoba_before",
+    "batter_split_hard_hit_rate_before",
+    "batter_split_barrel_rate_before",
+    "batter_split_avg_exit_velocity_before",
+    "batter_split_avg_launch_angle_before",
+    "pitcher_split_xba_allowed_before",
+    "pitcher_split_xslg_allowed_before",
+    "pitcher_split_xwoba_allowed_before",
+    "pitcher_split_hard_hit_rate_allowed_before",
+    "pitcher_split_barrel_rate_allowed_before",
+    "pitcher_split_avg_exit_velocity_allowed_before",
+    "pitcher_split_avg_launch_angle_allowed_before",
+]
+
+
+def write_empty_odds_report(prediction_date, reason):
+    output_path = REPORTS_PATH / f"batter_hit_predictions_with_odds_{prediction_date}.csv"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(columns=OUTPUT_COLUMNS).to_csv(output_path, index=False)
+
+    print(reason)
+    print(f"Wrote empty odds edge report with headers to: {output_path}")
+    return output_path
+
 
 def american_odds_to_implied_probability(american_odds):
     """
@@ -216,9 +300,12 @@ def add_odds_to_predictions(prediction_date, odds_file):
     odds_rows_removed_by_line_filter = odds_rows_before_line_filter - len(odds_df)
 
     if len(odds_df) == 0:
-        print("No odds rows remain after filtering to line == 0.5.")
-        print("The current model only supports hit/no-hit, which corresponds to over 0.5 hits.")
-        sys.exit()
+        write_empty_odds_report(
+            prediction_date,
+            "No odds rows remain after filtering to line == 0.5. "
+            "The current model only supports hit/no-hit, which corresponds to over 0.5 hits.",
+        )
+        return
 
     odds_df["sportsbook_implied_probability"] = odds_df["american_odds"].apply(
         american_odds_to_implied_probability
@@ -273,9 +360,12 @@ def add_odds_to_predictions(prediction_date, odds_file):
     duplicate_rows_removed = rows_before_deduplication - len(joined_df)
 
     if len(joined_df) == 0:
-        print("No prediction rows matched the odds file after event matchup validation.")
-        print("Check that batter_name, team, opponent, game_date, home_team, and away_team align between predictions and odds.")
-        sys.exit()
+        write_empty_odds_report(
+            prediction_date,
+            "No prediction rows matched the odds file after event matchup validation. "
+            "This can happen before lineups are posted or when odds are unavailable for predicted players.",
+        )
+        return
 
     joined_df["model_edge_pct"] = (
         joined_df["calibrated_hit_probability_pct"]
@@ -339,82 +429,8 @@ def add_odds_to_predictions(prediction_date, odds_file):
         "data_quality_flag",
     ] = "missing_pitcher_history_and_split"
 
-    output_columns = [
-        "game_date",
-        "batter_id",
-        "batter_name",
-        "team",
-        "opponent",
-        "batting_order",
-        "opposing_starting_pitcher_name",
-        "batter_stand",
-        "matchup_batter_stand",
-        "opposing_starting_pitcher_throws",
-        "market",
-        "line",
-        "sportsbook",
-        "american_odds",
-        "sportsbook_implied_probability_pct",
-        "event_matchup_matches_prediction",
-        "calibrated_hit_probability_pct",
-        "raw_hit_probability_pct",
-        "model_edge_pct",
-        "data_quality_flag",
-        "missing_batter_features",
-        "missing_pitcher_features",
-        "missing_pitcher_split_features",
-        "join_batter_name",
-        "join_team",
-        "join_opponent",
-        "join_home_team",
-        "join_away_team",
-        "same_team_match",
-        "batter_season_xba_before",
-        "batter_last_7_games_xba",
-        "batter_season_xslg_before",
-        "batter_last_7_games_xslg",
-        "batter_season_xwoba_before",
-        "batter_last_7_games_xwoba",
-        "batter_season_hard_hit_rate_before",
-        "batter_last_7_games_hard_hit_rate",
-        "batter_season_barrel_rate_before",
-        "batter_last_7_games_barrel_rate",
-        "batter_season_avg_exit_velocity_before",
-        "batter_last_7_games_avg_exit_velocity",
-        "batter_season_avg_launch_angle_before",
-        "batter_last_7_games_avg_launch_angle",
-        "opp_pitcher_season_xba_allowed_before",
-        "opp_pitcher_last_3_games_xba_allowed",
-        "opp_pitcher_season_xslg_allowed_before",
-        "opp_pitcher_last_3_games_xslg_allowed",
-        "opp_pitcher_season_xwoba_allowed_before",
-        "opp_pitcher_last_3_games_xwoba_allowed",
-        "opp_pitcher_season_hard_hit_rate_allowed_before",
-        "opp_pitcher_last_3_games_hard_hit_rate_allowed",
-        "opp_pitcher_season_barrel_rate_allowed_before",
-        "opp_pitcher_last_3_games_barrel_rate_allowed",
-        "opp_pitcher_season_avg_exit_velocity_allowed_before",
-        "opp_pitcher_last_3_games_avg_exit_velocity_allowed",
-        "opp_pitcher_season_avg_launch_angle_allowed_before",
-        "opp_pitcher_last_3_games_avg_launch_angle_allowed",
-        "batter_split_xba_before",
-        "batter_split_xslg_before",
-        "batter_split_xwoba_before",
-        "batter_split_hard_hit_rate_before",
-        "batter_split_barrel_rate_before",
-        "batter_split_avg_exit_velocity_before",
-        "batter_split_avg_launch_angle_before",
-        "pitcher_split_xba_allowed_before",
-        "pitcher_split_xslg_allowed_before",
-        "pitcher_split_xwoba_allowed_before",
-        "pitcher_split_hard_hit_rate_allowed_before",
-        "pitcher_split_barrel_rate_allowed_before",
-        "pitcher_split_avg_exit_velocity_allowed_before",
-        "pitcher_split_avg_launch_angle_allowed_before",
-    ]
-
-    available_output_columns = [column for column in output_columns if column in joined_df.columns]
-    missing_output_columns = [column for column in output_columns if column not in joined_df.columns]
+    available_output_columns = [column for column in OUTPUT_COLUMNS if column in joined_df.columns]
+    missing_output_columns = [column for column in OUTPUT_COLUMNS if column not in joined_df.columns]
 
     if missing_output_columns:
         print("Warning: these expected output columns were not present and were skipped:")

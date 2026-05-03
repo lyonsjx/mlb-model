@@ -221,7 +221,7 @@ def create_daily_batter_hit_card(report_date, min_edge):
     df = pd.read_csv(input_path)
 
     if len(df) == 0:
-        raise ValueError(f"Odds edge report is empty: {input_path}")
+        print(f"Odds edge report is empty. Writing an empty daily card: {input_path}")
 
     df = df.sort_values("model_edge_pct", ascending=False).reset_index(drop=True)
     card_df = dedupe_to_best_price(df)

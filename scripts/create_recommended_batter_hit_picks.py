@@ -238,7 +238,7 @@ def create_recommended_batter_hit_picks(report_date, min_edge, min_probability, 
 
     source_df = pd.read_csv(source_path)
     if len(source_df) == 0:
-        raise ValueError(f"Source odds report is empty: {source_path}")
+        print(f"Source odds report is empty. Writing empty recommended-picks artifacts: {source_path}")
 
     for column in [
         "model_edge_pct",

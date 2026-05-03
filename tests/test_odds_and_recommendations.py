@@ -1,7 +1,12 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pandas as pd
 
+import scripts.add_odds_to_batter_hit_predictions as odds_join
+import scripts.create_daily_batter_hit_card as daily_card
+import scripts.create_recommended_batter_hit_picks as recommended_picks
 from scripts.add_odds_to_batter_hit_predictions import (
     american_odds_to_implied_probability,
     normalize_name,
@@ -143,6 +148,94 @@ class RecommendedPickFiltersTest(unittest.TestCase):
         self.assertEqual(picks_df.iloc[0]["sportsbook"], "fanduel")
         self.assertEqual(picks_df.iloc[0]["available_books_count"], 2)
         self.assertIn("draftkings -120 edge 5.0%", picks_df.iloc[0]["other_books"])
+
+
+class EmptyPregameWorkflowTest(unittest.TestCase):
+    def test_empty_prediction_join_writes_empty_downstream_artifacts(self):
+        with TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            reports_path = temp_root / "reports"
+            data_path = temp_root / "data"
+            reports_path.mkdir()
+            data_path.mkdir()
+
+            original_odds_project_root = odds_join.project_root
+            original_odds_reports_path = odds_join.REPORTS_PATH
+            original_card_project_root = daily_card.project_root
+            original_picks_project_root = recommended_picks.project_root
+            original_picks_reports_path = recommended_picks.reports_path
+
+            try:
+                odds_join.project_root = temp_root
+                odds_join.REPORTS_PATH = reports_path
+                daily_card.project_root = temp_root
+                recommended_picks.project_root = temp_root
+                recommended_picks.reports_path = reports_path
+
+                report_date = "2099-04-01"
+                pd.DataFrame(
+                    columns=[
+                        "game_date",
+                        "batter_id",
+                        "batter_name",
+                        "team",
+                        "opponent",
+                        "batting_order",
+                        "opposing_starting_pitcher_name",
+                        "batter_stand",
+                        "matchup_batter_stand",
+                        "opposing_starting_pitcher_throws",
+                        "calibrated_hit_probability_pct",
+                        "raw_hit_probability_pct",
+                    ]
+                ).to_csv(reports_path / f"batter_hit_predictions_{report_date}.csv", index=False)
+
+                odds_path = data_path / "odds.csv"
+                pd.DataFrame(
+                    [
+                        {
+                            "game_date": report_date,
+                            "batter_name": "Test Batter",
+                            "team": "TOR",
+                            "market": "over_hits",
+                            "line": 0.5,
+                            "american_odds": -110,
+                            "sportsbook": "testbook",
+                            "home_team": "TOR",
+                            "away_team": "NYY",
+                        }
+                    ]
+                ).to_csv(odds_path, index=False)
+
+                odds_join.add_odds_to_predictions(report_date, odds_path)
+                daily_card.create_daily_batter_hit_card(report_date, min_edge=3.0)
+                recommended_picks.create_recommended_batter_hit_picks(
+                    report_date,
+                    min_edge=3.0,
+                    min_probability=55.0,
+                    max_implied_probability=None,
+                )
+
+                edge_df = pd.read_csv(
+                    reports_path / f"batter_hit_predictions_with_odds_{report_date}.csv"
+                )
+                picks_df = pd.read_csv(
+                    reports_path / f"recommended_batter_hit_picks_{report_date}.csv"
+                )
+
+                self.assertEqual(len(edge_df), 0)
+                self.assertEqual(len(picks_df), 0)
+                self.assertIn("model_edge_pct", edge_df.columns)
+                self.assertTrue((reports_path / f"daily_batter_hit_card_{report_date}.md").exists())
+                self.assertTrue(
+                    (reports_path / f"recommended_batter_hit_picks_{report_date}.md").exists()
+                )
+            finally:
+                odds_join.project_root = original_odds_project_root
+                odds_join.REPORTS_PATH = original_odds_reports_path
+                daily_card.project_root = original_card_project_root
+                recommended_picks.project_root = original_picks_project_root
+                recommended_picks.reports_path = original_picks_reports_path
 
 
 if __name__ == "__main__":

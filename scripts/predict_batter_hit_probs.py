@@ -28,6 +28,57 @@ model = model_bundle["model"]
 calibrated_model = model_bundle["calibrated_model"]
 feature_columns = model_bundle["feature_columns"]
 
+REPORT_COLUMNS = [
+    "game_date",
+    "batter_id",
+    "batter_name",
+    "team",
+    "opponent",
+    "batting_order",
+    "opposing_starting_pitcher_name",
+    "batter_stand",
+    "matchup_batter_stand",
+    "opposing_starting_pitcher_throws",
+    "calibrated_hit_probability_pct",
+    "raw_hit_probability_pct",
+    "batter_season_xba_before",
+    "batter_last_7_games_xba",
+    "batter_season_xslg_before",
+    "batter_last_7_games_xslg",
+    "batter_season_xwoba_before",
+    "batter_last_7_games_xwoba",
+    "batter_season_hard_hit_rate_before",
+    "batter_last_7_games_hard_hit_rate",
+    "batter_season_barrel_rate_before",
+    "batter_last_7_games_barrel_rate",
+    "batter_season_avg_exit_velocity_before",
+    "batter_last_7_games_avg_exit_velocity",
+    "batter_season_avg_launch_angle_before",
+    "batter_last_7_games_avg_launch_angle",
+    "opp_pitcher_season_xba_allowed_before",
+    "pitcher_split_xba_allowed_before",
+    "opp_pitcher_season_xslg_allowed_before",
+    "pitcher_split_xslg_allowed_before",
+    "opp_pitcher_season_xwoba_allowed_before",
+    "pitcher_split_xwoba_allowed_before",
+    "opp_pitcher_season_hard_hit_rate_allowed_before",
+    "pitcher_split_hard_hit_rate_allowed_before",
+    "opp_pitcher_season_barrel_rate_allowed_before",
+    "pitcher_split_barrel_rate_allowed_before",
+    "opp_pitcher_season_avg_exit_velocity_allowed_before",
+    "pitcher_split_avg_exit_velocity_allowed_before",
+]
+
+
+def write_empty_prediction_report(prediction_date, reason):
+    output_path = project_root / "reports" / f"batter_hit_predictions_{prediction_date}.csv"
+    output_path.parent.mkdir(exist_ok=True)
+    pd.DataFrame(columns=REPORT_COLUMNS).to_csv(output_path, index=False)
+
+    print(reason)
+    print(f"Wrote empty prediction report with headers to: {output_path}")
+    return output_path
+
 
 def predict_batter_hit_probabilities(prediction_date):
     query = """
@@ -395,8 +446,11 @@ def predict_batter_hit_probabilities(prediction_date):
     print()
 
     if len(df) == 0:
-        print("No prediction rows found. Import daily lineups first.")
-        sys.exit()
+        write_empty_prediction_report(
+            prediction_date,
+            "No prediction rows found. Lineups may not be posted yet.",
+        )
+        return
 
     missing_columns = [column for column in feature_columns if column not in df.columns]
 
@@ -416,43 +470,8 @@ def predict_batter_hit_probabilities(prediction_date):
         df["raw_hit_probability"] * 100
     ).round(1)
 
-    report_columns = [
-        "game_date",
-        "batter_id",
-        "batter_name",
-        "team",
-        "opponent",
-        "batting_order",
-        "opposing_starting_pitcher_name",
-        "batter_stand",
-        "matchup_batter_stand",
-        "opposing_starting_pitcher_throws",
-        "calibrated_hit_probability_pct",
-        "raw_hit_probability_pct",
-        "batter_season_xba_before",
-        "batter_last_7_games_xba",
-        "batter_season_xwoba_before",
-        "batter_last_7_games_xwoba",
-        "batter_season_hard_hit_rate_before",
-        "batter_last_7_games_hard_hit_rate",
-        "batter_season_barrel_rate_before",
-        "batter_last_7_games_barrel_rate",
-        "batter_season_avg_exit_velocity_before",
-        "batter_last_7_games_avg_exit_velocity",
-        "opp_pitcher_season_xba_allowed_before",
-        "pitcher_split_xba_allowed_before",
-        "opp_pitcher_season_xwoba_allowed_before",
-        "pitcher_split_xwoba_allowed_before",
-        "opp_pitcher_season_hard_hit_rate_allowed_before",
-        "pitcher_split_hard_hit_rate_allowed_before",
-        "opp_pitcher_season_barrel_rate_allowed_before",
-        "pitcher_split_barrel_rate_allowed_before",
-        "opp_pitcher_season_avg_exit_velocity_allowed_before",
-        "pitcher_split_avg_exit_velocity_allowed_before",
-    ]
-
     report_df = (
-        df[report_columns]
+        df[REPORT_COLUMNS]
         .sort_values("calibrated_hit_probability_pct", ascending=False)
         .reset_index(drop=True)
     )
