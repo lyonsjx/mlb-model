@@ -94,6 +94,13 @@ function parsePipelineHealth(stdout?: string) {
   }
 }
 
+function focusedElementIsEditable() {
+  const activeElement = document.activeElement
+  if (!activeElement) return false
+
+  return ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeElement.tagName)
+}
+
 function App() {
   const [overview, setOverview] = useState<OverviewPayload | null>(null)
   const [pipelineStatus, setPipelineStatus] = useState<PipelineStatus | null>(null)
@@ -124,6 +131,7 @@ function App() {
     isLoading: true,
     isRefreshing: false,
     isRunningPipeline: false,
+    activePage: 'overview' as PageKey,
   })
 
   async function loadAuthStatus() {
@@ -352,8 +360,9 @@ function App() {
       isLoading,
       isRefreshing,
       isRunningPipeline,
+      activePage,
     }
-  }, [isLoading, isRefreshing, isRunningPipeline])
+  }, [activePage, isLoading, isRefreshing, isRunningPipeline])
 
   useEffect(() => {
     const authReady = !authStatus?.auth_required || authStatus.authenticated
@@ -362,6 +371,8 @@ function App() {
     const refreshQuietly = () => {
       const guard = refreshGuardRef.current
       if (guard.isLoading || guard.isRefreshing || guard.isRunningPipeline) return
+      if (focusedElementIsEditable()) return
+      if (['bet-tracking', 'bankroll', 'settings'].includes(guard.activePage)) return
       void loadDashboard({ showFullScreen: false })
     }
 
