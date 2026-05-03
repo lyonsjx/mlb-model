@@ -54,6 +54,31 @@ function normalizeIdentityNumber(value?: string | number | null, fallback = 0) {
   return String(numericValue)
 }
 
+function safeNumber(value?: string | number | null, fallback = 0) {
+  const numericValue = Number(value ?? fallback)
+  return Number.isFinite(numericValue) ? numericValue : fallback
+}
+
+async function responseErrorMessage(response: Response, fallback: string) {
+  try {
+    const payload = await response.json()
+    const detail = payload?.detail
+    if (typeof detail === 'string') {
+      return `${fallback}: ${detail}`
+    }
+    if (Array.isArray(detail) && detail.length > 0) {
+      const firstError = detail[0]
+      const location = Array.isArray(firstError?.loc) ? firstError.loc.join('.') : ''
+      const message = firstError?.msg ?? 'Invalid request payload'
+      return `${fallback}: ${location ? `${location} ` : ''}${message}`
+    }
+  } catch {
+    // The backend may return plain text for unexpected failures.
+  }
+
+  return `${fallback} with ${response.status}`
+}
+
 function betIdentity({
   gameDate,
   batterId,
@@ -518,7 +543,7 @@ export default function BetTrackingPage({
       })
 
       if (!response.ok) {
-        throw new Error(`Manual add failed with ${response.status}`)
+        throw new Error(await responseErrorMessage(response, 'Manual add failed'))
       }
 
       showFeedback(`Added manual bet for ${row.batter_name}.`, 'success')
@@ -561,10 +586,10 @@ export default function BetTrackingPage({
           opponent: pick.opponent ?? '',
           sportsbook: pick.sportsbook ?? '',
           market: pick.market ?? 'over_hits',
-          line: Number(pick.line ?? 0.5),
-          american_odds: pick.american_odds ?? 0,
-          stake_units: pick.suggested_units ?? 0,
-          stake_dollars: pick.suggested_stake_dollars ?? 0,
+          line: safeNumber(pick.line, 0.5),
+          american_odds: safeNumber(pick.american_odds, 0),
+          stake_units: safeNumber(pick.suggested_units, 0),
+          stake_dollars: safeNumber(pick.suggested_stake_dollars, 0),
           status: 'Pending',
           result: 'Pending',
           profit_loss_dollars: 0,
@@ -619,7 +644,7 @@ export default function BetTrackingPage({
       })
 
       if (!response.ok) {
-        throw new Error(`Add bets failed with ${response.status}`)
+        throw new Error(await responseErrorMessage(response, 'Add bets failed'))
       }
 
       const payload = await response.json()
@@ -651,7 +676,7 @@ export default function BetTrackingPage({
       const response = await apiFetch('/api/bet-log/settle', { method: 'POST' })
 
       if (!response.ok) {
-        throw new Error(`Settlement failed with ${response.status}`)
+        throw new Error(await responseErrorMessage(response, 'Settlement failed'))
       }
 
       const payload = await response.json()
@@ -681,7 +706,7 @@ export default function BetTrackingPage({
       const response = await apiFetch('/api/bankroll/sync-from-bets', { method: 'POST' })
 
       if (!response.ok) {
-        throw new Error(`Bankroll sync failed with ${response.status}`)
+        throw new Error(await responseErrorMessage(response, 'Bankroll sync failed'))
       }
 
       showFeedback('Bankroll synced from settled bets.', 'success')
@@ -784,7 +809,7 @@ export default function BetTrackingPage({
       })
 
       if (!response.ok) {
-        throw new Error(`Save bet log failed with ${response.status}`)
+        throw new Error(await responseErrorMessage(response, 'Save bet log failed'))
       }
 
       showFeedback('Bet log changes saved.', 'success')
@@ -825,7 +850,7 @@ export default function BetTrackingPage({
       })
 
       if (!response.ok) {
-        throw new Error(`Delete bets failed with ${response.status}`)
+        throw new Error(await responseErrorMessage(response, 'Delete bets failed'))
       }
 
       showFeedback(`Deleted ${deleteIndexes.length} bet(s).`, 'success')
