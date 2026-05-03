@@ -6,7 +6,7 @@ import MetricCard from '../components/MetricCard'
 import PlayerIdentity from '../components/PlayerIdentity'
 import TeamBadge from '../components/TeamBadge'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
-import type { PerformanceBetDetail, PerformanceGroupRow, PerformancePayload } from '../types/dashboard'
+import type { ClvGroupRow, PerformanceBetDetail, PerformanceGroupRow, PerformancePayload } from '../types/dashboard'
 
 function groupLabel(value?: string | null) {
   if (!value) return 'Untracked'
@@ -103,9 +103,51 @@ function StrategyTable({ rows }: { rows: PerformanceGroupRow[] }) {
   )
 }
 
+function ClvStrategyTable({ rows }: { rows: ClvGroupRow[] }) {
+  return (
+    <section className="panel">
+      <div className="panel-header">
+        <div>
+          <h2>CLV by Strategy</h2>
+          <p>Compares the odds you took against the latest available odds for matching logged bets.</p>
+        </div>
+      </div>
+      {rows.length ? (
+        <div className="table-card compact-table-card">
+          <table>
+            <thead>
+              <tr>
+                <th>Strategy</th>
+                <th>Matched</th>
+                <th>Beat Market</th>
+                <th>Beat Rate</th>
+                <th>Avg CLV</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={`clv-strategy-${row.group}`}>
+                  <td data-label="Strategy">{groupLabel(row.group)}</td>
+                  <td data-label="Matched">{row.matched_bets}/{row.bets}</td>
+                  <td data-label="Beat Market">{row.positive_clv_bets}</td>
+                  <td data-label="Beat Rate">{formatPercent(row.positive_clv_rate_pct)}</td>
+                  <td data-label="Avg CLV">{formatPercent(row.avg_clv_implied_probability_pct)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <EmptyState title="No CLV matches yet" body="CLV appears when a logged bet can be matched to the latest odds report." />
+      )}
+    </section>
+  )
+}
+
 export default function PerformancePage({ performance }: { performance: PerformancePayload | null }) {
   const [selectedBet, setSelectedBet] = useState<PerformanceBetDetail | null>(null)
   const summary = performance?.summary
+  const clvSummary = performance?.clv_summary
 
   return (
     <>
@@ -114,7 +156,21 @@ export default function PerformancePage({ performance }: { performance: Performa
         <MetricCard label="Settled P/L" value={formatCurrency(summary?.settled_profit_loss)} icon={<TrendingUp size={22} />} tone={(summary?.settled_profit_loss ?? 0) >= 0 ? 'green' : 'red'} />
         <MetricCard label="Settled ROI" value={formatPercent(summary?.settled_roi_pct)} icon={<BarChart3 size={22} />} tone={(summary?.settled_roi_pct ?? 0) >= 0 ? 'green' : 'red'} />
         <MetricCard label="Pending Exposure" value={formatCurrency(summary?.pending_exposure)} icon={<CircleDollarSign size={22} />} tone="amber" />
+        <MetricCard
+          label="Avg CLV"
+          value={formatPercent(clvSummary?.avg_clv_implied_probability_pct)}
+          icon={<BarChart3 size={22} />}
+          tone={(clvSummary?.avg_clv_implied_probability_pct ?? 0) >= 0 ? 'green' : 'red'}
+        />
+        <MetricCard
+          label="Beat Market"
+          value={formatPercent(clvSummary?.positive_clv_rate_pct)}
+          icon={<TrendingUp size={22} />}
+          tone={(clvSummary?.positive_clv_rate_pct ?? 0) >= 50 ? 'green' : 'amber'}
+        />
       </section>
+
+      <ClvStrategyTable rows={performance?.clv_by_strategy ?? []} />
 
       <section className="content-grid three-column">
         <StrategyTable rows={performance?.by_strategy ?? []} />
@@ -141,6 +197,7 @@ export default function PerformancePage({ performance }: { performance: Performa
                   <th>Odds</th>
                   <th>Status</th>
                   <th>Result</th>
+                  <th>CLV</th>
                   <th>P/L</th>
                   <th>Details</th>
                 </tr>
@@ -154,6 +211,7 @@ export default function PerformancePage({ performance }: { performance: Performa
                     <td data-label="Odds">{formatOdds(Number(bet.american_odds))}</td>
                     <td data-label="Status">{bet.status}</td>
                     <td data-label="Result">{bet.result}</td>
+                    <td data-label="CLV">{bet.clv_status ?? 'No current match'} · {formatPercent(bet.clv_implied_probability_pct)}</td>
                     <td data-label="P/L">{formatCurrency(Number(bet.profit_loss_dollars))}</td>
                     <td data-label="Details">
                       <button className="secondary-button compact-button" onClick={() => setSelectedBet(bet)}>

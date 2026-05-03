@@ -1377,11 +1377,171 @@ def summarize_strategy_performance(df: pd.DataFrame) -> list[dict[str, Any]]:
     return summarize_group_performance(working_df, "strategy_mode")
 
 
-def build_bet_detail_rows(bet_log_df: pd.DataFrame, evaluation_df: pd.DataFrame) -> list[dict[str, Any]]:
+def american_odds_to_implied_probability_pct(value: Any) -> float | None:
+    odds = pd.to_numeric(pd.Series([value]), errors="coerce").iloc[0]
+    if pd.isna(odds) or float(odds) == 0:
+        return None
+
+    odds = float(odds)
+    if odds > 0:
+        return 100 / (odds + 100) * 100
+    return abs(odds) / (abs(odds) + 100) * 100
+
+
+def clv_match_date(row: pd.Series) -> str:
+    return normalize_date_string(row.get("game_date")) or normalize_date_string(row.get("bet_date"))
+
+
+def clv_player_key(row: pd.Series | dict[str, Any]) -> str:
+    getter = row.get if isinstance(row, dict) else row.get
+    player_id = clean_value(getter("batter_id"))
+    if player_id:
+        numeric_id = pd.to_numeric(pd.Series([player_id]), errors="coerce").iloc[0]
+        if not pd.isna(numeric_id):
+            return str(int(numeric_id))
+        return str(player_id).strip().lower()
+    return str(clean_value(getter("batter_name")) or "").strip().lower()
+
+
+def prepare_clv_edge_lookup(edge_df: pd.DataFrame) -> pd.DataFrame:
+    required_columns = [
+        "game_date",
+        "batter_id",
+        "batter_name",
+        "team",
+        "sportsbook",
+        "market",
+        "line",
+        "american_odds",
+        "sportsbook_implied_probability_pct",
+    ]
+    if len(edge_df) == 0 or any(column not in edge_df.columns for column in required_columns):
+        return pd.DataFrame()
+
+    lookup_df = edge_df.copy()
+    lookup_df["_clv_date"] = lookup_df["game_date"].apply(normalize_date_string)
+    lookup_df["_clv_player"] = lookup_df.apply(clv_player_key, axis=1)
+    lookup_df["_clv_team"] = lookup_df["team"].astype(str).str.strip().str.upper()
+    lookup_df["_clv_book"] = lookup_df["sportsbook"].astype(str).str.strip().str.lower()
+    lookup_df["_clv_market"] = lookup_df["market"].apply(normalize_market_value)
+    lookup_df["_clv_line"] = pd.to_numeric(lookup_df["line"], errors="coerce").round(3)
+    lookup_df["american_odds"] = pd.to_numeric(lookup_df["american_odds"], errors="coerce")
+    lookup_df["sportsbook_implied_probability_pct"] = pd.to_numeric(
+        lookup_df["sportsbook_implied_probability_pct"], errors="coerce"
+    )
+    lookup_df = lookup_df.dropna(subset=["american_odds", "sportsbook_implied_probability_pct", "_clv_line"])
+    return lookup_df
+
+
+def build_bet_clv_rows(bet_log_df: pd.DataFrame, edge_df: pd.DataFrame) -> pd.DataFrame:
+    if len(bet_log_df) == 0:
+        return pd.DataFrame()
+
+    bets_df = normalize_bet_log_df(bet_log_df).copy()
+    edge_lookup = prepare_clv_edge_lookup(edge_df)
+    rows = []
+
+    for index, bet in bets_df.iterrows():
+        opening_implied = american_odds_to_implied_probability_pct(bet.get("american_odds"))
+        match_date = clv_match_date(bet)
+        match_line = pd.to_numeric(pd.Series([bet.get("line")]), errors="coerce").iloc[0]
+        match_df = pd.DataFrame()
+        if len(edge_lookup) > 0 and not pd.isna(match_line):
+            match_df = edge_lookup[
+                (edge_lookup["_clv_date"] == match_date)
+                & (edge_lookup["_clv_player"] == clv_player_key(bet))
+                & (edge_lookup["_clv_team"] == str(bet.get("team") or "").strip().upper())
+                & (edge_lookup["_clv_book"] == str(bet.get("sportsbook") or "").strip().lower())
+                & (edge_lookup["_clv_market"] == normalize_market_value(bet.get("market")))
+                & (edge_lookup["_clv_line"] == round(float(match_line), 3))
+            ].copy()
+
+        latest_row = match_df.iloc[0].to_dict() if len(match_df) else {}
+        latest_implied = clean_value(latest_row.get("sportsbook_implied_probability_pct"))
+        clv_value = None
+        if opening_implied is not None and latest_implied is not None:
+            clv_value = float(latest_implied) - float(opening_implied)
+
+        if clv_value is None:
+            clv_status = "No current match"
+        elif clv_value > 0.05:
+            clv_status = "Beat market"
+        elif clv_value < -0.05:
+            clv_status = "Moved against"
+        else:
+            clv_status = "Unchanged"
+
+        rows.append(
+            {
+                "row_index": int(index),
+                "strategy_mode": clean_value(bet.get("strategy_mode")),
+                "opening_american_odds": clean_value(bet.get("american_odds")),
+                "latest_american_odds": clean_value(latest_row.get("american_odds")),
+                "opening_implied_probability_pct": clean_value(opening_implied),
+                "latest_implied_probability_pct": clean_value(latest_implied),
+                "clv_implied_probability_pct": clean_value(clv_value),
+                "positive_clv_for_over": bool(clv_value is not None and clv_value > 0.05),
+                "clv_status": clv_status,
+                "clv_matched": bool(latest_implied is not None),
+            }
+        )
+
+    return pd.DataFrame(rows)
+
+
+def summarize_clv_rows(clv_df: pd.DataFrame) -> dict[str, Any]:
+    if len(clv_df) == 0:
+        return {
+            "tracked_bets": 0,
+            "matched_bets": 0,
+            "positive_clv_bets": 0,
+            "positive_clv_rate_pct": None,
+            "avg_clv_implied_probability_pct": None,
+        }
+
+    matched_df = clv_df[clv_df["clv_matched"] == True].copy()
+    positive_count = int(matched_df["positive_clv_for_over"].sum()) if len(matched_df) else 0
+    return {
+        "tracked_bets": int(len(clv_df)),
+        "matched_bets": int(len(matched_df)),
+        "positive_clv_bets": positive_count,
+        "positive_clv_rate_pct": positive_count / len(matched_df) * 100 if len(matched_df) else None,
+        "avg_clv_implied_probability_pct": float(matched_df["clv_implied_probability_pct"].mean()) if len(matched_df) else None,
+    }
+
+
+def summarize_clv_group(clv_df: pd.DataFrame, group_column: str) -> list[dict[str, Any]]:
+    if len(clv_df) == 0 or group_column not in clv_df.columns:
+        return []
+
+    rows = []
+    for group_value, group_df in clv_df.groupby(group_column, dropna=False):
+        matched_df = group_df[group_df["clv_matched"] == True].copy()
+        positive_count = int(matched_df["positive_clv_for_over"].sum()) if len(matched_df) else 0
+        rows.append(
+            {
+                "group": clean_value(group_value),
+                "bets": int(len(group_df)),
+                "matched_bets": int(len(matched_df)),
+                "positive_clv_bets": positive_count,
+                "positive_clv_rate_pct": positive_count / len(matched_df) * 100 if len(matched_df) else None,
+                "avg_clv_implied_probability_pct": float(matched_df["clv_implied_probability_pct"].mean()) if len(matched_df) else None,
+            }
+        )
+
+    return sorted(rows, key=lambda row: row["avg_clv_implied_probability_pct"] or -999, reverse=True)
+
+
+def build_bet_detail_rows(
+    bet_log_df: pd.DataFrame,
+    evaluation_df: pd.DataFrame,
+    clv_df: pd.DataFrame | None = None,
+) -> list[dict[str, Any]]:
     if len(bet_log_df) == 0:
         return []
 
     working_bets = normalize_bet_log_df(bet_log_df)
+    clv_lookup = clv_df.set_index("row_index") if clv_df is not None and len(clv_df) else pd.DataFrame()
     if len(evaluation_df) > 0:
         evaluation_lookup = evaluation_df.copy()
         for column in ["batter_id", "american_odds"]:
@@ -1411,6 +1571,7 @@ def build_bet_detail_rows(bet_log_df: pd.DataFrame, evaluation_df: pd.DataFrame)
                     matched_eval = sportsbook_match_df
 
         eval_row = matched_eval.iloc[0].to_dict() if len(matched_eval) else {}
+        clv_row = clv_lookup.loc[index].to_dict() if len(clv_lookup) and index in clv_lookup.index else {}
         rows.append(
             {
                 **sanitize_for_json(bet.to_dict()),
@@ -1423,6 +1584,12 @@ def build_bet_detail_rows(bet_log_df: pd.DataFrame, evaluation_df: pd.DataFrame)
                 "blended_hit_probability_pct": clean_value(eval_row.get("blended_hit_probability_pct")),
                 "sportsbook_implied_probability_pct": clean_value(eval_row.get("sportsbook_implied_probability_pct")),
                 "data_quality_flag": clean_value(eval_row.get("data_quality_flag")),
+                "opening_implied_probability_pct": clean_value(clv_row.get("opening_implied_probability_pct")),
+                "latest_american_odds": clean_value(clv_row.get("latest_american_odds")),
+                "latest_implied_probability_pct": clean_value(clv_row.get("latest_implied_probability_pct")),
+                "clv_implied_probability_pct": clean_value(clv_row.get("clv_implied_probability_pct")),
+                "clv_status": clean_value(clv_row.get("clv_status")),
+                "clv_matched": clean_value(clv_row.get("clv_matched")),
             }
         )
 
@@ -1433,6 +1600,7 @@ def build_performance_payload(username: str) -> dict[str, Any]:
     bet_log_df = normalize_bet_log_df(read_bet_log(username))
     evaluation_df = read_csv(LATEST_FILES["evaluation_results_csv"])
     evaluation_history_df = read_csv(LATEST_FILES["evaluation_history_csv"])
+    edge_df = read_csv(LATEST_FILES["edge_report_csv"])
 
     if len(bet_log_df) > 0:
         bet_log_df["bet_date"] = bet_log_df["bet_date"].replace("", pd.NA).fillna(bet_log_df["game_date"])
@@ -1441,14 +1609,18 @@ def build_performance_payload(username: str) -> dict[str, Any]:
             bet_log_df["profit_loss_dollars"], errors="coerce"
         ).fillna(0)
 
+    clv_df = build_bet_clv_rows(bet_log_df, edge_df)
+
     return {
         "summary": summarize_bet_log(bet_log_df),
         "by_day": summarize_group_performance(bet_log_df, "bet_date"),
         "by_book": summarize_group_performance(bet_log_df, "sportsbook"),
         "by_team": summarize_group_performance(bet_log_df, "team"),
         "by_strategy": summarize_strategy_performance(bet_log_df),
+        "clv_summary": summarize_clv_rows(clv_df),
+        "clv_by_strategy": summarize_clv_group(clv_df, "strategy_mode"),
         "evaluation_history": dataframe_to_records(evaluation_history_df.tail(30)) if len(evaluation_history_df) else [],
-        "bet_details": build_bet_detail_rows(bet_log_df, evaluation_df),
+        "bet_details": build_bet_detail_rows(bet_log_df, evaluation_df, clv_df),
     }
 
 

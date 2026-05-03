@@ -319,6 +319,23 @@ export type PerformanceGroupRow = {
   roi_pct?: number | null
 }
 
+export type ClvSummary = {
+  tracked_bets: number
+  matched_bets: number
+  positive_clv_bets: number
+  positive_clv_rate_pct?: number | null
+  avg_clv_implied_probability_pct?: number | null
+}
+
+export type ClvGroupRow = {
+  group?: string | null
+  bets: number
+  matched_bets: number
+  positive_clv_bets: number
+  positive_clv_rate_pct?: number | null
+  avg_clv_implied_probability_pct?: number | null
+}
+
 export type PerformanceBetDetail = BetLogRow & {
   row_index: number
   actual_hits?: number | null
@@ -329,6 +346,12 @@ export type PerformanceBetDetail = BetLogRow & {
   blended_hit_probability_pct?: number | null
   sportsbook_implied_probability_pct?: number | null
   data_quality_flag?: string | null
+  opening_implied_probability_pct?: number | null
+  latest_american_odds?: number | null
+  latest_implied_probability_pct?: number | null
+  clv_implied_probability_pct?: number | null
+  clv_status?: string | null
+  clv_matched?: boolean | null
 }
 
 export type PerformancePayload = {
@@ -337,6 +360,8 @@ export type PerformancePayload = {
   by_book: PerformanceGroupRow[]
   by_team: PerformanceGroupRow[]
   by_strategy: PerformanceGroupRow[]
+  clv_summary: ClvSummary
+  clv_by_strategy: ClvGroupRow[]
   evaluation_history: Record<string, string | number | null>[]
   bet_details: PerformanceBetDetail[]
 }

@@ -90,6 +90,18 @@ export default function BetDetailDrawer({
           </div>
         )}
 
+        <div className="drawer-section">
+          <h3>Closing Line Value</h3>
+          <div className="drawer-list">
+            <div><span>Status</span><strong>{modelBet.clv_status ?? 'No current match'}</strong></div>
+            <div><span>Taken odds</span><strong>{formatOdds(Number(bet.american_odds))}</strong></div>
+            <div><span>Latest odds</span><strong>{formatOdds(modelBet.latest_american_odds)}</strong></div>
+            <div><span>Opening implied</span><strong>{formatPercent(modelBet.opening_implied_probability_pct)}</strong></div>
+            <div><span>Latest implied</span><strong>{formatPercent(modelBet.latest_implied_probability_pct)}</strong></div>
+            <div><span>CLV</span><strong>{formatPercent(modelBet.clv_implied_probability_pct)}</strong></div>
+          </div>
+        </div>
+
         {bet.notes ? (
           <div className="drawer-section">
             <h3>Notes</h3>
