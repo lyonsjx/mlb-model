@@ -654,6 +654,7 @@ def import_batter_hit_odds_sgo(
     max_pages,
     sleep_seconds,
     require_pregame_odds,
+    write_snapshot=False,
 ):
     """
     Imports MLB batter hit odds from SportsGameOdds.
@@ -723,6 +724,8 @@ def import_batter_hit_odds_sgo(
         ]
         empty_df = pd.DataFrame(columns=empty_columns)
         empty_df.to_csv(output_path, index=False)
+        if write_snapshot:
+            write_odds_snapshot(empty_df, prediction_date)
         create_odds_quality_report(
             odds_df=empty_df,
             prediction_date=prediction_date,
@@ -760,6 +763,8 @@ def import_batter_hit_odds_sgo(
     )
 
     odds_df.to_csv(output_path, index=False)
+    if write_snapshot:
+        write_odds_snapshot(odds_df, prediction_date)
     create_odds_quality_report(
         odds_df=odds_df,
         prediction_date=prediction_date,
@@ -777,6 +782,20 @@ def import_batter_hit_odds_sgo(
     print("Sample rows")
     print("=" * 80)
     print(odds_df.head(30).to_string(index=False))
+
+
+def write_odds_snapshot(odds_df, prediction_date):
+    """
+    Stores a timestamped odds file so closing-line value can be measured later.
+    """
+    snapshot_dir = project_root / "data" / "odds_snapshots"
+    snapshot_dir.mkdir(parents=True, exist_ok=True)
+    imported_at = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    snapshot_df = odds_df.copy()
+    snapshot_df["snapshot_imported_at_utc"] = imported_at
+    snapshot_path = snapshot_dir / f"batter_hit_odds_sgo_{prediction_date}_{imported_at}.csv"
+    snapshot_df.to_csv(snapshot_path, index=False)
+    print(f"Saved odds snapshot to: {snapshot_path}")
 
 
 if __name__ == "__main__":
@@ -824,6 +843,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Include odds updated after game start. By default, only pregame odds are saved.",
     )
+    parser.add_argument(
+        "--write-snapshot",
+        action="store_true",
+        help="Also save a timestamped copy under data/odds_snapshots for CLV tracking.",
+    )
     args = parser.parse_args()
 
     import_batter_hit_odds_sgo(
@@ -835,4 +859,5 @@ if __name__ == "__main__":
         max_pages=args.max_pages,
         sleep_seconds=args.sleep_seconds,
         require_pregame_odds=not args.include_live_odds,
+        write_snapshot=args.write_snapshot,
     )

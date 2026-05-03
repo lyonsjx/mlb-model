@@ -16,6 +16,12 @@ export default function ReportsPage() {
     { key: 'feature-backtest', label: 'Feature Group Backtest' },
     { key: 'model-market-blend', label: 'Model vs Market Blend' },
     { key: 'historical-sgo-model-market', label: 'Historical SGO Backtest' },
+    { key: 'historical-betting-strategies', label: 'Betting Strategy Optimizer' },
+    { key: 'segment-calibration', label: 'Segment Calibration' },
+    { key: 'pa-adjusted-model', label: 'PA-Adjusted Model' },
+    { key: 'model-family-comparison', label: 'Model Family Comparison' },
+    { key: 'feature-audit', label: 'Feature Audit' },
+    { key: 'closing-line-value', label: 'Closing Line Value' },
   ]
 
   const [selectedReport, setSelectedReport] = useState(reportOptions[0].key)
