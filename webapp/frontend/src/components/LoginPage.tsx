@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { LogIn } from 'lucide-react'
 import { apiFetch } from '../lib/api'
+import BrandLogo from './BrandLogo'
 
 export default function LoginPage({ onAuthenticated }: { onAuthenticated: () => Promise<void> }) {
   const [username, setUsername] = useState('')
@@ -36,7 +37,7 @@ export default function LoginPage({ onAuthenticated }: { onAuthenticated: () => 
     <main className="app-shell centered-state login-shell">
       <form className="login-panel" onSubmit={submitLogin}>
         <div className="login-icon">
-          <img src="/favicon.svg" alt="MLB Picks logo" />
+          <BrandLogo size="lg" />
         </div>
         <h1>MLB Picks</h1>
         <p className="muted">Sign in to view picks, bankroll, pipeline controls, and automation status.</p>

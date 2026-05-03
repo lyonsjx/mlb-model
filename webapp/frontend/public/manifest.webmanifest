@@ -9,7 +9,7 @@
   "theme_color": "#101828",
   "icons": [
     {
-      "src": "/favicon.svg",
+      "src": "/mlb-logo.svg",
       "sizes": "64x64",
       "type": "image/svg+xml",
       "purpose": "any maskable"

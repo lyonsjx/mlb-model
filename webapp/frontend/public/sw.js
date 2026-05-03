@@ -1,5 +1,5 @@
 const CACHE_NAME = 'mlb-picks-shell-v1'
-const SHELL_ASSETS = ['/', '/manifest.webmanifest', '/favicon.svg']
+const SHELL_ASSETS = ['/', '/manifest.webmanifest', '/mlb-logo.svg']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)))

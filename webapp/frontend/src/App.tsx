@@ -427,9 +427,9 @@ function App() {
   const pageTitleMap: Record<PageKey, { title: string; description: string; eyebrow: string }> = {
     overview: {
       eyebrow: 'MLB Picks Command Center',
-      title: 'Batter Hit Dashboard',
+      title: 'MLB Picks',
       description:
-        'React dashboard powered by your local FastAPI backend, daily reports, bet log, and bankroll settings.',
+        'Daily MLB hit picks, lineup monitoring, bet tracking, bankroll, and model performance.',
     },
     'recommended-picks': {
       eyebrow: 'Picks',

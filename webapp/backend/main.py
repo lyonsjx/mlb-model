@@ -3833,6 +3833,36 @@ def serve_favicon():
     return FileResponse(favicon_path, media_type="image/svg+xml")
 
 
+@app.get("/mlb-logo.svg")
+def serve_mlb_logo():
+    logo_path = FRONTEND_DIST_PATH / "mlb-logo.svg"
+
+    if not logo_path.exists():
+        raise HTTPException(status_code=404, detail="MLB logo not found")
+
+    return FileResponse(logo_path, media_type="image/svg+xml")
+
+
+@app.get("/manifest.webmanifest")
+def serve_manifest():
+    manifest_path = FRONTEND_DIST_PATH / "manifest.webmanifest"
+
+    if not manifest_path.exists():
+        raise HTTPException(status_code=404, detail="Manifest not found")
+
+    return FileResponse(manifest_path, media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def serve_service_worker():
+    service_worker_path = FRONTEND_DIST_PATH / "sw.js"
+
+    if not service_worker_path.exists():
+        raise HTTPException(status_code=404, detail="Service worker not found")
+
+    return FileResponse(service_worker_path, media_type="application/javascript")
+
+
 @app.get("/{full_path:path}")
 def serve_frontend_route(full_path: str):
     if full_path.startswith("api/"):

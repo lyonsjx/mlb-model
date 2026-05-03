@@ -12,6 +12,7 @@ import {
   TrendingUp,
   WalletCards,
 } from 'lucide-react'
+import BrandLogo from './BrandLogo'
 import type { PageKey } from '../types/dashboard'
 
 export default function Sidebar({
@@ -37,7 +38,7 @@ export default function Sidebar({
     <aside className="sidebar">
       <div className="sidebar-brand">
         <div className="brand-icon">
-          <img src="/favicon.svg" alt="MLB Picks logo" />
+          <BrandLogo size="sm" />
         </div>
         <div>
           <div className="brand-title">MLB Picks</div>
