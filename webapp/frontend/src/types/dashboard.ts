@@ -32,6 +32,37 @@ export type PickRow = {
   opposing_starting_pitcher_name?: string
 }
 
+export type PickRadarRow = {
+  game_date?: string
+  batter_id?: string | number | null
+  batter_name?: string
+  team?: string
+  opponent?: string
+  batting_order?: number | string
+  opposing_starting_pitcher_name?: string
+  radar_status?: string
+  radar_reason?: string
+  price_target?: string
+  target_american_odds?: number | null
+  target_implied_probability_pct?: number | null
+  sportsbook?: string
+  american_odds?: number
+  sportsbook_implied_probability_pct?: number
+  calibrated_hit_probability_pct?: number
+  blended_hit_probability_pct?: number
+  raw_hit_probability_pct?: number
+  raw_model_edge_pct?: number
+  model_edge_pct?: number
+  data_quality_flag?: string
+  event_matchup_matches_prediction?: boolean | string
+  available_books_count?: number
+  best_book?: string
+  best_odds?: number
+  worst_book?: string
+  worst_odds?: number
+  book_implied_spread_pct?: number | null
+}
+
 export type GameTopEdgeRow = {
   batter_id?: string | number | null
   batter_name?: string | null

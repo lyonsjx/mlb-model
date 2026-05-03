@@ -397,6 +397,190 @@ h3 {
   gap: 12px;
 }
 
+.pick-radar-grid,
+.player-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+  gap: 12px;
+}
+
+.pick-radar-card,
+.player-scout-card {
+  width: 100%;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: #ffffff;
+  color: inherit;
+  padding: 14px;
+  text-align: left;
+  display: grid;
+  gap: 11px;
+  box-shadow: var(--shadow-subtle);
+  cursor: pointer;
+}
+
+.pick-radar-card:hover,
+.player-scout-card:hover {
+  border-color: var(--border-mid);
+  transform: translateY(-1px);
+}
+
+.pick-radar-card-header,
+.player-scout-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.radar-matchup-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+
+.radar-price-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--blue-bg);
+  color: var(--accent);
+}
+
+.radar-price-line strong {
+  color: var(--text-strong);
+  font-size: 1.1rem;
+}
+
+.radar-price-line span {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+
+.radar-metric-strip,
+.player-card-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.player-card-stat-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.radar-metric-strip div,
+.player-card-stat-grid div {
+  min-width: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  background: var(--bg-muted);
+}
+
+.radar-metric-strip span,
+.player-card-stat-grid span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 760;
+}
+
+.radar-metric-strip strong,
+.player-card-stat-grid strong {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-strong);
+  font-size: 0.9rem;
+}
+
+.radar-target,
+.radar-reason,
+.player-scout-card p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.radar-target {
+  color: var(--text-strong);
+  font-weight: 800;
+}
+
+.smart-slip-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.6fr) minmax(0, 1.4fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.smart-slip-modes {
+  align-self: start;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.smart-slip-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.smart-slip-summary div {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  background: var(--bg-muted);
+}
+
+.smart-slip-summary span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 760;
+}
+
+.smart-slip-summary strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-strong);
+}
+
+.smart-slip-picks {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.smart-slip-pick {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: inherit;
+  padding: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  cursor: pointer;
+}
+
+.smart-slip-pick span {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+
+.smart-slip-pick strong {
+  color: var(--green);
+}
+
 .pick-card {
   border-radius: var(--radius);
   padding: 15px;
@@ -1661,8 +1845,14 @@ input[type='range']::-moz-range-thumb {
   .three-column,
   .two-column-main,
   .pick-grid,
+  .pick-radar-grid,
+  .player-card-grid,
   .filter-grid {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .smart-slip-layout {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -1825,8 +2015,24 @@ input[type='range']::-moz-range-thumb {
   .three-column,
   .two-column-main,
   .pick-grid,
+  .pick-radar-grid,
+  .player-card-grid,
   .filter-grid {
     grid-template-columns: 1fr;
+  }
+
+  .radar-metric-strip,
+  .player-card-stat-grid,
+  .smart-slip-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .smart-slip-modes {
+    grid-template-columns: 1fr;
+  }
+
+  .smart-slip-pick {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sidebar-nav {

@@ -38,6 +38,8 @@ type BetIdentityInput = {
   americanOdds?: string | number | null
 }
 
+type SmartSlipMode = 'conservative' | 'balanced' | 'aggressive'
+
 function normalizeIdentityText(value?: string | number | null, options: { upper?: boolean; lower?: boolean } = {}) {
   const text = String(value ?? '').trim()
   if (options.upper) return text.toUpperCase()
@@ -127,6 +129,7 @@ export default function BetTrackingPage({
   const [pendingDeleteConfirmCount, setPendingDeleteConfirmCount] = useState<number | null>(null)
   const [manualPlayerSearch, setManualPlayerSearch] = useState('')
   const [manualOddsInput, setManualOddsInput] = useState('+100')
+  const [smartSlipMode, setSmartSlipMode] = useState<SmartSlipMode>('balanced')
   const [manualBet, setManualBet] = useState<BetLogRow>({
     bet_date: getLocalDateString(),
     game_date: getLocalDateString(),
@@ -245,6 +248,30 @@ export default function BetTrackingPage({
     0,
   )
   const selectedUnitsTotal = selectedPickItems.reduce((total, item) => total + (item.pick.suggested_units ?? 0), 0)
+  const smartSlipCandidates = useMemo(() => {
+    const modeConfig = {
+      conservative: { maxRows: 2, minEdge: 5, includeWatchlist: false },
+      balanced: { maxRows: 4, minEdge: 3, includeWatchlist: false },
+      aggressive: { maxRows: 6, minEdge: 2, includeWatchlist: true },
+    }[smartSlipMode]
+
+    return sortedPicks
+      .filter((pick) => modeConfig.includeWatchlist || pick.recommendation_tier !== 'Watchlist')
+      .filter((pick) => (pick.model_edge_pct ?? -999) >= modeConfig.minEdge)
+      .filter((pick) => Number.isFinite(Number(pick.american_odds)) && Number(pick.american_odds) !== 0)
+      .filter((pick) => (pick.suggested_stake_dollars ?? 0) > 0 || (pick.suggested_units ?? 0) > 0)
+      .sort((a, b) => {
+        const scoreA = (a.model_edge_pct ?? 0) * 2 + (a.blended_hit_probability_pct ?? a.calibrated_hit_probability_pct ?? 0)
+        const scoreB = (b.model_edge_pct ?? 0) * 2 + (b.blended_hit_probability_pct ?? b.calibrated_hit_probability_pct ?? 0)
+        return scoreB - scoreA
+      })
+      .slice(0, modeConfig.maxRows)
+  }, [smartSlipMode, sortedPicks])
+  const smartSlipStake = smartSlipCandidates.reduce((total, pick) => total + (pick.suggested_stake_dollars ?? 0), 0)
+  const smartSlipUnits = smartSlipCandidates.reduce((total, pick) => total + (pick.suggested_units ?? 0), 0)
+  const smartSlipAvgEdge = smartSlipCandidates.length
+    ? smartSlipCandidates.reduce((total, pick) => total + (pick.model_edge_pct ?? 0), 0) / smartSlipCandidates.length
+    : null
   const filteredPlayerOptions = useMemo(() => {
     const query = manualPlayerSearch.trim().toLowerCase()
     if (!query) {
@@ -332,6 +359,17 @@ export default function BetTrackingPage({
   function showFeedback(message: string, tone: ToastMessage['tone'] = 'info') {
     setActionMessage(message)
     setToast({ message, tone })
+  }
+
+  function applySmartSlip() {
+    if (!smartSlipCandidates.length) {
+      showFeedback('No current unlogged picks qualify for this smart slip mode.', 'info')
+      return
+    }
+
+    setSelectedKeys(smartSlipCandidates.map((pick) => pickKey(pick)))
+    setNotes(`Smart slip: ${strategyLabel(smartSlipMode)}`)
+    showFeedback(`Smart slip selected ${smartSlipCandidates.length} bet(s). Review them, then add selected.`, 'success')
   }
 
   async function addManualBet() {
@@ -749,6 +787,66 @@ export default function BetTrackingPage({
         <MetricCard label="Settled P/L" value={formatCurrency(betSummary.settled_profit_loss)} icon={<TrendingUp size={22} />} tone="green" />
       </section>
       <ToastStack toast={toast} onDismiss={() => setToast(null)} />
+
+      <section className="panel smart-slip-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Smart Bet Slip Builder</h2>
+            <p>Auto-select a disciplined group from the current unlogged picks, then review before adding to the bet log.</p>
+          </div>
+          <button className="primary-button" onClick={applySmartSlip} type="button" disabled={!smartSlipCandidates.length}>
+            <Check size={16} />
+            Build slip
+          </button>
+        </div>
+
+        <div className="smart-slip-layout">
+          <div className="segmented-control smart-slip-modes" role="tablist" aria-label="Smart slip mode">
+            {(['conservative', 'balanced', 'aggressive'] as SmartSlipMode[]).map((mode) => (
+              <button
+                key={mode}
+                className={smartSlipMode === mode ? 'segmented-button is-active' : 'segmented-button'}
+                onClick={() => setSmartSlipMode(mode)}
+                type="button"
+              >
+                {strategyLabel(mode)}
+              </button>
+            ))}
+          </div>
+          <div className="smart-slip-summary">
+            <div>
+              <span>Picks</span>
+              <strong>{smartSlipCandidates.length}</strong>
+            </div>
+            <div>
+              <span>Units</span>
+              <strong>{smartSlipUnits.toFixed(2)}</strong>
+            </div>
+            <div>
+              <span>Stake</span>
+              <strong>{formatCurrency(smartSlipStake)}</strong>
+            </div>
+            <div>
+              <span>Avg edge</span>
+              <strong>{formatPercent(smartSlipAvgEdge)}</strong>
+            </div>
+          </div>
+        </div>
+
+        {smartSlipCandidates.length ? (
+          <div className="smart-slip-picks">
+            {smartSlipCandidates.map((pick) => (
+              <button className="smart-slip-pick" key={pickKey(pick)} onClick={() => setSelectedPick(pick)} type="button">
+                <PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} />
+                <span>{pick.sportsbook ?? 'Book TBD'} {formatOdds(pick.american_odds)}</span>
+                <strong>{formatPercent(pick.model_edge_pct)}</strong>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">No unlogged picks currently pass this slip mode.</p>
+        )}
+      </section>
 
       <section className="panel">
         <div className="panel-header">

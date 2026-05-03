@@ -29,6 +29,7 @@ import type {
   OverviewPayload,
   PageKey,
   PerformancePayload,
+  PickRadarRow,
   PickRow,
   PipelineJob,
   PipelineStatus,
@@ -115,6 +116,7 @@ function App() {
   const [preferences, setPreferences] = useState<PreferencesPayload | null>(null)
   const [recommendedPicks, setRecommendedPicks] = useState<PickRow[]>([])
   const [watchlistPicks, setWatchlistPicks] = useState<PickRow[]>([])
+  const [pickRadarRows, setPickRadarRows] = useState<PickRadarRow[]>([])
   const [playerOptions, setPlayerOptions] = useState<PlayerOption[]>([])
   const [betRows, setBetRows] = useState<BetLogRow[]>([])
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null)
@@ -254,6 +256,7 @@ function App() {
       const recommendedPicksPayload = await recommendedPicksResponse.json()
       setRecommendedPicks(recommendedPicksPayload.rows ?? [])
       setWatchlistPicks(recommendedPicksPayload.watchlist_rows ?? [])
+      setPickRadarRows(recommendedPicksPayload.radar_rows ?? [])
 
       const betLogPayload = await betLogResponse.json()
       setBetRows(betLogPayload.rows ?? [])
@@ -503,6 +506,7 @@ function App() {
           <RecommendedPicksPage
             picks={recommendedPicks}
             watchlistPicks={watchlistPicks}
+            pickRadarRows={pickRadarRows}
             preferences={preferences?.preferences}
             onRefresh={() => loadDashboard({ showFullScreen: false })}
           />

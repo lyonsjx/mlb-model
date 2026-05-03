@@ -1568,6 +1568,20 @@ def american_odds_to_implied_probability_pct(value: Any) -> float | None:
     return abs(odds) / (abs(odds) + 100) * 100
 
 
+def implied_probability_pct_to_american_odds(value: Any) -> int | None:
+    implied_probability = pd.to_numeric(pd.Series([value]), errors="coerce").iloc[0]
+    if pd.isna(implied_probability):
+        return None
+
+    probability = float(implied_probability) / 100
+    if probability <= 0 or probability >= 1:
+        return None
+
+    if probability >= 0.5:
+        return int(round(-100 * probability / (1 - probability)))
+    return int(round(100 * (1 - probability) / probability))
+
+
 def clv_match_date(row: pd.Series) -> str:
     return normalize_date_string(row.get("game_date")) or normalize_date_string(row.get("bet_date"))
 
@@ -2198,6 +2212,162 @@ def data_quality_label(value: Any) -> str | None:
     return labels.get(data_quality, data_quality.replace("_", " ").title())
 
 
+def radar_identity(row: pd.Series | dict[str, Any]) -> str:
+    getter = row.get if isinstance(row, dict) else row.get
+    return "|".join(
+        [
+            str(clean_value(getter("game_date")) or ""),
+            str(clean_value(getter("batter_id")) or clean_value(getter("batter_name")) or ""),
+            str(clean_value(getter("team")) or ""),
+            str(clean_value(getter("opponent")) or ""),
+            str(clean_value(getter("market")) or ""),
+            str(clean_value(getter("line")) or ""),
+        ]
+    )
+
+
+def build_pick_radar_rows(edge_df: pd.DataFrame, preferences: dict[str, Any] | None = None, limit: int = 24) -> list[dict[str, Any]]:
+    if len(edge_df) == 0:
+        return []
+
+    required_columns = {"game_date", "batter_name", "team", "opponent", "sportsbook", "american_odds"}
+    if not required_columns.issubset(edge_df.columns):
+        return []
+
+    thresholds = strategy_thresholds(preferences)
+    working_df = edge_df.copy()
+    for column in [
+        "american_odds",
+        "sportsbook_implied_probability_pct",
+        "calibrated_hit_probability_pct",
+        "blended_hit_probability_pct",
+        "raw_hit_probability_pct",
+        "raw_model_edge_pct",
+        "model_edge_pct",
+        "line",
+    ]:
+        if column in working_df.columns:
+            working_df[column] = pd.to_numeric(working_df[column], errors="coerce")
+
+    probability_column = preferred_probability_column(working_df)
+    recommended_df = build_recommendation_candidate_df(working_df, preferences)
+    recommended_keys = {radar_identity(row) for _, row in recommended_df.iterrows()}
+
+    group_columns = [
+        column
+        for column in ["game_date", "batter_id", "batter_name", "team", "opponent", "market", "line"]
+        if column in working_df.columns
+    ]
+    rows = []
+
+    for _, group in working_df.groupby(group_columns, dropna=False):
+        sortable_group = group.copy()
+        sortable_group["_sort_edge"] = pd.to_numeric(sortable_group.get("model_edge_pct"), errors="coerce")
+        sortable_group["_sort_implied"] = pd.to_numeric(
+            sortable_group.get("sportsbook_implied_probability_pct"),
+            errors="coerce",
+        )
+        best_row = sortable_group.sort_values(["_sort_edge", "_sort_implied"], ascending=[False, True]).iloc[0]
+
+        model_probability = pd.to_numeric(pd.Series([preferred_probability_value(best_row)]), errors="coerce").iloc[0]
+        implied_probability = pd.to_numeric(pd.Series([best_row.get("sportsbook_implied_probability_pct")]), errors="coerce").iloc[0]
+        edge = pd.to_numeric(pd.Series([best_row.get("model_edge_pct")]), errors="coerce").iloc[0]
+
+        target_implied_probability = None
+        target_american_odds = None
+        if not pd.isna(model_probability):
+            target_implied_probability = max(1, min(99, float(model_probability) - float(thresholds["min_edge_pct"])))
+            max_implied_probability = thresholds.get("max_implied_probability_pct")
+            if max_implied_probability is not None:
+                target_implied_probability = min(target_implied_probability, float(max_implied_probability))
+            target_american_odds = implied_probability_pct_to_american_odds(target_implied_probability)
+
+        blocker = row_recommendation_block_reason(best_row, preferences)
+        row_key = radar_identity(best_row)
+
+        if row_key in recommended_keys and blocker is None:
+            radar_status = "Green light"
+            radar_reason = "Qualifies as a recommended pick at the current best price."
+            status_priority = 0
+        elif blocker and ("Edge below" in blocker or "Implied probability above" in blocker):
+            radar_status = "Wait for price"
+            radar_reason = blocker
+            status_priority = 1
+        elif blocker:
+            radar_status = "Watch"
+            radar_reason = blocker
+            status_priority = 2
+        else:
+            radar_status = "Green light"
+            radar_reason = "Qualifies by the current strategy gates."
+            status_priority = 0
+
+        book_count = int(sortable_group["sportsbook"].nunique()) if "sportsbook" in sortable_group.columns else 0
+        best_book = clean_value(best_row.get("sportsbook"))
+        best_odds = clean_value(best_row.get("american_odds"))
+        worst_row = sortable_group.sort_values("_sort_implied", ascending=False).iloc[0]
+        worst_book = clean_value(worst_row.get("sportsbook"))
+        worst_odds = clean_value(worst_row.get("american_odds"))
+        implied_spread = None
+        if sortable_group["_sort_implied"].notna().any():
+            implied_spread = float(sortable_group["_sort_implied"].max() - sortable_group["_sort_implied"].min())
+
+        if target_american_odds is None:
+            price_target = "No target available"
+        elif not pd.isna(implied_probability) and float(implied_probability) <= float(target_implied_probability):
+            price_target = f"Playable at {format_american_odds(best_odds)} or better"
+        else:
+            price_target = f"Bet if price reaches {format_american_odds(target_american_odds)} or better"
+
+        rows.append(
+            {
+                "game_date": clean_value(best_row.get("game_date")),
+                "batter_id": clean_value(best_row.get("batter_id")),
+                "batter_name": clean_value(best_row.get("batter_name")),
+                "team": clean_value(best_row.get("team")),
+                "opponent": clean_value(best_row.get("opponent")),
+                "batting_order": clean_value(best_row.get("batting_order")),
+                "opposing_starting_pitcher_name": clean_value(best_row.get("opposing_starting_pitcher_name")),
+                "radar_status": radar_status,
+                "radar_reason": radar_reason,
+                "status_priority": status_priority,
+                "price_target": price_target,
+                "target_american_odds": target_american_odds,
+                "target_implied_probability_pct": clean_value(target_implied_probability),
+                "sportsbook": best_book,
+                "american_odds": best_odds,
+                "sportsbook_implied_probability_pct": clean_value(implied_probability),
+                "calibrated_hit_probability_pct": clean_value(best_row.get("calibrated_hit_probability_pct")),
+                "blended_hit_probability_pct": clean_value(best_row.get(probability_column)),
+                "raw_hit_probability_pct": clean_value(best_row.get("raw_hit_probability_pct")),
+                "raw_model_edge_pct": clean_value(best_row.get("raw_model_edge_pct")),
+                "model_edge_pct": clean_value(edge),
+                "data_quality_flag": clean_value(best_row.get("data_quality_flag")),
+                "event_matchup_matches_prediction": clean_value(best_row.get("event_matchup_matches_prediction")),
+                "available_books_count": book_count,
+                "best_book": best_book,
+                "best_odds": best_odds,
+                "worst_book": worst_book,
+                "worst_odds": worst_odds,
+                "book_implied_spread_pct": clean_value(implied_spread),
+            }
+        )
+
+    radar_df = pd.DataFrame(rows)
+    if len(radar_df) == 0:
+        return []
+
+    radar_df["status_priority"] = pd.to_numeric(radar_df["status_priority"], errors="coerce").fillna(99)
+    radar_df["model_edge_pct"] = pd.to_numeric(radar_df["model_edge_pct"], errors="coerce")
+    radar_df["blended_hit_probability_pct"] = pd.to_numeric(radar_df["blended_hit_probability_pct"], errors="coerce")
+    radar_df = radar_df.sort_values(
+        ["status_priority", "model_edge_pct", "blended_hit_probability_pct"],
+        ascending=[True, False, False],
+    ).head(limit)
+
+    return dataframe_to_records(radar_df.drop(columns=["status_priority"], errors="ignore"))
+
+
 def preferred_probability_column(df: pd.DataFrame) -> str:
     if "blended_hit_probability_pct" in df.columns:
         return "blended_hit_probability_pct"
@@ -2733,6 +2903,7 @@ def recommended_picks(request: Request = None):
     return {
         "rows": dataframe_to_records(picks_df),
         "watchlist_rows": watchlist_rows,
+        "radar_rows": build_pick_radar_rows(edge_df, preferences),
         "strategy": strategy_thresholds(preferences),
     }
 

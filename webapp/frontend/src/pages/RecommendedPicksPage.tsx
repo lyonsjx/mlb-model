@@ -1,7 +1,7 @@
 
 
-import { useEffect, useState } from 'react'
-import { Activity, BarChart3, CalendarDays, RotateCcw, Save, ShieldCheck, Table2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Activity, BarChart3, CalendarDays, RotateCcw, Save, ShieldCheck, Table2, Target } from 'lucide-react'
 import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
 import PickCard from '../components/PickCard'
@@ -11,20 +11,36 @@ import TeamBadge from '../components/TeamBadge'
 import ToastStack, { type ToastMessage } from '../components/ToastStack'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
-import type { DashboardPreferences, PickRow } from '../types/dashboard'
+import type { DashboardPreferences, PickRadarRow, PickRow } from '../types/dashboard'
 
 function pickProbability(pick: PickRow) {
   return pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct
 }
 
+function radarProbability(row: PickRadarRow) {
+  return row.blended_hit_probability_pct ?? row.calibrated_hit_probability_pct
+}
+
+function radarStatusClass(status?: string) {
+  if (status === 'Green light') return 'status-badge ok'
+  if (status === 'Wait for price') return 'status-badge warn'
+  return 'status-badge'
+}
+
+function playerCardKey(pick: PickRow) {
+  return String(pick.batter_id ?? pick.batter_name ?? '').toLowerCase()
+}
+
 export default function RecommendedPicksPage({
   picks,
   watchlistPicks,
+  pickRadarRows,
   preferences,
   onRefresh,
 }: {
   picks: PickRow[]
   watchlistPicks: PickRow[]
+  pickRadarRows: PickRadarRow[]
   preferences?: DashboardPreferences | null
   onRefresh: () => Promise<void>
 }) {
@@ -92,6 +108,24 @@ export default function RecommendedPicksPage({
   const watchlistEmptyBody = watchlistPicks.length
     ? 'Your filters are hiding the current watchlist rows. Reset filters to review the blocked high-edge candidates.'
     : 'There are no high-edge review-only rows in the current report. If this changed after a refresh, the latest odds/model run no longer has partial-data candidates.'
+  const topRadarRows = pickRadarRows.slice(0, 8)
+  const playerCards = useMemo(() => {
+    const bestByPlayer = new Map<string, PickRow>()
+
+    for (const pick of allPickRows) {
+      const key = playerCardKey(pick)
+      if (!key) continue
+
+      const currentBest = bestByPlayer.get(key)
+      if (!currentBest || (pick.model_edge_pct ?? -999) > (currentBest.model_edge_pct ?? -999)) {
+        bestByPlayer.set(key, pick)
+      }
+    }
+
+    return Array.from(bestByPlayer.values())
+      .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
+      .slice(0, 8)
+  }, [allPickRows])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -153,6 +187,118 @@ export default function RecommendedPicksPage({
         />
       </section>
       <ToastStack toast={toast} onDismiss={() => setToast(null)} />
+
+      <section className="panel pick-radar-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Pick Radar</h2>
+            <p>Best current opportunities, near-misses, and price targets from the full odds board.</p>
+          </div>
+          <span className="status-badge">{pickRadarRows.length} tracked</span>
+        </div>
+
+        {topRadarRows.length ? (
+          <div className="pick-radar-grid">
+            {topRadarRows.map((row, index) => (
+              <button
+                className="pick-radar-card"
+                key={`${row.batter_id ?? row.batter_name}-${row.team}-${row.sportsbook}-${index}`}
+                onClick={() => setSelectedPick(row as PickRow)}
+                type="button"
+              >
+                <div className="pick-radar-card-header">
+                  <PlayerIdentity playerId={row.batter_id} name={row.batter_name} />
+                  <span className={radarStatusClass(row.radar_status)}>{row.radar_status ?? 'Watch'}</span>
+                </div>
+                <div className="radar-matchup-row">
+                  <TeamBadge team={row.team} />
+                  <span>vs</span>
+                  <TeamBadge team={row.opponent} />
+                </div>
+                <div className="radar-price-line">
+                  <Target size={16} />
+                  <strong>{formatOdds(row.best_odds ?? row.american_odds)}</strong>
+                  <span>{row.best_book ?? row.sportsbook ?? 'Best book'}</span>
+                </div>
+                <div className="radar-metric-strip">
+                  <div>
+                    <span>Edge</span>
+                    <strong>{formatPercent(row.model_edge_pct)}</strong>
+                  </div>
+                  <div>
+                    <span>Blend</span>
+                    <strong>{formatPercent(radarProbability(row))}</strong>
+                  </div>
+                  <div>
+                    <span>Books</span>
+                    <strong>{row.available_books_count ?? 0}</strong>
+                  </div>
+                </div>
+                <p className="radar-target">{row.price_target ?? 'No price target available'}</p>
+                <p className="radar-reason">{row.radar_reason ?? 'Current odds are being monitored.'}</p>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <EmptyState title="No radar rows yet" body="Generate today's picks after lineups and odds refresh to populate the radar." />
+        )}
+      </section>
+
+      <section className="panel player-cards-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Player Cards</h2>
+            <p>Fast player-level readouts for the strongest current recommendation and watchlist candidates.</p>
+          </div>
+          <span className="status-badge">{playerCards.length} players</span>
+        </div>
+
+        {playerCards.length ? (
+          <div className="player-card-grid">
+            {playerCards.map((pick, index) => (
+              <button
+                className="player-scout-card"
+                key={`${pick.batter_id ?? pick.batter_name}-player-card-${index}`}
+                onClick={() => setSelectedPick(pick)}
+                type="button"
+              >
+                <div className="player-scout-card-header">
+                  <PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} />
+                  <span className={pick.recommendation_tier === 'Watchlist' ? 'status-badge warn' : 'status-badge ok'}>
+                    {pick.recommendation_tier ?? 'Recommended'}
+                  </span>
+                </div>
+                <div className="radar-matchup-row">
+                  <TeamBadge team={pick.team} />
+                  <span>vs</span>
+                  <TeamBadge team={pick.opponent} />
+                </div>
+                <div className="player-card-stat-grid">
+                  <div>
+                    <span>Best edge</span>
+                    <strong>{formatPercent(pick.model_edge_pct)}</strong>
+                  </div>
+                  <div>
+                    <span>Model</span>
+                    <strong>{formatPercent(pickProbability(pick))}</strong>
+                  </div>
+                  <div>
+                    <span>Odds</span>
+                    <strong>{formatOdds(pick.american_odds)}</strong>
+                  </div>
+                  <div>
+                    <span>Stake</span>
+                    <strong>{formatCurrency(pick.suggested_stake_dollars)}</strong>
+                  </div>
+                </div>
+                <p>{pick.sportsbook ?? 'Book TBD'} - {pick.opposing_starting_pitcher_name ?? 'Pitcher TBD'}</p>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <EmptyState title="No player cards yet" body="Current recommendations and watchlist rows will appear here once generated." />
+        )}
+      </section>
 
       <section className="panel filters-panel">
         <div className="panel-header">
