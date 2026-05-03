@@ -199,6 +199,11 @@ STRATEGY_PROFILES = {
     },
 }
 
+LINEUP_SLOT_7_MIN_EDGE = 4.0
+LINEUP_SLOT_7_MIN_PROBABILITY = 58.0
+LINEUP_SLOT_8_9_MIN_EDGE = 4.5
+LINEUP_SLOT_8_9_MIN_PROBABILITY = 58.0
+
 
 app = FastAPI(title="MLB Model API")
 
@@ -1841,14 +1846,25 @@ def add_bet_sizing(picks_df: pd.DataFrame, settings: dict[str, Any]) -> pd.DataF
     sized_df = picks_df.copy()
     unit_size = float(settings["current_bankroll"]) * (float(settings["unit_pct"]) / 100)
 
-    def suggested_units(edge_pct):
+    def suggested_units(row: pd.Series):
+        edge_pct = row.get("model_edge_pct")
         if pd.isna(edge_pct):
             return 0.0
         if float(edge_pct) >= float(settings["strong_edge_threshold_pct"]):
-            return min(float(settings["strong_edge_units"]), float(settings["max_units_per_pick"]))
-        return min(float(settings["standard_units"]), float(settings["max_units_per_pick"]))
+            base_units = min(float(settings["strong_edge_units"]), float(settings["max_units_per_pick"]))
+        else:
+            base_units = min(float(settings["standard_units"]), float(settings["max_units_per_pick"]))
 
-    sized_df["suggested_units"] = sized_df["model_edge_pct"].apply(suggested_units)
+        batting_order = pd.to_numeric(pd.Series([row.get("batting_order")]), errors="coerce").iloc[0]
+        if pd.isna(batting_order):
+            return base_units
+        if int(batting_order) == 7:
+            return round(base_units * 0.85, 2)
+        if int(batting_order) in {8, 9}:
+            return round(base_units * 0.70, 2)
+        return base_units
+
+    sized_df["suggested_units"] = sized_df.apply(suggested_units, axis=1)
     sized_df["suggested_stake_dollars"] = sized_df["suggested_units"] * unit_size
     return sized_df
 
@@ -2396,6 +2412,48 @@ def preferred_probability_value(row: pd.Series):
     return row.get("calibrated_hit_probability_pct")
 
 
+def lineup_slot_block_reason(row: pd.Series) -> str | None:
+    if "batting_order" not in row.index:
+        return None
+
+    batting_order = pd.to_numeric(pd.Series([row.get("batting_order")]), errors="coerce").iloc[0]
+    if pd.isna(batting_order):
+        return None
+
+    batting_order = int(batting_order)
+    edge = pd.to_numeric(pd.Series([row.get("model_edge_pct")]), errors="coerce").iloc[0]
+    probability = pd.to_numeric(pd.Series([preferred_probability_value(row)]), errors="coerce").iloc[0]
+
+    if batting_order == 7:
+        has_edge_boost = not pd.isna(edge) and float(edge) >= LINEUP_SLOT_7_MIN_EDGE
+        has_probability_boost = not pd.isna(probability) and float(probability) >= LINEUP_SLOT_7_MIN_PROBABILITY
+        if not (has_edge_boost or has_probability_boost):
+            return (
+                f"Batting 7 needs {LINEUP_SLOT_7_MIN_EDGE:.1f}%+ edge "
+                f"or {LINEUP_SLOT_7_MIN_PROBABILITY:.1f}%+ probability"
+            )
+
+    if batting_order in {8, 9}:
+        data_quality = str(row.get("data_quality_flag", "")).strip()
+        if data_quality and data_quality != "complete_matchup":
+            return "Batting 8-9 needs complete matchup data"
+        if pd.isna(edge) or float(edge) < LINEUP_SLOT_8_9_MIN_EDGE:
+            return f"Batting 8-9 needs {LINEUP_SLOT_8_9_MIN_EDGE:.1f}%+ edge"
+        if pd.isna(probability) or float(probability) < LINEUP_SLOT_8_9_MIN_PROBABILITY:
+            return f"Batting 8-9 needs {LINEUP_SLOT_8_9_MIN_PROBABILITY:.1f}%+ probability"
+
+    return None
+
+
+def apply_lineup_slot_filters(candidate_df: pd.DataFrame) -> pd.DataFrame:
+    if len(candidate_df) == 0 or "batting_order" not in candidate_df.columns:
+        return candidate_df
+
+    return candidate_df[
+        candidate_df.apply(lambda row: lineup_slot_block_reason(row) is None, axis=1)
+    ].copy()
+
+
 def build_recommendation_candidate_df(edge_df: pd.DataFrame, preferences: dict[str, Any] | None = None) -> pd.DataFrame:
     if len(edge_df) == 0:
         return edge_df.copy()
@@ -2440,6 +2498,8 @@ def build_recommendation_candidate_df(edge_df: pd.DataFrame, preferences: dict[s
     for column in ["missing_batter_features", "missing_pitcher_features"]:
         if column in candidate_df.columns:
             candidate_df = candidate_df[bool_series_is_false(candidate_df[column])].copy()
+
+    candidate_df = apply_lineup_slot_filters(candidate_df)
 
     return candidate_df
 
@@ -2535,6 +2595,10 @@ def row_recommendation_block_reason(row: pd.Series, preferences: dict[str, Any] 
     data_quality = str(row.get("data_quality_flag", "")).strip()
     if data_quality and data_quality not in {"complete_matchup", "missing_pitcher_split"}:
         return data_quality_label(data_quality)
+
+    lineup_block = lineup_slot_block_reason(row)
+    if lineup_block:
+        return lineup_block
 
     return None
 
@@ -2667,6 +2731,11 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
             if len(complete_df) == 0:
                 return label
             event_match_df = complete_df
+
+    lineup_df = apply_lineup_slot_filters(event_match_df)
+    if len(lineup_df) == 0:
+        top_row = event_match_df.sort_values("model_edge_pct", ascending=False).iloc[0]
+        return lineup_slot_block_reason(top_row) or "Lower-order lineup slot needs a stronger edge"
 
     return None
 

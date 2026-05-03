@@ -23,6 +23,11 @@ REQUIRED_COMPLETE_COLUMNS = [
     "missing_pitcher_features",
 ]
 
+LINEUP_SLOT_7_MIN_EDGE = 4.0
+LINEUP_SLOT_7_MIN_PROBABILITY = 58.0
+LINEUP_SLOT_8_9_MIN_EDGE = 4.5
+LINEUP_SLOT_8_9_MIN_PROBABILITY = 58.0
+
 PICK_COLUMNS = [
     "game_date",
     "batter_id",
@@ -145,6 +150,51 @@ def probability_column(df):
     return "calibrated_hit_probability_pct"
 
 
+def lineup_slot_block_reason(row, probability_metric_column):
+    if "batting_order" not in row.index:
+        return None
+
+    batting_order = pd.to_numeric(pd.Series([row.get("batting_order")]), errors="coerce").iloc[0]
+    if pd.isna(batting_order):
+        return None
+
+    batting_order = int(batting_order)
+    edge = pd.to_numeric(pd.Series([row.get("model_edge_pct")]), errors="coerce").iloc[0]
+    probability = pd.to_numeric(pd.Series([row.get(probability_metric_column)]), errors="coerce").iloc[0]
+
+    if batting_order == 7:
+        has_edge_boost = not pd.isna(edge) and float(edge) >= LINEUP_SLOT_7_MIN_EDGE
+        has_probability_boost = not pd.isna(probability) and float(probability) >= LINEUP_SLOT_7_MIN_PROBABILITY
+        if not (has_edge_boost or has_probability_boost):
+            return (
+                f"Batting 7 needs {LINEUP_SLOT_7_MIN_EDGE:.1f}%+ edge "
+                f"or {LINEUP_SLOT_7_MIN_PROBABILITY:.1f}%+ probability"
+            )
+
+    if batting_order in {8, 9}:
+        data_quality = str(row.get("data_quality_flag", "")).strip()
+        if data_quality and data_quality != "complete_matchup":
+            return "Batting 8-9 needs complete matchup data"
+        if pd.isna(edge) or float(edge) < LINEUP_SLOT_8_9_MIN_EDGE:
+            return f"Batting 8-9 needs {LINEUP_SLOT_8_9_MIN_EDGE:.1f}%+ edge"
+        if pd.isna(probability) or float(probability) < LINEUP_SLOT_8_9_MIN_PROBABILITY:
+            return f"Batting 8-9 needs {LINEUP_SLOT_8_9_MIN_PROBABILITY:.1f}%+ probability"
+
+    return None
+
+
+def apply_lineup_slot_filters(df, probability_metric_column):
+    if len(df) == 0 or "batting_order" not in df.columns:
+        return df
+
+    return df[
+        df.apply(
+            lambda row: lineup_slot_block_reason(row, probability_metric_column) is None,
+            axis=1,
+        )
+    ].copy()
+
+
 def apply_recommended_filters(df, min_edge, min_probability, max_implied_probability):
     filtered_df = df.copy()
     min_probability_column = probability_column(filtered_df)
@@ -170,6 +220,8 @@ def apply_recommended_filters(df, min_edge, min_probability, max_implied_probabi
         if column in filtered_df.columns:
             filtered_df = filtered_df[bool_series_is_false(filtered_df[column])].copy()
 
+    filtered_df = apply_lineup_slot_filters(filtered_df, min_probability_column)
+
     return filtered_df
 
 
@@ -188,10 +240,12 @@ def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min
         f"- Minimum blended edge: **{min_edge:.1f}%**",
         f"- Minimum {min_probability_label}: **{min_probability:.1f}%**",
         f"- Maximum sportsbook implied probability: **{format_pct(max_implied_probability) if max_implied_probability is not None else 'None'}**",
-        "- `data_quality_flag == complete_matchup`",
+        "- `data_quality_flag` is `complete_matchup` or `missing_pitcher_split`",
         "- `event_matchup_matches_prediction == True`",
         "- No missing batter or pitcher features",
         "- Pitcher-split features may be missing if the overall matchup still shows a strong edge",
+        f"- Batting 7 needs {LINEUP_SLOT_7_MIN_EDGE:.1f}%+ edge or {LINEUP_SLOT_7_MIN_PROBABILITY:.1f}%+ probability",
+        f"- Batting 8-9 needs complete matchup data, {LINEUP_SLOT_8_9_MIN_EDGE:.1f}%+ edge, and {LINEUP_SLOT_8_9_MIN_PROBABILITY:.1f}%+ probability",
         "- One best sportsbook row per batter/market/line",
         "",
         "## Run QA",
