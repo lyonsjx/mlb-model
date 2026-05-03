@@ -397,10 +397,15 @@ h3 {
   gap: 12px;
 }
 
-.pick-radar-grid,
+.pick-radar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(275px, 1fr));
+  gap: 12px;
+}
+
 .player-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(285px, 1fr));
   gap: 12px;
 }
 
@@ -427,10 +432,33 @@ h3 {
 
 .pick-radar-card-header,
 .player-scout-card-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: flex-start;
-  justify-content: space-between;
   gap: 10px;
+}
+
+.pick-radar-card-header .player-identity,
+.player-scout-card-header .player-identity {
+  width: 100%;
+  align-items: flex-start;
+}
+
+.pick-radar-card-header .player-identity span:last-child,
+.player-scout-card-header .player-identity span:last-child {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.28;
+}
+
+.pick-radar-card-header .status-badge,
+.player-scout-card-header .status-badge {
+  max-width: 104px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.15;
 }
 
 .radar-matchup-row {
@@ -506,6 +534,7 @@ h3 {
   color: var(--text-muted);
   font-size: 0.8rem;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .radar-target {
@@ -2022,8 +2051,11 @@ input[type='range']::-moz-range-thumb {
   }
 
   .radar-metric-strip,
-  .player-card-stat-grid,
   .smart-slip-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .player-card-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
