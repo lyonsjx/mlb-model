@@ -16,6 +16,7 @@ import BankrollPage from './pages/BankrollPage'
 import ReportsPage from './pages/ReportsPage'
 import SettingsPage from './pages/SettingsPage'
 import { apiFetch } from './lib/api'
+import { formatDateTime } from './lib/formatters'
 import type {
   AuthStatus,
   AlertsPayload,
@@ -42,18 +43,55 @@ function wait(milliseconds: number) {
   })
 }
 
-function formatPipelineJobMessage(job: PipelineJob) {
-  const statusLabel = job.status === 'running' ? 'Running' : job.status === 'complete' ? 'Complete' : 'Failed'
-  const output = [job.stdout, job.stderr].filter(Boolean).join('\n')
-  return [
-    `${statusLabel}: ${job.name}`,
-    `Job: ${job.job_id}`,
-    `Started: ${job.started_at_utc ?? 'N/A'}`,
-    job.finished_at_utc ? `Finished: ${job.finished_at_utc}` : null,
-    output ? `\n${output}` : null,
-  ]
-    .filter(Boolean)
-    .join('\n')
+function pipelineStatusLabel(status: PipelineJob['status']) {
+  if (status === 'running') return 'Running'
+  if (status === 'complete') return 'Complete'
+  return 'Failed'
+}
+
+function pipelineStatusClass(status: PipelineJob['status']) {
+  if (status === 'complete') return 'status-badge ok'
+  if (status === 'failed') return 'status-badge danger'
+  return 'status-badge warn'
+}
+
+function technicalLog(job: PipelineJob) {
+  return [job.stderr, job.stdout].filter(Boolean).join('\n').trim()
+}
+
+function summarizeJobOutput(job: PipelineJob) {
+  const output = technicalLog(job)
+  if (!output) {
+    if (job.status === 'running') return 'The job is running in the background.'
+    if (job.status === 'complete') return 'The job finished without reported errors.'
+    return 'The job failed before returning a detailed log.'
+  }
+
+  const usefulLines = output
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !/^=+$/.test(line) && !line.includes('████') && !line.startsWith('0%|'))
+
+  if (job.status === 'failed') {
+    return usefulLines.slice(0, 3).join(' ')
+  }
+
+  return usefulLines.slice(-3).join(' ')
+}
+
+function parsePipelineHealth(stdout?: string) {
+  const lines = (stdout ?? '').split('\n')
+  const checkedAt = lines.find((line) => line.startsWith('Checked at:'))?.replace('Checked at:', '').trim()
+  const pass = lines.find((line) => line.startsWith('PASS:'))?.replace('PASS:', '').trim()
+  const warn = lines.find((line) => line.startsWith('WARN:'))?.replace('WARN:', '').trim()
+  const status = lines.find((line) => line.startsWith('Status:'))?.replace('Status:', '').trim()
+
+  return {
+    checkedAt,
+    pass,
+    warn,
+    status,
+  }
 }
 
 function App() {
@@ -79,7 +117,9 @@ function App() {
   const [activePage, setActivePage] = useState<PageKey>('overview')
   const [isRunningPipeline, setIsRunningPipeline] = useState(false)
   const [runningPipelineEndpoint, setRunningPipelineEndpoint] = useState<string | null>(null)
-  const [pipelineActionMessage, setPipelineActionMessage] = useState<string | null>(null)
+  const [activePipelineJob, setActivePipelineJob] = useState<PipelineJob | null>(null)
+  const [pipelineActionNotice, setPipelineActionNotice] = useState<string | null>(null)
+  const [pipelineActionError, setPipelineActionError] = useState<string | null>(null)
 
   async function loadAuthStatus() {
     const response = await apiFetch('/api/auth/status')
@@ -232,7 +272,9 @@ function App() {
   async function runPipelineCommand(endpoint: string, successMessage: string) {
     setIsRunningPipeline(true)
     setRunningPipelineEndpoint(endpoint)
-    setPipelineActionMessage(null)
+    setActivePipelineJob(null)
+    setPipelineActionNotice(null)
+    setPipelineActionError(null)
 
     try {
       const response = await apiFetch(endpoint, { method: 'POST' })
@@ -244,14 +286,14 @@ function App() {
 
       const payload = await response.json()
       if (payload.job?.job_id) {
-        setPipelineActionMessage(formatPipelineJobMessage(payload.job))
+        setActivePipelineJob(payload.job)
         await pollPipelineJob(payload.job.job_id)
       } else {
-        setPipelineActionMessage(payload.output || successMessage)
+        setPipelineActionNotice(payload.output || successMessage)
         await loadDashboard({ showFullScreen: false })
       }
     } catch (pipelineError) {
-      setPipelineActionMessage(
+      setPipelineActionError(
         pipelineError instanceof Error ? pipelineError.message : 'Unknown pipeline error',
       )
     } finally {
@@ -270,7 +312,7 @@ function App() {
       }
 
       const job = (await response.json()) as PipelineJob
-      setPipelineActionMessage(formatPipelineJobMessage(job))
+      setActivePipelineJob(job)
       setPipelineJobs((currentJobs) => {
         const otherJobs = currentJobs.filter((currentJob) => currentJob.job_id !== job.job_id)
         return [job, ...otherJobs].slice(0, 10)
@@ -378,6 +420,9 @@ function App() {
   }
 
   const pageHeader = pageTitleMap[activePage]
+  const pipelineHealth = parsePipelineHealth(pipelineStatus?.stdout)
+  const activeJobLog = activePipelineJob ? technicalLog(activePipelineJob) : ''
+  const pipelineStatusLog = [pipelineStatus?.stderr, pipelineStatus?.stdout].filter(Boolean).join('\n').trim()
 
   return (
     <div className="app-layout">
@@ -564,8 +609,55 @@ function App() {
                 </div>
               </div>
 
-              {pipelineActionMessage ? (
-                <pre className="pipeline-action-output">{pipelineActionMessage}</pre>
+              {activePipelineJob ? (
+                <div className="pipeline-run-card">
+                  <div className="pipeline-run-card-header">
+                    <div>
+                      <p className="label-text">Active Workflow</p>
+                      <h3>{activePipelineJob.name}</h3>
+                    </div>
+                    <span className={pipelineStatusClass(activePipelineJob.status)}>
+                      {pipelineStatusLabel(activePipelineJob.status)}
+                    </span>
+                  </div>
+
+                  <p className="pipeline-run-summary">{summarizeJobOutput(activePipelineJob)}</p>
+
+                  <div className="pipeline-run-metadata">
+                    <span>Job {activePipelineJob.job_id}</span>
+                    <span>Started {formatDateTime(activePipelineJob.started_at_utc)}</span>
+                    <span>Finished {formatDateTime(activePipelineJob.finished_at_utc)}</span>
+                    <span>Exit {activePipelineJob.returncode ?? 'Pending'}</span>
+                  </div>
+
+                  {activeJobLog ? (
+                    <details className="technical-log-details">
+                      <summary>Technical log</summary>
+                      <pre>{activeJobLog}</pre>
+                    </details>
+                  ) : null}
+                </div>
+              ) : pipelineActionError ? (
+                <div className="pipeline-run-card error">
+                  <div className="pipeline-run-card-header">
+                    <div>
+                      <p className="label-text">Workflow Error</p>
+                      <h3>Action could not complete</h3>
+                    </div>
+                    <span className="status-badge danger">Failed</span>
+                  </div>
+                  <p className="pipeline-run-summary">{pipelineActionError}</p>
+                </div>
+              ) : pipelineActionNotice ? (
+                <div className="pipeline-run-card">
+                  <div className="pipeline-run-card-header">
+                    <div>
+                      <p className="label-text">Workflow Complete</p>
+                      <h3>{pipelineActionNotice}</h3>
+                    </div>
+                    <span className="status-badge ok">Complete</span>
+                  </div>
+                </div>
               ) : (
                 <p className="muted">
                   Use results update in the morning to import and evaluate yesterday. Use generate
@@ -676,13 +768,39 @@ function App() {
               <div className="panel-header">
                 <div>
                   <h2>Pipeline Status</h2>
-                  <p>Output from your existing status-check script.</p>
+                  <p>Current health summary from the daily automation checks.</p>
                 </div>
                 <span className={pipelineStatus?.healthy ? 'status-badge ok' : 'status-badge warn'}>
                   {pipelineStatus?.healthy ? 'Healthy' : 'Review'}
                 </span>
               </div>
-              <pre>{pipelineStatus?.stdout || 'No status output available.'}</pre>
+              <div className="pipeline-health-card">
+                <div className="pipeline-health-grid">
+                  <div>
+                    <span className="label-text">Status</span>
+                    <strong>{pipelineHealth.status ?? (pipelineStatus?.healthy ? 'healthy' : 'review')}</strong>
+                  </div>
+                  <div>
+                    <span className="label-text">Passed Checks</span>
+                    <strong>{pipelineHealth.pass ?? 'N/A'}</strong>
+                  </div>
+                  <div>
+                    <span className="label-text">Warnings</span>
+                    <strong>{pipelineHealth.warn ?? 'N/A'}</strong>
+                  </div>
+                  <div>
+                    <span className="label-text">Checked</span>
+                    <strong>{pipelineHealth.checkedAt ?? 'N/A'}</strong>
+                  </div>
+                </div>
+
+                {pipelineStatusLog ? (
+                  <details className="technical-log-details">
+                    <summary>Technical status output</summary>
+                    <pre>{pipelineStatusLog}</pre>
+                  </details>
+                ) : null}
+              </div>
             </section>
           </>
         ) : null}
