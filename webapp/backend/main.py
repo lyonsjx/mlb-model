@@ -161,8 +161,41 @@ DEFAULT_BANKROLL_SETTINGS = {
 DEFAULT_DASHBOARD_PREFERENCES = {
     "preferred_sportsbooks": [],
     "hide_unpreferred_books": False,
+    "strategy_mode": "balanced",
     "min_edge_pct": DEFAULT_MIN_EDGE,
     "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
+    "max_implied_probability_pct": None,
+}
+
+STRATEGY_PROFILES = {
+    "balanced": {
+        "label": "Balanced",
+        "description": "Current default gates for a reasonable pick count.",
+        "min_edge_pct": DEFAULT_MIN_EDGE,
+        "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
+        "max_implied_probability_pct": None,
+    },
+    "selective": {
+        "label": "Selective",
+        "description": "Backtest-led profile for fewer, higher-conviction picks.",
+        "min_edge_pct": 12.0,
+        "min_probability_pct": 65.0,
+        "max_implied_probability_pct": 58.0,
+    },
+    "aggressive": {
+        "label": "Aggressive",
+        "description": "More volume, still using positive blended-edge discipline.",
+        "min_edge_pct": 5.0,
+        "min_probability_pct": 50.0,
+        "max_implied_probability_pct": 62.0,
+    },
+    "custom": {
+        "label": "Custom",
+        "description": "Use the manually configured thresholds.",
+        "min_edge_pct": DEFAULT_MIN_EDGE,
+        "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
+        "max_implied_probability_pct": None,
+    },
 }
 
 
@@ -404,8 +437,10 @@ class BetLogUpdate(BaseModel):
 class DashboardPreferences(BaseModel):
     preferred_sportsbooks: list[str] = []
     hide_unpreferred_books: bool = False
+    strategy_mode: str = "balanced"
     min_edge_pct: float = DEFAULT_MIN_EDGE
     min_probability_pct: float = DEFAULT_MIN_RECOMMENDED_PROBABILITY
+    max_implied_probability_pct: float | None = None
 
 
 class PickStateUpdate(BaseModel):
@@ -601,11 +636,13 @@ def read_dashboard_preferences(username: str) -> dict[str, Any]:
     if not isinstance(preferred_books, list):
         preferred_books = []
 
-    return {
+    normalized = {
         **DEFAULT_DASHBOARD_PREFERENCES,
         **preferences,
         "preferred_sportsbooks": [str(book) for book in preferred_books if str(book).strip()],
     }
+    normalized["strategy_mode"] = normalize_strategy_mode(normalized.get("strategy_mode"))
+    return apply_strategy_profile_defaults(normalized)
 
 
 def save_dashboard_preferences(username: str, preferences: dict[str, Any]) -> None:
@@ -618,7 +655,38 @@ def save_dashboard_preferences(username: str, preferences: dict[str, Any]) -> No
             if str(book).strip()
         ],
     }
+    normalized_preferences["strategy_mode"] = normalize_strategy_mode(normalized_preferences.get("strategy_mode"))
+    normalized_preferences = apply_strategy_profile_defaults(normalized_preferences)
     save_json_artifact(username, "dashboard_preferences_json", "json", normalized_preferences)
+
+
+def normalize_strategy_mode(value: Any) -> str:
+    mode = str(value or "balanced").strip().lower()
+    return mode if mode in STRATEGY_PROFILES else "balanced"
+
+
+def apply_strategy_profile_defaults(preferences: dict[str, Any]) -> dict[str, Any]:
+    normalized = preferences.copy()
+    mode = normalize_strategy_mode(normalized.get("strategy_mode"))
+    normalized["strategy_mode"] = mode
+
+    if mode != "custom":
+        profile = STRATEGY_PROFILES[mode]
+        normalized["min_edge_pct"] = profile["min_edge_pct"]
+        normalized["min_probability_pct"] = profile["min_probability_pct"]
+        normalized["max_implied_probability_pct"] = profile["max_implied_probability_pct"]
+
+    return normalized
+
+
+def strategy_thresholds(preferences: dict[str, Any] | None = None) -> dict[str, Any]:
+    normalized = apply_strategy_profile_defaults({**DEFAULT_DASHBOARD_PREFERENCES, **(preferences or {})})
+    return {
+        "strategy_mode": normalize_strategy_mode(normalized.get("strategy_mode")),
+        "min_edge_pct": float(normalized.get("min_edge_pct") or 0),
+        "min_probability_pct": float(normalized.get("min_probability_pct") or 0),
+        "max_implied_probability_pct": clean_value(normalized.get("max_implied_probability_pct")),
+    }
 
 
 def read_pick_states(username: str) -> dict[str, str]:
@@ -1381,6 +1449,19 @@ def add_bet_sizing(picks_df: pd.DataFrame, settings: dict[str, Any]) -> pd.DataF
     return sized_df
 
 
+def format_american_odds(value: Any) -> str:
+    if value is None or pd.isna(value):
+        return "N/A"
+    odds = int(float(value))
+    return f"+{odds}" if odds > 0 else str(odds)
+
+
+def format_percent(value: Any) -> str:
+    if value is None or pd.isna(value):
+        return "N/A"
+    return f"{float(value):.1f}%"
+
+
 def pick_identity_key(row: pd.Series | dict[str, Any]) -> str:
     getter = row.get if isinstance(row, dict) else row.get
     return "|".join(
@@ -1455,8 +1536,73 @@ def add_pick_workflow_status(
     return working_df
 
 
-def build_watchlist_rows(edge_df: pd.DataFrame, username: str) -> list[dict[str, Any]]:
-    watch_df = build_watchlist_candidate_df(edge_df)
+def strategy_other_books(group: pd.DataFrame, best_index) -> str:
+    other_rows = group[group.index != best_index].copy()
+    if len(other_rows) == 0:
+        return ""
+
+    parts = []
+    for _, row in other_rows.sort_values("model_edge_pct", ascending=False).iterrows():
+        parts.append(
+            f"{row.get('sportsbook')} {format_american_odds(row.get('american_odds'))} "
+            f"edge {format_percent(row.get('model_edge_pct'))}"
+        )
+    return "; ".join(parts)
+
+
+def dedupe_strategy_pick_rows(candidate_df: pd.DataFrame) -> pd.DataFrame:
+    if len(candidate_df) == 0:
+        return candidate_df.copy()
+
+    group_columns = [
+        "game_date",
+        "batter_id",
+        "batter_name",
+        "team",
+        "opponent",
+        "market",
+        "line",
+    ]
+    available_group_columns = [column for column in group_columns if column in candidate_df.columns]
+    if not available_group_columns:
+        return candidate_df.sort_values("model_edge_pct", ascending=False).copy()
+
+    best_rows = []
+    for _, group in candidate_df.groupby(available_group_columns, dropna=False):
+        if "sportsbook" in group.columns:
+            unique_book_group = (
+                group.sort_values("model_edge_pct", ascending=False)
+                .drop_duplicates(subset=["sportsbook"], keep="first")
+                .copy()
+            )
+        else:
+            unique_book_group = group.sort_values("model_edge_pct", ascending=False).copy()
+
+        best_index = unique_book_group["model_edge_pct"].idxmax()
+        best_row = unique_book_group.loc[best_index].copy()
+        best_row["available_books_count"] = len(unique_book_group)
+        best_row["other_books"] = strategy_other_books(unique_book_group, best_index)
+        best_row["recommendation_tier"] = "Recommended"
+        best_rows.append(best_row)
+
+    if not best_rows:
+        return pd.DataFrame()
+
+    return pd.DataFrame(best_rows).sort_values("model_edge_pct", ascending=False).reset_index(drop=True)
+
+
+def build_strategy_recommendation_rows(edge_df: pd.DataFrame, preferences: dict[str, Any]) -> pd.DataFrame:
+    candidate_df = build_recommendation_candidate_df(edge_df, preferences)
+    output_df = dedupe_strategy_pick_rows(candidate_df)
+    if len(output_df) == 0:
+        return output_df
+    thresholds = strategy_thresholds(preferences)
+    output_df["strategy_mode"] = thresholds["strategy_mode"]
+    return output_df
+
+
+def build_watchlist_rows(edge_df: pd.DataFrame, username: str, preferences: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    watch_df = build_watchlist_candidate_df(edge_df, preferences)
     if len(watch_df) == 0:
         return []
 
@@ -1473,7 +1619,7 @@ def build_watchlist_rows(edge_df: pd.DataFrame, username: str) -> list[dict[str,
         dropna=False,
     ):
         best_row = group.sort_values("model_edge_pct", ascending=False).iloc[0].copy()
-        best_row["watchlist_reason"] = row_recommendation_block_reason(best_row) or "Manual review"
+        best_row["watchlist_reason"] = row_recommendation_block_reason(best_row, preferences) or "Manual review"
         best_row["recommendation_tier"] = "Watchlist"
         best_rows.append(best_row)
 
@@ -1531,8 +1677,8 @@ def latest_game_dates(edge_df: pd.DataFrame) -> set[str]:
     return {game_dates.max()}
 
 
-def build_watchlist_rows_with_fallback(edge_df: pd.DataFrame, username: str) -> list[dict[str, Any]]:
-    current_rows = build_watchlist_rows(edge_df, username)
+def build_watchlist_rows_with_fallback(edge_df: pd.DataFrame, username: str, preferences: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    current_rows = build_watchlist_rows(edge_df, username, preferences)
     if current_rows:
         return current_rows
 
@@ -1552,7 +1698,7 @@ def build_watchlist_rows_with_fallback(edge_df: pd.DataFrame, username: str) -> 
         return []
 
     fallback_df = pd.concat(fallback_frames, ignore_index=True)
-    fallback_rows = build_watchlist_rows(fallback_df, username)
+    fallback_rows = build_watchlist_rows(fallback_df, username, preferences)
     for row in fallback_rows:
         row["watchlist_source"] = "recent_same_date_snapshot"
     return fallback_rows
@@ -1673,10 +1819,11 @@ def preferred_probability_value(row: pd.Series):
     return row.get("calibrated_hit_probability_pct")
 
 
-def build_recommendation_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
+def build_recommendation_candidate_df(edge_df: pd.DataFrame, preferences: dict[str, Any] | None = None) -> pd.DataFrame:
     if len(edge_df) == 0:
         return edge_df.copy()
 
+    thresholds = strategy_thresholds(preferences)
     candidate_df = edge_df.copy()
     for column in [
         "model_edge_pct",
@@ -1689,12 +1836,18 @@ def build_recommendation_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
             candidate_df[column] = pd.to_numeric(candidate_df[column], errors="coerce")
 
     if "model_edge_pct" in candidate_df.columns:
-        candidate_df = candidate_df[candidate_df["model_edge_pct"] >= DEFAULT_MIN_EDGE].copy()
+        candidate_df = candidate_df[candidate_df["model_edge_pct"] >= thresholds["min_edge_pct"]].copy()
 
     probability_column = preferred_probability_column(candidate_df)
     if probability_column in candidate_df.columns:
         candidate_df = candidate_df[
-            candidate_df[probability_column] >= DEFAULT_MIN_RECOMMENDED_PROBABILITY
+            candidate_df[probability_column] >= thresholds["min_probability_pct"]
+        ].copy()
+
+    max_implied_probability = thresholds.get("max_implied_probability_pct")
+    if max_implied_probability is not None and "sportsbook_implied_probability_pct" in candidate_df.columns:
+        candidate_df = candidate_df[
+            candidate_df["sportsbook_implied_probability_pct"] <= float(max_implied_probability)
         ].copy()
 
     if "data_quality_flag" in candidate_df.columns:
@@ -1714,13 +1867,14 @@ def build_recommendation_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
     return candidate_df
 
 
-def build_watchlist_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
+def build_watchlist_candidate_df(edge_df: pd.DataFrame, preferences: dict[str, Any] | None = None) -> pd.DataFrame:
     if len(edge_df) == 0:
         return edge_df.copy()
 
     if not {"model_edge_pct", "sportsbook", "american_odds"}.issubset(edge_df.columns):
         return edge_df.iloc[0:0].copy()
 
+    thresholds = strategy_thresholds(preferences)
     watch_df = edge_df.copy()
     for column in [
         "model_edge_pct",
@@ -1734,12 +1888,18 @@ def build_watchlist_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
             watch_df[column] = pd.to_numeric(watch_df[column], errors="coerce")
 
     if "model_edge_pct" in watch_df.columns:
-        watch_df = watch_df[watch_df["model_edge_pct"] >= DEFAULT_MIN_EDGE].copy()
+        watch_df = watch_df[watch_df["model_edge_pct"] >= thresholds["min_edge_pct"]].copy()
 
     probability_column = preferred_probability_column(watch_df)
     if probability_column in watch_df.columns:
         watch_df = watch_df[
-            watch_df[probability_column] >= DEFAULT_MIN_RECOMMENDED_PROBABILITY
+            watch_df[probability_column] >= thresholds["min_probability_pct"]
+        ].copy()
+
+    max_implied_probability = thresholds.get("max_implied_probability_pct")
+    if max_implied_probability is not None and "sportsbook_implied_probability_pct" in watch_df.columns:
+        watch_df = watch_df[
+            watch_df["sportsbook_implied_probability_pct"] <= float(max_implied_probability)
         ].copy()
 
     if "event_matchup_matches_prediction" in watch_df.columns:
@@ -1747,7 +1907,7 @@ def build_watchlist_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
             watch_df["event_matchup_matches_prediction"].astype(str).str.lower().isin(["true", "1"])
         ].copy()
 
-    qualified_df = build_recommendation_candidate_df(watch_df)
+    qualified_df = build_recommendation_candidate_df(watch_df, preferences)
     if len(qualified_df) > 0 and {"game_date", "batter_id", "sportsbook", "american_odds"}.issubset(watch_df.columns):
         qualified_keys = set(
             qualified_df[["game_date", "batter_id", "sportsbook", "american_odds"]]
@@ -1765,14 +1925,24 @@ def build_watchlist_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
     return watch_df
 
 
-def row_recommendation_block_reason(row: pd.Series) -> str | None:
+def row_recommendation_block_reason(row: pd.Series, preferences: dict[str, Any] | None = None) -> str | None:
+    thresholds = strategy_thresholds(preferences)
     edge = pd.to_numeric(pd.Series([row.get("model_edge_pct")]), errors="coerce").iloc[0]
-    if pd.isna(edge) or float(edge) < DEFAULT_MIN_EDGE:
-        return f"Edge below {DEFAULT_MIN_EDGE:.0f}%"
+    if pd.isna(edge) or float(edge) < thresholds["min_edge_pct"]:
+        return f"Edge below {thresholds['min_edge_pct']:.0f}%"
 
     probability = pd.to_numeric(pd.Series([preferred_probability_value(row)]), errors="coerce").iloc[0]
-    if pd.isna(probability) or float(probability) < DEFAULT_MIN_RECOMMENDED_PROBABILITY:
-        return f"Blended probability below {DEFAULT_MIN_RECOMMENDED_PROBABILITY:.0f}%"
+    if pd.isna(probability) or float(probability) < thresholds["min_probability_pct"]:
+        return f"Blended probability below {thresholds['min_probability_pct']:.0f}%"
+
+    max_implied_probability = thresholds.get("max_implied_probability_pct")
+    implied_probability = pd.to_numeric(pd.Series([row.get("sportsbook_implied_probability_pct")]), errors="coerce").iloc[0]
+    if (
+        max_implied_probability is not None
+        and not pd.isna(implied_probability)
+        and float(implied_probability) > float(max_implied_probability)
+    ):
+        return f"Implied probability above {float(max_implied_probability):.0f}%"
 
     event_match = str(row.get("event_matchup_matches_prediction", "")).strip().lower()
     if event_match and event_match not in {"true", "1"}:
@@ -1792,7 +1962,7 @@ def row_recommendation_block_reason(row: pd.Series) -> str | None:
     return None
 
 
-def build_game_blocker_rows(edge_df: pd.DataFrame, limit: int = 5) -> list[dict[str, Any]]:
+def build_game_blocker_rows(edge_df: pd.DataFrame, limit: int = 5, preferences: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     if len(edge_df) == 0:
         return []
 
@@ -1827,49 +1997,60 @@ def build_game_blocker_rows(edge_df: pd.DataFrame, limit: int = 5) -> list[dict[
                 "model_edge_pct": clean_value(row.get("model_edge_pct")),
                 "raw_model_edge_pct": clean_value(row.get("raw_model_edge_pct")),
                 "data_quality_flag": clean_value(row.get("data_quality_flag")),
-                "block_reason": row_recommendation_block_reason(row) or "Qualified by recommendation gates",
+                "block_reason": row_recommendation_block_reason(row, preferences) or "Qualified by recommendation gates",
             }
         )
 
     return rows
 
 
-def recommendation_block_reason(edge_df: pd.DataFrame) -> str | None:
+def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, Any] | None = None) -> str | None:
     if len(edge_df) == 0:
         return None
 
+    thresholds = strategy_thresholds(preferences)
     working_df = edge_df.copy()
-    for column in ["model_edge_pct", "raw_model_edge_pct", "calibrated_hit_probability_pct", "blended_hit_probability_pct"]:
+    for column in ["model_edge_pct", "raw_model_edge_pct", "calibrated_hit_probability_pct", "blended_hit_probability_pct", "sportsbook_implied_probability_pct"]:
         if column in working_df.columns:
             working_df[column] = pd.to_numeric(working_df[column], errors="coerce")
 
     if "model_edge_pct" not in working_df.columns:
         return "Missing edge values"
 
-    positive_edge_df = working_df[working_df["model_edge_pct"] >= DEFAULT_MIN_EDGE].copy()
+    positive_edge_df = working_df[working_df["model_edge_pct"] >= thresholds["min_edge_pct"]].copy()
     if len(positive_edge_df) == 0:
-        return f"No rows at {DEFAULT_MIN_EDGE:.0f}%+ edge"
+        return f"No rows at {thresholds['min_edge_pct']:.0f}%+ edge"
 
     probability_column = preferred_probability_column(positive_edge_df)
     if probability_column in positive_edge_df.columns:
         probability_df = positive_edge_df[
-            positive_edge_df[probability_column] >= DEFAULT_MIN_RECOMMENDED_PROBABILITY
+            positive_edge_df[probability_column] >= thresholds["min_probability_pct"]
         ].copy()
         if len(probability_df) == 0:
-            return f"High-edge rows below {DEFAULT_MIN_RECOMMENDED_PROBABILITY:.0f}% blended probability"
+            return f"High-edge rows below {thresholds['min_probability_pct']:.0f}% blended probability"
     else:
         probability_df = positive_edge_df
 
-    if "data_quality_flag" in probability_df.columns:
-        quality_df = probability_df[
-            probability_df["data_quality_flag"].isin(["complete_matchup", "missing_pitcher_split"])
+    max_implied_probability = thresholds.get("max_implied_probability_pct")
+    if max_implied_probability is not None and "sportsbook_implied_probability_pct" in probability_df.columns:
+        implied_df = probability_df[
+            probability_df["sportsbook_implied_probability_pct"] <= float(max_implied_probability)
+        ].copy()
+        if len(implied_df) == 0:
+            return f"High-edge rows above {float(max_implied_probability):.0f}% implied probability"
+    else:
+        implied_df = probability_df
+
+    if "data_quality_flag" in implied_df.columns:
+        quality_df = implied_df[
+            implied_df["data_quality_flag"].isin(["complete_matchup", "missing_pitcher_split"])
         ].copy()
         if len(quality_df) == 0:
-            top_quality = probability_df["data_quality_flag"].value_counts(dropna=False).index[0]
+            top_quality = implied_df["data_quality_flag"].value_counts(dropna=False).index[0]
             quality_label = data_quality_label(top_quality) or "incomplete matchup data"
             return f"High-edge rows are watchlist only: {quality_label}"
     else:
-        quality_df = probability_df
+        quality_df = implied_df
 
     if "event_matchup_matches_prediction" in quality_df.columns:
         event_match_df = quality_df[
@@ -1897,6 +2078,7 @@ def build_games_summary(
     edge_df: pd.DataFrame,
     picks_df: pd.DataFrame,
     coverage_df: pd.DataFrame | None = None,
+    preferences: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     if len(edge_df) == 0 or "team" not in edge_df.columns or "opponent" not in edge_df.columns:
         return []
@@ -1944,8 +2126,8 @@ def build_games_summary(
             }
             matchup_edge_df = edge_working_df[edge_working_df["matchup"].isin(matchup_keys)].copy()
             matchup_picks_df = picks_working_df[picks_working_df["matchup"].isin(matchup_keys)].copy()
-            candidate_df = build_recommendation_candidate_df(matchup_edge_df)
-            watchlist_df = build_watchlist_candidate_df(matchup_edge_df)
+            candidate_df = build_recommendation_candidate_df(matchup_edge_df, preferences)
+            watchlist_df = build_watchlist_candidate_df(matchup_edge_df, preferences)
 
             if len(matchup_edge_df) == 0 and len(matchup_picks_df) == 0:
                 continue
@@ -1956,10 +2138,10 @@ def build_games_summary(
                     "recommended_picks": int(len(matchup_picks_df)),
                     "recommendation_candidate_rows": int(len(candidate_df)),
                     "watchlist_rows": int(len(watchlist_df)),
-                    "recommendation_block_reason": recommendation_block_reason(matchup_edge_df)
+                    "recommendation_block_reason": recommendation_block_reason(matchup_edge_df, preferences)
                     if len(matchup_picks_df) == 0
                     else None,
-                    "top_edge_rows": build_game_blocker_rows(matchup_edge_df),
+                    "top_edge_rows": build_game_blocker_rows(matchup_edge_df, preferences=preferences),
                     "edge_rows": int(len(matchup_edge_df)),
                     "first_pitch_time_utc": clean_value(coverage_row.get("first_pitch_time_utc")),
                     "max_edge_pct": clean_value(matchup_edge_df["model_edge_pct"].max())
@@ -1978,18 +2160,18 @@ def build_games_summary(
     for matchup in sorted(edge_working_df["matchup"].dropna().unique().tolist()):
         matchup_edge_df = edge_working_df[edge_working_df["matchup"] == matchup].copy()
         matchup_picks_df = picks_working_df[picks_working_df["matchup"] == matchup].copy()
-        candidate_df = build_recommendation_candidate_df(matchup_edge_df)
-        watchlist_df = build_watchlist_candidate_df(matchup_edge_df)
+        candidate_df = build_recommendation_candidate_df(matchup_edge_df, preferences)
+        watchlist_df = build_watchlist_candidate_df(matchup_edge_df, preferences)
         rows.append(
             {
                 "matchup": matchup,
                 "recommended_picks": int(len(matchup_picks_df)),
                 "recommendation_candidate_rows": int(len(candidate_df)),
                 "watchlist_rows": int(len(watchlist_df)),
-                "recommendation_block_reason": recommendation_block_reason(matchup_edge_df)
+                "recommendation_block_reason": recommendation_block_reason(matchup_edge_df, preferences)
                 if len(matchup_picks_df) == 0
                 else None,
-                "top_edge_rows": build_game_blocker_rows(matchup_edge_df),
+                "top_edge_rows": build_game_blocker_rows(matchup_edge_df, preferences=preferences),
                 "edge_rows": int(len(matchup_edge_df)),
                 "first_pitch_time_utc": first_pitch_lookup.get(matchup),
                 "max_edge_pct": clean_value(matchup_edge_df["model_edge_pct"].max()) if "model_edge_pct" in matchup_edge_df.columns else None,
@@ -2070,7 +2252,10 @@ def recommended_picks(request: Request = None):
     preferences = read_dashboard_preferences(username)
     pick_states = read_pick_states(username)
     bet_log_df = read_bet_log(username)
-    picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
+    edge_df = read_csv(LATEST_FILES["edge_report_csv"])
+    picks_df = build_strategy_recommendation_rows(edge_df, preferences)
+    if len(picks_df) == 0 and len(edge_df) == 0:
+        picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
     picks_df = add_bet_sizing(picks_df, settings)
     picks_df = add_pick_workflow_status(
         picks_df,
@@ -2084,9 +2269,12 @@ def recommended_picks(request: Request = None):
         normalized_books = {str(book).lower() for book in preferred_books}
         picks_df = picks_df[picks_df["sportsbook"].astype(str).str.lower().isin(normalized_books)].copy()
 
-    edge_df = read_csv(LATEST_FILES["edge_report_csv"])
-    watchlist_rows = build_watchlist_rows_with_fallback(edge_df, username)
-    return {"rows": dataframe_to_records(picks_df), "watchlist_rows": watchlist_rows}
+    watchlist_rows = build_watchlist_rows_with_fallback(edge_df, username, preferences)
+    return {
+        "rows": dataframe_to_records(picks_df),
+        "watchlist_rows": watchlist_rows,
+        "strategy": strategy_thresholds(preferences),
+    }
 
 
 @app.get("/api/preferences")
@@ -2100,6 +2288,7 @@ def preferences(request: Request = None):
                 for book in read_csv(LATEST_FILES["edge_report_csv"]).get("sportsbook", pd.Series(dtype=str)).dropna().unique().tolist()
             ]
         ),
+        "strategy_profiles": STRATEGY_PROFILES,
         "password_management": "Dashboard passwords are controlled by Railway environment variables.",
     }
 
@@ -2144,14 +2333,18 @@ def player_options():
 @app.get("/api/todays-games")
 def todays_games(request: Request = None):
     username = current_username(request)
-    picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
+    preferences = read_dashboard_preferences(username)
     edge_df = read_csv(LATEST_FILES["edge_report_csv"])
+    picks_df = build_strategy_recommendation_rows(edge_df, preferences)
+    if len(picks_df) == 0 and len(edge_df) == 0:
+        picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
     coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
     return {
-        "summary": build_games_summary(edge_df, picks_df, coverage_df),
+        "summary": build_games_summary(edge_df, picks_df, coverage_df, preferences),
         "recommended_picks": dataframe_to_records(picks_df),
-        "watchlist_rows": build_watchlist_rows_with_fallback(edge_df, username),
+        "watchlist_rows": build_watchlist_rows_with_fallback(edge_df, username, preferences),
         "edge_rows": dataframe_to_records(edge_df),
+        "strategy": strategy_thresholds(preferences),
     }
 
 
@@ -2639,8 +2832,12 @@ def report_markdown(report_name: str):
 def overview(request: Request = None):
     username = current_username(request)
     settings = read_bankroll_settings(username)
-    picks_df = add_bet_sizing(read_csv(LATEST_FILES["recommended_picks_csv"]), settings)
+    preferences = read_dashboard_preferences(username)
     edge_df = read_csv(LATEST_FILES["edge_report_csv"])
+    picks_df = build_strategy_recommendation_rows(edge_df, preferences)
+    if len(picks_df) == 0 and len(edge_df) == 0:
+        picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
+    picks_df = add_bet_sizing(picks_df, settings)
     calibration_df = read_csv(LATEST_FILES["calibration_history_csv"])
     coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
     bet_log_df = read_bet_log(username)
@@ -2659,7 +2856,7 @@ def overview(request: Request = None):
         "max_edge_pct": sanitize_for_json(clean_value(picks_df["model_edge_pct"].max())) if len(picks_df) and "model_edge_pct" in picks_df.columns else None,
         "avg_edge_pct": sanitize_for_json(clean_value(picks_df["model_edge_pct"].mean())) if len(picks_df) and "model_edge_pct" in picks_df.columns else None,
         "top_picks": dataframe_to_records(picks_df.sort_values("model_edge_pct", ascending=False).head(6)) if len(picks_df) else [],
-        "games_summary": build_games_summary(edge_df, picks_df, coverage_df),
+        "games_summary": build_games_summary(edge_df, picks_df, coverage_df, preferences),
         "bet_summary": summarize_bet_log(bet_log_df),
         "bankroll": build_bankroll_payload(username),
         "calibration_summary": calibration_summary,

@@ -287,13 +287,22 @@ export type FileStatusPayload = {
 export type DashboardPreferences = {
   preferred_sportsbooks: string[]
   hide_unpreferred_books: boolean
+  strategy_mode: string
   min_edge_pct: number
   min_probability_pct: number
+  max_implied_probability_pct?: number | null
 }
 
 export type PreferencesPayload = {
   preferences: DashboardPreferences
   available_sportsbooks: string[]
+  strategy_profiles?: Record<string, {
+    label: string
+    description: string
+    min_edge_pct: number
+    min_probability_pct: number
+    max_implied_probability_pct?: number | null
+  }>
   password_management: string
 }
 

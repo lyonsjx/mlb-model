@@ -32,6 +32,9 @@ export default function RecommendedPicksPage({
   const [selectedSportsbook, setSelectedSportsbook] = useState('All')
   const [minEdge, setMinEdge] = useState(preferences?.min_edge_pct ?? 0)
   const [minProbability, setMinProbability] = useState(preferences?.min_probability_pct ?? 0)
+  const [maxImpliedProbability, setMaxImpliedProbability] = useState<number | null>(
+    preferences?.max_implied_probability_pct ?? null,
+  )
   const [showRawTable, setShowRawTable] = useState(false)
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
@@ -53,6 +56,7 @@ export default function RecommendedPicksPage({
     )
     .filter((pick) => (pick.model_edge_pct ?? -999) >= minEdge)
     .filter((pick) => (pickProbability(pick) ?? -999) >= minProbability)
+    .filter((pick) => maxImpliedProbability === null || (pick.sportsbook_implied_probability_pct ?? 999) <= maxImpliedProbability)
     .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
 
   const filteredWatchlist = watchlistPicks
@@ -66,6 +70,7 @@ export default function RecommendedPicksPage({
     )
     .filter((pick) => (pick.model_edge_pct ?? -999) >= minEdge)
     .filter((pick) => (pickProbability(pick) ?? -999) >= minProbability)
+    .filter((pick) => maxImpliedProbability === null || (pick.sportsbook_implied_probability_pct ?? 999) <= maxImpliedProbability)
     .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
 
   const avgEdge = filteredPicks.length
@@ -91,7 +96,12 @@ export default function RecommendedPicksPage({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setMinEdge(preferences?.min_edge_pct ?? 0)
     setMinProbability(preferences?.min_probability_pct ?? 0)
+    setMaxImpliedProbability(preferences?.max_implied_probability_pct ?? null)
   }, [preferences])
+
+  const strategyLabel = preferences?.strategy_mode
+    ? preferences.strategy_mode.charAt(0).toUpperCase() + preferences.strategy_mode.slice(1)
+    : 'Balanced'
 
   async function updatePickStatus(pick: PickRow, status: string) {
     if (!pick.pick_key) return
@@ -147,6 +157,7 @@ export default function RecommendedPicksPage({
               setSelectedSportsbook('All')
               setMinEdge(preferences?.min_edge_pct ?? 0)
               setMinProbability(preferences?.min_probability_pct ?? 0)
+              setMaxImpliedProbability(preferences?.max_implied_probability_pct ?? null)
             }}
           >
             <RotateCcw size={16} />
@@ -202,7 +213,28 @@ export default function RecommendedPicksPage({
               onChange={(event) => setMinProbability(Number(event.target.value))}
             />
           </label>
+
+          <label className="filter-control">
+            <span>
+              Max implied probability: {maxImpliedProbability === null ? 'Any' : `${maxImpliedProbability.toFixed(0)}%`}
+            </span>
+            <input
+              type="range"
+              min="45"
+              max="75"
+              step="1"
+              value={maxImpliedProbability ?? 75}
+              onChange={(event) => {
+                const value = Number(event.target.value)
+                setMaxImpliedProbability(value >= 75 ? null : value)
+              }}
+            />
+          </label>
         </div>
+        <p className="muted">
+          Strategy mode: {strategyLabel}. Current gates use blend edge {minEdge.toFixed(1)}%+, blended probability {minProbability.toFixed(0)}%+
+          {maxImpliedProbability === null ? ', with no implied-probability cap.' : `, and implied probability ${maxImpliedProbability.toFixed(0)}% or lower.`}
+        </p>
       </section>
 
       <section className="panel">

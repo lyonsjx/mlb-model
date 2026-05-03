@@ -12,8 +12,10 @@ export default function SettingsPage({
 }) {
   const [selectedBooks, setSelectedBooks] = useState<string[]>([])
   const [hideUnpreferred, setHideUnpreferred] = useState(false)
+  const [strategyMode, setStrategyMode] = useState('balanced')
   const [minEdge, setMinEdge] = useState(3)
   const [minProbability, setMinProbability] = useState(55)
+  const [maxImpliedProbability, setMaxImpliedProbability] = useState<number | ''>('')
   const [message, setMessage] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
 
@@ -22,8 +24,10 @@ export default function SettingsPage({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedBooks(preferencesPayload.preferences.preferred_sportsbooks ?? [])
     setHideUnpreferred(preferencesPayload.preferences.hide_unpreferred_books ?? false)
+    setStrategyMode(preferencesPayload.preferences.strategy_mode ?? 'balanced')
     setMinEdge(preferencesPayload.preferences.min_edge_pct ?? 3)
     setMinProbability(preferencesPayload.preferences.min_probability_pct ?? 55)
+    setMaxImpliedProbability(preferencesPayload.preferences.max_implied_probability_pct ?? '')
   }, [preferencesPayload])
 
   function toggleBook(book: string) {
@@ -42,8 +46,10 @@ export default function SettingsPage({
         body: JSON.stringify({
           preferred_sportsbooks: selectedBooks,
           hide_unpreferred_books: hideUnpreferred,
+          strategy_mode: strategyMode,
           min_edge_pct: minEdge,
           min_probability_pct: minProbability,
+          max_implied_probability_pct: maxImpliedProbability === '' ? null : maxImpliedProbability,
         }),
       })
       if (!response.ok) {
@@ -59,6 +65,18 @@ export default function SettingsPage({
   }
 
   const availableBooks = preferencesPayload?.available_sportsbooks ?? []
+  const strategyProfiles = preferencesPayload?.strategy_profiles ?? {}
+  const activeStrategyProfile = strategyProfiles[strategyMode]
+
+  function selectStrategyMode(mode: string) {
+    setStrategyMode(mode)
+    const profile = strategyProfiles[mode]
+    if (profile && mode !== 'custom') {
+      setMinEdge(profile.min_edge_pct)
+      setMinProbability(profile.min_probability_pct)
+      setMaxImpliedProbability(profile.max_implied_probability_pct ?? '')
+    }
+  }
 
   return (
     <>
@@ -78,18 +96,57 @@ export default function SettingsPage({
 
         <div className="filter-grid">
           <label className="filter-control">
-            <span>Default minimum edge %</span>
-            <input type="number" step="0.5" value={minEdge} onChange={(event) => setMinEdge(Number(event.target.value))} />
+            <span>Strategy mode</span>
+            <select value={strategyMode} onChange={(event) => selectStrategyMode(event.target.value)}>
+              {Object.entries(strategyProfiles).map(([mode, profile]) => (
+                <option key={mode} value={mode}>
+                  {profile.label}
+                </option>
+              ))}
+            </select>
           </label>
           <label className="filter-control">
-            <span>Default minimum model probability %</span>
-            <input type="number" step="1" value={minProbability} onChange={(event) => setMinProbability(Number(event.target.value))} />
+            <span>Default minimum edge %</span>
+            <input
+              type="number"
+              step="0.5"
+              value={minEdge}
+              disabled={strategyMode !== 'custom'}
+              onChange={(event) => setMinEdge(Number(event.target.value))}
+            />
+          </label>
+          <label className="filter-control">
+            <span>Default minimum blended probability %</span>
+            <input
+              type="number"
+              step="1"
+              value={minProbability}
+              disabled={strategyMode !== 'custom'}
+              onChange={(event) => setMinProbability(Number(event.target.value))}
+            />
+          </label>
+          <label className="filter-control">
+            <span>Max implied probability %</span>
+            <input
+              type="number"
+              step="1"
+              placeholder="Any"
+              value={maxImpliedProbability}
+              disabled={strategyMode !== 'custom'}
+              onChange={(event) => setMaxImpliedProbability(event.target.value === '' ? '' : Number(event.target.value))}
+            />
           </label>
           <label className="filter-control checkbox-control">
             <span>Only show preferred books</span>
             <input type="checkbox" checked={hideUnpreferred} onChange={(event) => setHideUnpreferred(event.target.checked)} />
           </label>
         </div>
+        {activeStrategyProfile ? (
+          <p className="muted">
+            {activeStrategyProfile.description} Gates: edge {minEdge.toFixed(1)}%+, probability {minProbability.toFixed(0)}%+
+            {maxImpliedProbability === '' ? ', any implied probability.' : `, implied ${Number(maxImpliedProbability).toFixed(0)}% or lower.`}
+          </p>
+        ) : null}
 
         <div className="book-chip-grid">
           {availableBooks.map((book) => (
