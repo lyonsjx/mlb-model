@@ -2427,8 +2427,9 @@ def generate_picks(target_date: str | None = None):
         [
             "--date",
             run_date,
+            "--skip-db-update",
         ],
-        {"date": run_date},
+        {"date": run_date, "skip_db_update": True},
     )
 
     return {

@@ -95,15 +95,14 @@ print(f"Evaluating yesterday's batter hit predictions: {yesterday}")
 print("=" * 80)
 
 if yesterday_edge_report.exists():
-    subprocess.run(
+    run_optional_step(
+        f"Evaluating yesterday's batter hit predictions: {yesterday}",
         [
             sys.executable,
             str(project_root / "scripts/evaluate_batter_hit_predictions.py"),
             "--date",
             yesterday,
         ],
-        cwd=project_root,
-        check=True,
     )
 else:
     print(f"Skipping evaluation. Odds edge report not found: {yesterday_edge_report}")
