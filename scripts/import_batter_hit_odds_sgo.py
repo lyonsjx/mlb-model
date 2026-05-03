@@ -99,6 +99,16 @@ def get_api_key():
     return api_key
 
 
+def api_key_fingerprint(api_key):
+    """
+    Returns a safe short fingerprint for logs without exposing the full key.
+    """
+    if not api_key:
+        return "none"
+
+    return f"{api_key[:4]}...{api_key[-4:]}"
+
+
 def parse_iso_datetime(value):
     """
     Parses an ISO datetime string into a timezone-aware datetime.

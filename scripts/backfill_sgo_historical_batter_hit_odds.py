@@ -16,6 +16,7 @@ from scripts.backfill_statcast_history import fetch_regular_season_dates_for_sea
 from scripts.import_batter_hit_odds_sgo import (
     DEFAULT_LEAGUE,
     DEFAULT_ODD_ID,
+    api_key_fingerprint,
     get_all_events,
     get_api_key,
     parse_batter_hit_odds_from_events,
@@ -161,6 +162,7 @@ def backfill_historical_sgo_odds(args) -> pd.DataFrame:
         print(f"Date span: {dates[0]} to {dates[-1]}")
     print(f"Output dir: {output_dir}")
     print(f"Dry run: {args.dry_run}")
+    print(f"API key fingerprint: {api_key_fingerprint(api_key)}")
     print()
 
     for game_date in dates:
