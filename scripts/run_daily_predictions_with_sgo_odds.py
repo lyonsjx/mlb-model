@@ -98,6 +98,8 @@ def run_daily_predictions_with_sgo_odds(prediction_date, include_live_odds, min_
     if include_live_odds:
         import_odds_command.append("--include-live-odds")
 
+    import_odds_command.append("--write-snapshot")
+
     run_step(
         "3. Import SportsGameOdds batter hit odds",
         import_odds_command,

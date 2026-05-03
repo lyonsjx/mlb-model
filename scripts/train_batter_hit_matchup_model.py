@@ -4,6 +4,7 @@ import sys
 
 import joblib
 import pandas as pd
+from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, brier_score_loss, classification_report, log_loss
@@ -22,6 +23,12 @@ from backend.db import engine
 parser = argparse.ArgumentParser()
 parser.add_argument("--start-date", default=None, help="Optional training start date in YYYY-MM-DD format.")
 parser.add_argument("--end-date", default=None, help="Optional training end date in YYYY-MM-DD format.")
+parser.add_argument(
+    "--model-family",
+    choices=["hist_gradient_boosting", "logistic_regression"],
+    default="hist_gradient_boosting",
+    help="Production model family. Defaults to hist_gradient_boosting based on the model-family backtest.",
+)
 args = parser.parse_args()
 
 date_filters = []
@@ -366,26 +373,48 @@ print(f"Training date range: {train_df['game_date'].min()} to {train_df['game_da
 print(f"Testing date range: {test_df['game_date'].min()} to {test_df['game_date'].max()}")
 print()
 
-model = Pipeline(
-    steps=[
-        ("imputer", SimpleImputer(strategy="median")),
-        ("scaler", StandardScaler()),
-        ("classifier", LogisticRegression(max_iter=1000)),
-    ]
-)
+def build_model(model_family):
+    if model_family == "hist_gradient_boosting":
+        return Pipeline(
+            steps=[
+                ("imputer", SimpleImputer(strategy="median")),
+                (
+                    "classifier",
+                    HistGradientBoostingClassifier(
+                        max_iter=150,
+                        learning_rate=0.04,
+                        random_state=42,
+                    ),
+                ),
+            ]
+        )
+
+    return Pipeline(
+        steps=[
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler()),
+            ("classifier", LogisticRegression(max_iter=1000)),
+        ]
+    )
+
+
+model = build_model(args.model_family)
 
 model.fit(X_train, y_train)
 
 predictions = model.predict(X_test)
 predicted_probabilities = model.predict_proba(X_test)[:, 1]
 
-calibrated_model = CalibratedClassifierCV(
-    estimator=model,
-    method="sigmoid",
-    cv=5,
-)
+if args.model_family == "hist_gradient_boosting":
+    calibrated_model = model
+else:
+    calibrated_model = CalibratedClassifierCV(
+        estimator=model,
+        method="sigmoid",
+        cv=5,
+    )
 
-calibrated_model.fit(X_train, y_train)
+    calibrated_model.fit(X_train, y_train)
 
 calibrated_predictions = calibrated_model.predict(X_test)
 calibrated_probabilities = calibrated_model.predict_proba(X_test)[:, 1]
@@ -414,6 +443,7 @@ print()
 
 print("Combined matchup model evaluation")
 print("=" * 60)
+print(f"Model family: {args.model_family}")
 print(f"Model accuracy: {accuracy:.4f}")
 print(f"Model Brier score: {brier:.4f}")
 print(f"Model log loss: {loss:.4f}")
@@ -524,6 +554,7 @@ joblib.dump(
         "calibrated_model": calibrated_model,
         "feature_columns": feature_columns,
         "target_column": target_column,
+        "model_family": args.model_family,
     },
     output_path,
 )

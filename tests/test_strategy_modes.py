@@ -15,8 +15,8 @@ class StrategyModeTest(unittest.TestCase):
     def test_selective_strategy_uses_backtest_thresholds(self):
         thresholds = strategy_thresholds({"strategy_mode": "selective"})
 
-        self.assertEqual(thresholds["min_edge_pct"], 12.0)
-        self.assertEqual(thresholds["min_probability_pct"], 65.0)
+        self.assertEqual(thresholds["min_edge_pct"], 9.0)
+        self.assertEqual(thresholds["min_probability_pct"], 50.0)
         self.assertEqual(thresholds["max_implied_probability_pct"], 58.0)
 
     def test_strategy_filter_applies_edge_probability_and_implied_cap(self):
@@ -43,8 +43,8 @@ class StrategyModeTest(unittest.TestCase):
                     "missing_pitcher_features": False,
                 },
                 {
-                    "batter_name": "Too Low Probability",
-                    "model_edge_pct": 12.5,
+                    "batter_name": "Too Low Edge",
+                    "model_edge_pct": 8.5,
                     "blended_hit_probability_pct": 64.0,
                     "sportsbook_implied_probability_pct": 55.0,
                     "data_quality_flag": "complete_matchup",

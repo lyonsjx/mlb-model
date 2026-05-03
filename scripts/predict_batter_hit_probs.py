@@ -27,6 +27,7 @@ model_bundle = joblib.load(model_path)
 model = model_bundle["model"]
 calibrated_model = model_bundle["calibrated_model"]
 feature_columns = model_bundle["feature_columns"]
+model_family = model_bundle.get("model_family", "unknown")
 
 REPORT_COLUMNS = [
     "game_date",
@@ -442,6 +443,7 @@ def predict_batter_hit_probabilities(prediction_date):
 
     print("Loaded prediction rows from daily_lineups.")
     print(f"Prediction date: {prediction_date}")
+    print(f"Model family: {model_family}")
     print(f"Rows: {len(df)}")
     print()
 

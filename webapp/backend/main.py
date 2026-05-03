@@ -171,24 +171,24 @@ DEFAULT_DASHBOARD_PREFERENCES = {
 STRATEGY_PROFILES = {
     "balanced": {
         "label": "Balanced",
-        "description": "Current default gates for a reasonable pick count.",
+        "description": "Report-tuned default: positive edge with a modest chalk cap.",
         "min_edge_pct": DEFAULT_MIN_EDGE,
         "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
-        "max_implied_probability_pct": None,
+        "max_implied_probability_pct": 62.0,
     },
     "selective": {
         "label": "Selective",
-        "description": "Backtest-led profile for fewer, higher-conviction picks.",
-        "min_edge_pct": 12.0,
-        "min_probability_pct": 65.0,
+        "description": "Backtest-led profile for fewer, stronger price-dislocation picks.",
+        "min_edge_pct": 9.0,
+        "min_probability_pct": 50.0,
         "max_implied_probability_pct": 58.0,
     },
     "aggressive": {
         "label": "Aggressive",
-        "description": "More volume, still using positive blended-edge discipline.",
-        "min_edge_pct": 5.0,
+        "description": "More volume while still avoiding high-chalk rows.",
+        "min_edge_pct": 3.0,
         "min_probability_pct": 50.0,
-        "max_implied_probability_pct": 62.0,
+        "max_implied_probability_pct": 65.0,
     },
     "custom": {
         "label": "Custom",
