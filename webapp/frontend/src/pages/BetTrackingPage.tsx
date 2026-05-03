@@ -32,6 +32,7 @@ type BetIdentityInput = {
   batterId?: string | number | null
   batterName?: string | null
   team?: string | null
+  opponent?: string | null
   sportsbook?: string | null
   market?: string | null
   line?: string | number | null
@@ -71,6 +72,25 @@ function betIdentity({
     normalizeIdentityText(market ?? 'over_hits', { lower: true }),
     normalizeIdentityNumber(line, 0.5),
     normalizeIdentityNumber(americanOdds, 0),
+  ].join('|')
+}
+
+function betMatchIdentity({
+  gameDate,
+  batterId,
+  batterName,
+  team,
+  opponent,
+  market,
+  line,
+}: BetIdentityInput) {
+  return [
+    normalizeIdentityText(gameDate),
+    batterId ? normalizeIdentityText(batterId) : normalizeIdentityText(batterName, { lower: true }),
+    normalizeIdentityText(team, { upper: true }),
+    normalizeIdentityText(opponent, { upper: true }),
+    normalizeIdentityText(market ?? 'over_hits', { lower: true }),
+    normalizeIdentityNumber(line, 0.5),
   ].join('|')
 }
 
@@ -168,15 +188,14 @@ export default function BetTrackingPage({
     () =>
       new Set(
         betRows.map((bet) =>
-          betIdentity({
+          betMatchIdentity({
             gameDate: bet.game_date,
             batterId: bet.batter_id,
             batterName: bet.batter_name,
             team: bet.team,
-            sportsbook: bet.sportsbook,
+            opponent: bet.opponent,
             market: bet.market,
             line: bet.line,
-            americanOdds: bet.american_odds,
           }),
         ),
       ),
@@ -188,15 +207,14 @@ export default function BetTrackingPage({
       picks.filter(
         (pick) =>
           !loggedBetKeys.has(
-            betIdentity({
+            betMatchIdentity({
               gameDate: pick.game_date,
               batterId: pick.batter_id,
               batterName: pick.batter_name,
               team: pick.team,
-              sportsbook: pick.sportsbook,
+              opponent: pick.opponent,
               market: pick.market,
               line: pick.line,
-              americanOdds: pick.american_odds,
             }),
           ),
       ),
@@ -206,15 +224,14 @@ export default function BetTrackingPage({
     () =>
       picks.filter((pick) =>
         loggedBetKeys.has(
-          betIdentity({
+          betMatchIdentity({
             gameDate: pick.game_date,
             batterId: pick.batter_id,
             batterName: pick.batter_name,
             team: pick.team,
-            sportsbook: pick.sportsbook,
+            opponent: pick.opponent,
             market: pick.market,
             line: pick.line,
-            americanOdds: pick.american_odds,
           }),
         ),
       ),
@@ -431,15 +448,14 @@ export default function BetTrackingPage({
         strategy_mode: 'manual',
       }
 
-      const rowKey = betIdentity({
+      const rowKey = betMatchIdentity({
         gameDate: row.game_date,
         batterId: row.batter_id,
         batterName: row.batter_name,
         team: row.team,
-        sportsbook: row.sportsbook,
+        opponent: row.opponent,
         market: row.market,
         line: row.line,
-        americanOdds: row.american_odds,
       })
 
       if (loggedBetKeys.has(rowKey)) {
@@ -517,30 +533,28 @@ export default function BetTrackingPage({
 
       const duplicateRows = rows.filter((row) =>
         existingKeys.has(
-          betIdentity({
+          betMatchIdentity({
             gameDate: row.game_date,
             batterId: row.batter_id,
             batterName: row.batter_name,
             team: row.team,
-            sportsbook: row.sportsbook,
+            opponent: row.opponent,
             market: row.market,
             line: row.line,
-            americanOdds: row.american_odds,
           }),
         ),
       )
       const rowsToAdd = rows.filter(
         (row) =>
           !existingKeys.has(
-            betIdentity({
+            betMatchIdentity({
               gameDate: row.game_date,
               batterId: row.batter_id,
               batterName: row.batter_name,
               team: row.team,
-              sportsbook: row.sportsbook,
+              opponent: row.opponent,
               market: row.market,
               line: row.line,
-              americanOdds: row.american_odds,
             }),
           ),
       )

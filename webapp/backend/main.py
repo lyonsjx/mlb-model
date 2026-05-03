@@ -1489,6 +1489,22 @@ def bet_log_identity_key(row: pd.Series | dict[str, Any]) -> str:
     )
 
 
+def bet_log_matchup_key(row: pd.Series | dict[str, Any]) -> str:
+    getter = row.get if isinstance(row, dict) else row.get
+    batter_value = clean_value(getter("batter_id")) or clean_value(getter("batter_name")) or ""
+    line_value = pd.to_numeric(pd.Series([getter("line")]), errors="coerce").iloc[0]
+    return "|".join(
+        [
+            str(clean_value(getter("game_date")) or ""),
+            str(batter_value),
+            str(clean_value(getter("team")) or ""),
+            str(clean_value(getter("opponent")) or ""),
+            str(clean_value(getter("market")) or "over_hits"),
+            str(0.5 if pd.isna(line_value) or float(line_value) == 0 else float(line_value)),
+        ]
+    )
+
+
 def summarize_bet_log(df: pd.DataFrame) -> dict[str, Any]:
     if len(df) == 0:
         return {
@@ -3531,11 +3547,11 @@ def add_bets(payload: BetLogUpdate, request: Request = None):
     existing_df = normalize_bet_log_df(read_bet_log(username))
     new_df = normalize_bet_log_df(pd.DataFrame([row.model_dump() for row in payload.rows]))
 
-    existing_keys = {bet_log_identity_key(row) for _, row in existing_df.iterrows()}
+    existing_keys = {bet_log_matchup_key(row) for _, row in existing_df.iterrows()}
     rows_to_add = []
     skipped_duplicate_rows = 0
     for _, row in new_df.iterrows():
-        row_key = bet_log_identity_key(row)
+        row_key = bet_log_matchup_key(row)
         if row_key in existing_keys:
             skipped_duplicate_rows += 1
             continue
