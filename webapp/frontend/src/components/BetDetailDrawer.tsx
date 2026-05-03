@@ -13,6 +13,14 @@ function strategyLabel(value?: string | null) {
     .join(' ')
 }
 
+function formatDetailValue(value?: string | number | null) {
+  if (value === null || value === undefined || value === '') return 'Unknown'
+  return String(value)
+    .replace(/_/g, ' ')
+    .replace(/\band\b/gi, '&')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
 export default function BetDetailDrawer({
   bet,
   onClose,
@@ -37,8 +45,9 @@ export default function BetDetailDrawer({
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
       <aside className="detail-drawer" role="dialog" aria-modal="true" aria-label="Bet details" onClick={(event) => event.stopPropagation()}>
-        <div className="drawer-header">
-          <div>
+        <div className="drawer-header drawer-hero">
+          <div className="drawer-title-block">
+            <span className={bet.status === 'Settled' ? 'status-badge ok' : 'status-badge warn'}>{bet.status}</span>
             <h2>Bet Details</h2>
             <p className="team-matchup-inline">
               <PlayerIdentity playerId={bet.batter_id} name={bet.batter_name} />
@@ -72,7 +81,7 @@ export default function BetDetailDrawer({
 
         {hasModelAudit ? (
           <div className="drawer-section">
-          <h3>Model Details</h3>
+            <h3>Model Details</h3>
             <div className="drawer-list">
               <div><span>Blended probability</span><strong>{formatPercent(modelBet.blended_hit_probability_pct ?? modelBet.calibrated_hit_probability_pct)}</strong></div>
               <div><span>Model probability</span><strong>{formatPercent(modelBet.calibrated_hit_probability_pct)}</strong></div>
@@ -80,7 +89,7 @@ export default function BetDetailDrawer({
               <div><span>Blend edge</span><strong>{formatPercent(modelBet.model_edge_pct)}</strong></div>
               <div><span>Raw edge</span><strong>{formatPercent(modelBet.raw_model_edge_pct)}</strong></div>
               <div><span>Actual hits</span><strong>{modelBet.actual_hits ?? 'Unknown'}</strong></div>
-              <div><span>Data status</span><strong>{modelBet.data_quality_flag ?? 'Unknown'}</strong></div>
+              <div><span>Data status</span><strong>{formatDetailValue(modelBet.data_quality_flag)}</strong></div>
             </div>
           </div>
         ) : (

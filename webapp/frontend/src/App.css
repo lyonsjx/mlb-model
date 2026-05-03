@@ -1167,6 +1167,46 @@ h3 {
   font-weight: 720;
 }
 
+.bet-log-date-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(135deg, rgba(37, 99, 235, 0.07), rgba(255, 255, 255, 0.92) 42%),
+    #ffffff;
+  box-shadow: var(--shadow-card);
+  margin-bottom: 12px;
+  padding: 13px 14px;
+}
+
+.bet-log-date-pager strong {
+  display: block;
+  color: var(--text-strong);
+  font-size: 1.05rem;
+  line-height: 1.2;
+  margin-top: 2px;
+}
+
+.bet-log-date-pager p {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 680;
+  margin: 4px 0 0;
+}
+
+.bet-log-date-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bet-log-date-controls select {
+  min-width: 150px;
+}
+
 .pick-card {
   border-radius: var(--radius);
   padding: 15px;
@@ -1476,7 +1516,9 @@ h3 {
   width: min(100%, 460px);
   height: 100%;
   overflow: auto;
-  background: #ffffff;
+  background:
+    linear-gradient(180deg, #ffffff 0%, #f8fafc 100%),
+    #ffffff;
   border-left: 1px solid var(--border-soft);
   box-shadow: -24px 0 58px rgba(16, 24, 40, 0.16);
   padding: 18px;
@@ -1495,6 +1537,18 @@ h3 {
   border-bottom: 1px solid var(--border-soft);
 }
 
+.drawer-hero {
+  position: sticky;
+  top: -18px;
+  z-index: 1;
+  margin: -18px -18px 0;
+  padding: 20px 18px 16px;
+  background:
+    linear-gradient(135deg, rgba(37, 99, 235, 0.08), rgba(255, 255, 255, 0.96) 42%),
+    #ffffff;
+  box-shadow: 0 10px 26px rgba(16, 24, 40, 0.06);
+}
+
 .drawer-player {
   display: flex;
   gap: 12px;
@@ -1502,9 +1556,17 @@ h3 {
   min-width: 0;
 }
 
+.drawer-title-block {
+  min-width: 0;
+}
+
 .drawer-player h2,
 .drawer-header h2 {
   margin: 5px 0 4px;
+  color: var(--text-strong);
+  font-size: 1.28rem;
+  letter-spacing: 0;
+  line-height: 1.14;
 }
 
 .drawer-stat-grid {
@@ -1517,8 +1579,11 @@ h3 {
 .drawer-stat-grid div {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
-  background: linear-gradient(180deg, #ffffff, #f8fafc);
-  padding: 10px;
+  background:
+    linear-gradient(180deg, #ffffff, #f3f7fb),
+    #ffffff;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  padding: 12px 10px;
 }
 
 .drawer-stat-grid span,
@@ -1537,8 +1602,14 @@ h3 {
 }
 
 .drawer-section {
-  padding: 14px 0;
+  padding: 16px 0;
   border-top: 1px solid var(--border-soft);
+}
+
+.drawer-section h3 {
+  color: var(--text-strong);
+  font-size: 0.92rem;
+  margin-bottom: 8px;
 }
 
 .drawer-section p {
@@ -1546,15 +1617,37 @@ h3 {
   line-height: 1.45;
 }
 
+.drawer-summary-card {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+  margin: 8px 0 14px;
+  padding: 14px;
+}
+
 .drawer-list {
   display: grid;
-  gap: 9px;
+  gap: 8px;
 }
 
 .drawer-list div {
   display: flex;
   justify-content: space-between;
   gap: 14px;
+  border-bottom: 1px solid rgba(226, 232, 240, 0.72);
+  padding: 2px 0 9px;
+}
+
+.drawer-list div:last-child {
+  border-bottom: 0;
+}
+
+.drawer-list strong {
+  min-width: 0;
+  max-width: 62%;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 
 .pick-workflow-card {
@@ -3061,8 +3154,32 @@ input[type='range']::-moz-range-thumb {
     padding: 15px;
   }
 
+  .drawer-hero {
+    top: -15px;
+    margin: -15px -15px 0;
+    padding: 17px 15px 14px;
+  }
+
   .drawer-stat-grid {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .drawer-list div {
+    align-items: flex-start;
+  }
+
+  .drawer-list strong {
+    max-width: 58%;
+  }
+
+  .bet-log-date-pager,
+  .bet-log-date-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .bet-log-date-controls select {
+    width: 100%;
   }
 
   .wide-control {

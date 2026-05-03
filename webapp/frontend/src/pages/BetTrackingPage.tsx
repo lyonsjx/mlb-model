@@ -119,6 +119,21 @@ function strategyLabel(value?: string | null) {
     .join(' ')
 }
 
+function betLogRowDate(row: BetLogRow) {
+  return row.bet_date || row.game_date || 'Undated'
+}
+
+function formatBetLogDate(value: string) {
+  if (value === 'Undated') return value
+  const parsed = new Date(`${value}T12:00:00`)
+  if (Number.isNaN(parsed.getTime())) return value
+  return parsed.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
 export default function BetTrackingPage({
   picks,
   playerOptions,
@@ -150,6 +165,7 @@ export default function BetTrackingPage({
   const [manualPlayerSearch, setManualPlayerSearch] = useState('')
   const [manualOddsInput, setManualOddsInput] = useState('+100')
   const [smartSlipMode, setSmartSlipMode] = useState<SmartSlipMode>('balanced')
+  const [selectedBetLogDate, setSelectedBetLogDate] = useState('')
   const [manualBet, setManualBet] = useState<BetLogRow>({
     bet_date: getLocalDateString(),
     game_date: getLocalDateString(),
@@ -179,6 +195,13 @@ export default function BetTrackingPage({
 
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setEditableBetRows(sortedBetRows)
+    setSelectedBetLogDate((currentDate) => {
+      const dates = Array.from(new Set(sortedBetRows.map(betLogRowDate)))
+      if (currentDate && dates.includes(currentDate)) {
+        return currentDate
+      }
+      return dates[0] ?? ''
+    })
     setDeleteIndexes([])
     setPendingDeleteConfirmCount(null)
     setIsEditMode(false)
@@ -265,6 +288,31 @@ export default function BetTrackingPage({
     0,
   )
   const selectedUnitsTotal = selectedPickItems.reduce((total, item) => total + (item.pick.suggested_units ?? 0), 0)
+  const betLogDates = useMemo(() => Array.from(new Set(editableBetRows.map(betLogRowDate))), [editableBetRows])
+  const selectedBetLogDateIndex = betLogDates.indexOf(selectedBetLogDate)
+  const displayedBetItems = useMemo(
+    () =>
+      editableBetRows
+        .map((bet, index) => ({ bet, index }))
+        .filter((item) => betLogRowDate(item.bet) === selectedBetLogDate),
+    [editableBetRows, selectedBetLogDate],
+  )
+  const displayedBetSummary = useMemo(
+    () =>
+      displayedBetItems.reduce(
+        (summary, item) => ({
+          count: summary.count + 1,
+          pending: summary.pending + (item.bet.status === 'Pending' ? 1 : 0),
+          settled: summary.settled + (item.bet.status === 'Settled' ? 1 : 0),
+          profitLoss: summary.profitLoss + Number(item.bet.profit_loss_dollars ?? 0),
+          exposure:
+            summary.exposure +
+            (item.bet.status === 'Pending' ? Number(item.bet.stake_dollars ?? 0) : 0),
+        }),
+        { count: 0, pending: 0, settled: 0, profitLoss: 0, exposure: 0 },
+      ),
+    [displayedBetItems],
+  )
   const smartSlipCandidates = useMemo(() => {
     const modeConfig = {
       conservative: { maxRows: 2, minEdge: 5, includeWatchlist: false },
@@ -1268,6 +1316,47 @@ export default function BetTrackingPage({
               </div>
             ) : null}
 
+            <div className="bet-log-date-pager">
+              <div>
+                <span className="label-text">Showing</span>
+                <strong>{selectedBetLogDate ? formatBetLogDate(selectedBetLogDate) : 'No date selected'}</strong>
+                <p>
+                  {displayedBetSummary.count} bet{displayedBetSummary.count === 1 ? '' : 's'} ·{' '}
+                  {displayedBetSummary.pending} open · {formatCurrency(displayedBetSummary.profitLoss)} P/L
+                  {displayedBetSummary.exposure > 0 ? ` · ${formatCurrency(displayedBetSummary.exposure)} exposed` : ''}
+                </p>
+              </div>
+              <div className="bet-log-date-controls">
+                <button
+                  className="secondary-button compact-button"
+                  disabled={selectedBetLogDateIndex >= betLogDates.length - 1 || selectedBetLogDateIndex === -1}
+                  onClick={() => setSelectedBetLogDate(betLogDates[selectedBetLogDateIndex + 1])}
+                  type="button"
+                >
+                  Older
+                </button>
+                <select
+                  aria-label="Bet log date"
+                  value={selectedBetLogDate}
+                  onChange={(event) => setSelectedBetLogDate(event.target.value)}
+                >
+                  {betLogDates.map((date) => (
+                    <option key={date} value={date}>
+                      {formatBetLogDate(date)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="secondary-button compact-button"
+                  disabled={selectedBetLogDateIndex <= 0}
+                  onClick={() => setSelectedBetLogDate(betLogDates[selectedBetLogDateIndex - 1])}
+                  type="button"
+                >
+                  Newer
+                </button>
+              </div>
+            </div>
+
             <div className="table-card raw-table-card">
               <table>
                 <thead>
@@ -1288,7 +1377,7 @@ export default function BetTrackingPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {editableBetRows.map((bet, index) => (
+                  {displayedBetItems.map(({ bet, index }) => (
                     <tr key={`${bet.batter_name}-${bet.bet_date}-${index}`}>
                       {isEditMode ? (
                         <td data-label="Delete">

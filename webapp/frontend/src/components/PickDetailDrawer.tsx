@@ -5,6 +5,14 @@ import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import { getPickConfidence } from '../lib/pickConfidence'
 import type { PickRow } from '../types/dashboard'
 
+function formatContextValue(value?: string | number | null) {
+  if (value === null || value === undefined || value === '') return 'Unknown'
+  return String(value)
+    .replace(/_/g, ' ')
+    .replace(/\band\b/gi, '&')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
 export default function PickDetailDrawer({
   pick,
   onClose,
@@ -17,14 +25,15 @@ export default function PickDetailDrawer({
   }
 
   const confidence = getPickConfidence(pick)
+  const isWatchlist = pick.recommendation_tier === 'Watchlist'
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
       <aside className="detail-drawer" role="dialog" aria-modal="true" aria-label="Pick details" onClick={(event) => event.stopPropagation()}>
-        <div className="drawer-header">
+        <div className="drawer-header drawer-hero">
           <div className="drawer-player">
             <PlayerHeadshot playerId={pick.batter_id} name={pick.batter_name} size="lg" />
-            <div>
+            <div className="drawer-title-block">
               <span className={`pill ${confidence.className}`}>{confidence.label}</span>
               <h2>{pick.batter_name ?? 'Unknown batter'}</h2>
               <p className="team-matchup-inline">
@@ -66,10 +75,10 @@ export default function PickDetailDrawer({
           </div>
         </div>
 
-        <div className="drawer-section">
+        <div className="drawer-section drawer-summary-card">
           <h3>Pick Summary</h3>
-          {pick.recommendation_tier === 'Watchlist' ? (
-            <span className="status-badge warn">Watchlist: {pick.watchlist_reason ?? 'Manual review'}</span>
+          {isWatchlist ? (
+            <span className="status-badge warn">Watchlist · {formatContextValue(pick.watchlist_reason ?? 'Manual review')}</span>
           ) : null}
           <p>{confidence.description}</p>
           <div className="mini-metric-row">
@@ -84,8 +93,8 @@ export default function PickDetailDrawer({
           <div className="drawer-list">
             <div><span>Batting order</span><strong>{pick.batting_order ?? 'Unknown'}</strong></div>
             <div><span>Opposing starter</span><strong>{pick.opposing_starting_pitcher_name ?? 'Unknown'}</strong></div>
-            <div><span>Data status</span><strong>{pick.data_quality_flag ?? 'Unknown'}</strong></div>
-            {pick.watchlist_reason ? <div><span>Review reason</span><strong>{pick.watchlist_reason}</strong></div> : null}
+            <div><span>Data status</span><strong>{formatContextValue(pick.data_quality_flag)}</strong></div>
+            {pick.watchlist_reason ? <div><span>Review reason</span><strong>{formatContextValue(pick.watchlist_reason)}</strong></div> : null}
             <div><span>Books found</span><strong>{pick.available_books_count ?? 'Unknown'}</strong></div>
           </div>
         </div>
