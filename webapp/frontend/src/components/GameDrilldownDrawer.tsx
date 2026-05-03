@@ -71,9 +71,9 @@ export default function GameDrilldownDrawer({
                     <th>Batter</th>
                     <th>Book</th>
                     <th>Odds</th>
-                    <th>Model</th>
+                    <th>Blended</th>
                     <th>Implied</th>
-                    <th>Edge</th>
+                    <th>Blend Edge</th>
                     <th>Blocker</th>
                   </tr>
                 </thead>
@@ -83,9 +83,9 @@ export default function GameDrilldownDrawer({
                       <td data-label="Batter"><PlayerIdentity playerId={row.batter_id} name={row.batter_name} /></td>
                       <td data-label="Book">{row.sportsbook ?? 'N/A'}</td>
                       <td data-label="Odds">{formatOdds(row.american_odds)}</td>
-                      <td data-label="Model">{formatPercent(row.calibrated_hit_probability_pct)}</td>
+                      <td data-label="Blended">{formatPercent(row.blended_hit_probability_pct ?? row.calibrated_hit_probability_pct)}</td>
                       <td data-label="Implied">{formatPercent(row.sportsbook_implied_probability_pct)}</td>
-                      <td data-label="Edge">{formatPercent(row.model_edge_pct)}</td>
+                      <td data-label="Blend Edge">{formatPercent(row.model_edge_pct)}</td>
                       <td data-label="Blocker">{row.block_reason ?? 'N/A'}</td>
                     </tr>
                   ))}

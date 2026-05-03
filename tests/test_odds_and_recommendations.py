@@ -43,6 +43,92 @@ class OddsJoinHelpersTest(unittest.TestCase):
             with self.subTest(raw_team=raw_team):
                 self.assertEqual(normalize_team(raw_team), expected_team)
 
+    def test_add_odds_writes_blended_edge_columns(self):
+        with TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            reports_path = temp_root / "reports"
+            data_path = temp_root / "data"
+            reports_path.mkdir()
+            data_path.mkdir()
+
+            original_project_root = odds_join.project_root
+            original_reports_path = odds_join.REPORTS_PATH
+
+            try:
+                odds_join.project_root = temp_root
+                odds_join.REPORTS_PATH = reports_path
+
+                report_date = "2099-04-02"
+                prediction_row = {
+                    "game_date": report_date,
+                    "batter_id": 1,
+                    "batter_name": "Blend Batter",
+                    "team": "TOR",
+                    "opponent": "NYY",
+                    "batting_order": 2,
+                    "opposing_starting_pitcher_name": "Test Pitcher",
+                    "batter_stand": "L",
+                    "matchup_batter_stand": "L",
+                    "opposing_starting_pitcher_throws": "R",
+                    "calibrated_hit_probability_pct": 74.0,
+                    "raw_hit_probability_pct": 74.0,
+                }
+                for column in [
+                    "batter_season_xba_before",
+                    "batter_last_7_games_xba",
+                    "batter_season_xwoba_before",
+                    "batter_last_7_games_xwoba",
+                    "batter_season_hard_hit_rate_before",
+                    "batter_last_7_games_hard_hit_rate",
+                    "batter_season_barrel_rate_before",
+                    "batter_last_7_games_barrel_rate",
+                    "batter_season_avg_exit_velocity_before",
+                    "batter_last_7_games_avg_exit_velocity",
+                    "opp_pitcher_season_xba_allowed_before",
+                    "opp_pitcher_season_xwoba_allowed_before",
+                    "opp_pitcher_season_hard_hit_rate_allowed_before",
+                    "opp_pitcher_season_barrel_rate_allowed_before",
+                    "opp_pitcher_season_avg_exit_velocity_allowed_before",
+                    "pitcher_split_xba_allowed_before",
+                    "pitcher_split_xwoba_allowed_before",
+                    "pitcher_split_hard_hit_rate_allowed_before",
+                    "pitcher_split_barrel_rate_allowed_before",
+                    "pitcher_split_avg_exit_velocity_allowed_before",
+                ]:
+                    prediction_row[column] = 0.300
+
+                pd.DataFrame([prediction_row]).to_csv(
+                    reports_path / f"batter_hit_predictions_{report_date}.csv",
+                    index=False,
+                )
+                odds_path = data_path / "odds.csv"
+                pd.DataFrame(
+                    [
+                        {
+                            "game_date": report_date,
+                            "batter_name": "Blend Batter",
+                            "team": "TOR",
+                            "market": "over_hits",
+                            "line": 0.5,
+                            "american_odds": -150,
+                            "sportsbook": "testbook",
+                            "home_team": "TOR",
+                            "away_team": "NYY",
+                        }
+                    ]
+                ).to_csv(odds_path, index=False)
+
+                odds_join.add_odds_to_predictions(report_date, odds_path)
+                output_df = pd.read_csv(reports_path / f"batter_hit_predictions_with_odds_{report_date}.csv")
+
+                self.assertAlmostEqual(output_df.iloc[0]["sportsbook_implied_probability_pct"], 60.0)
+                self.assertAlmostEqual(output_df.iloc[0]["raw_model_edge_pct"], 14.0)
+                self.assertAlmostEqual(output_df.iloc[0]["blended_hit_probability_pct"], 70.5)
+                self.assertAlmostEqual(output_df.iloc[0]["model_edge_pct"], 10.5)
+            finally:
+                odds_join.project_root = original_project_root
+                odds_join.REPORTS_PATH = original_reports_path
+
 
 class RecommendedPickFiltersTest(unittest.TestCase):
     def test_apply_recommended_filters_removes_low_quality_rows(self):
@@ -99,6 +185,43 @@ class RecommendedPickFiltersTest(unittest.TestCase):
         )
 
         self.assertEqual(filtered_df["batter_name"].tolist(), ["Keep Me"])
+
+    def test_apply_recommended_filters_prefers_blended_probability(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "batter_name": "Raw Only",
+                    "model_edge_pct": 4.0,
+                    "calibrated_hit_probability_pct": 62.0,
+                    "blended_hit_probability_pct": 54.9,
+                    "sportsbook_implied_probability_pct": 51.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "batter_name": "Blended Keep",
+                    "model_edge_pct": 4.0,
+                    "calibrated_hit_probability_pct": 62.0,
+                    "blended_hit_probability_pct": 56.0,
+                    "sportsbook_implied_probability_pct": 52.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        filtered_df = apply_recommended_filters(
+            source_df,
+            min_edge=3.0,
+            min_probability=55.0,
+            max_implied_probability=None,
+        )
+
+        self.assertEqual(filtered_df["batter_name"].tolist(), ["Blended Keep"])
 
     def test_dedupe_to_best_pick_rows_keeps_best_unique_book(self):
         source_df = pd.DataFrame(

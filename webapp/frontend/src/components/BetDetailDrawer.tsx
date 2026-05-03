@@ -20,6 +20,7 @@ export default function BetDetailDrawer({
         ? 'Logged bet'
         : 'Manual or imported bet'
   const hasModelAudit =
+    modelBet.blended_hit_probability_pct !== undefined ||
     modelBet.calibrated_hit_probability_pct !== undefined ||
     modelBet.model_edge_pct !== undefined ||
     modelBet.actual_hits !== undefined
@@ -63,9 +64,11 @@ export default function BetDetailDrawer({
           <div className="drawer-section">
             <h3>Model Audit</h3>
             <div className="drawer-list">
+              <div><span>Blended probability</span><strong>{formatPercent(modelBet.blended_hit_probability_pct ?? modelBet.calibrated_hit_probability_pct)}</strong></div>
               <div><span>Model probability</span><strong>{formatPercent(modelBet.calibrated_hit_probability_pct)}</strong></div>
               <div><span>Implied probability</span><strong>{formatPercent(modelBet.sportsbook_implied_probability_pct)}</strong></div>
-              <div><span>Edge</span><strong>{formatPercent(modelBet.model_edge_pct)}</strong></div>
+              <div><span>Blend edge</span><strong>{formatPercent(modelBet.model_edge_pct)}</strong></div>
+              <div><span>Raw edge</span><strong>{formatPercent(modelBet.raw_model_edge_pct)}</strong></div>
               <div><span>Actual hits</span><strong>{modelBet.actual_hits ?? 'N/A'}</strong></div>
               <div><span>Data quality</span><strong>{modelBet.data_quality_flag ?? 'N/A'}</strong></div>
             </div>

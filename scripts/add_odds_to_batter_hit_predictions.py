@@ -7,7 +7,7 @@ import pandas as pd
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-from backend.project_paths import PROJECT_ROOT, REPORTS_PATH
+from backend.project_paths import MODEL_MARKET_BLEND_MODEL_WEIGHT, PROJECT_ROOT, REPORTS_PATH
 
 project_root = PROJECT_ROOT
 
@@ -128,7 +128,9 @@ OUTPUT_COLUMNS = [
     "sportsbook_implied_probability_pct",
     "event_matchup_matches_prediction",
     "calibrated_hit_probability_pct",
+    "blended_hit_probability_pct",
     "raw_hit_probability_pct",
+    "raw_model_edge_pct",
     "model_edge_pct",
     "data_quality_flag",
     "missing_batter_features",
@@ -208,6 +210,16 @@ def american_odds_to_implied_probability(american_odds):
         return abs(odds) / (abs(odds) + 100)
 
     return 100 / (odds + 100)
+
+
+def blended_probability_pct(model_probability_pct, market_probability_pct):
+    """
+    Blends the model with sportsbook implied probability to shrink overconfident edges.
+    """
+    return (
+        float(model_probability_pct) * MODEL_MARKET_BLEND_MODEL_WEIGHT
+        + float(market_probability_pct) * (1 - MODEL_MARKET_BLEND_MODEL_WEIGHT)
+    )
 
 
 def normalize_name(name):
@@ -367,8 +379,19 @@ def add_odds_to_predictions(prediction_date, odds_file):
         )
         return
 
-    joined_df["model_edge_pct"] = (
+    joined_df["raw_model_edge_pct"] = (
         joined_df["calibrated_hit_probability_pct"]
+        - joined_df["sportsbook_implied_probability_pct"]
+    ).round(1)
+    joined_df["blended_hit_probability_pct"] = joined_df.apply(
+        lambda row: blended_probability_pct(
+            row["calibrated_hit_probability_pct"],
+            row["sportsbook_implied_probability_pct"],
+        ),
+        axis=1,
+    ).round(1)
+    joined_df["model_edge_pct"] = (
+        joined_df["blended_hit_probability_pct"]
         - joined_df["sportsbook_implied_probability_pct"]
     ).round(1)
 
@@ -457,14 +480,14 @@ def add_odds_to_predictions(prediction_date, odds_file):
     print(f"Matched rows: {len(output_df)}")
     print()
 
-    print("Top model edges")
+    print("Top blended model/market edges")
     print("=" * 120)
     print(output_df.head(30).to_string(index=False))
     print()
 
     complete_matchup_df = output_df[output_df["data_quality_flag"] == "complete_matchup"]
 
-    print("Top complete-matchup model edges")
+    print("Top complete-matchup blended model/market edges")
     print("=" * 120)
 
     if len(complete_matchup_df) == 0:

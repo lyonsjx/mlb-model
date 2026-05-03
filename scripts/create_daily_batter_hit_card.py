@@ -69,7 +69,8 @@ def build_other_books(group, best_index):
 
     for _, other_row in other_rows.sort_values("model_edge_pct", ascending=False).iterrows():
         parts.append(
-            f"{format_odds(other_row['american_odds'])} at {other_row['sportsbook']}"
+            f"{format_odds(other_row['american_odds'])} at {other_row['sportsbook']} "
+            f"(blend edge {format_pct(other_row.get('model_edge_pct'))})"
         )
 
     return "; ".join(parts)
@@ -142,10 +143,10 @@ def build_run_qa_section(report_date, df, card_df, positive_edges, complete_edge
         f"- Matched odds rows: **{len(df)}**",
         f"- Unique player/market rows shown on card: **{len(card_df)}**",
         f"- Sportsbooks represented: **{sportsbook_count}**",
-        f"- Unique rows with model edge >= {min_edge:.1f}%: **{len(positive_edges)}**",
+        f"- Unique rows with blended edge >= {min_edge:.1f}%: **{len(positive_edges)}**",
         f"- Complete-matchup positive edges: **{len(complete_edges)}**",
         f"- Flagged positive edges: **{len(flagged_edges)}**",
-        f"- Max model edge shown: **{format_pct(max_edge)}**",
+        f"- Max blended edge shown: **{format_pct(max_edge)}**",
         f"- Event matchup validation: **{event_validation_text}**",
         f"- Rows failing event matchup validation in final report: **{event_validation_false_count}**",
         f"- Dated SGO quality report: `{dated_quality_report}`",
@@ -177,8 +178,11 @@ def row_to_markdown(row, rank=None):
         f"{prefix}**{row['batter_name']}** — {matchup}\n"
         f"   - Best price: **{format_odds(row['american_odds'])}** at {row['sportsbook']} | "
         f"Available books: **{int(row.get('available_books_count', 1))}**\n"
-        f"   - Model: **{format_pct(row['calibrated_hit_probability_pct'])}** | "
+        f"   - Blended probability: **{format_pct(row.get('blended_hit_probability_pct'))}** | "
+        f"Model: **{format_pct(row['calibrated_hit_probability_pct'])}** | "
         f"Best implied: **{format_pct(row['sportsbook_implied_probability_pct'])}**\n"
+        f"   - Blended edge: **{format_pct(row.get('model_edge_pct'))}** | "
+        f"Raw model edge: **{format_pct(row.get('raw_model_edge_pct'))}**\n"
         f"   - Quality: `{row['data_quality_flag']}` | {handedness}\n"
         f"   - Other prices: {summarize_other_books(row)}\n"
         f"   - Context: batter season xwOBA {format_number(row['batter_season_xwoba_before'])}, "
@@ -240,7 +244,7 @@ def create_daily_batter_hit_card(report_date, min_edge):
     lines = [
         f"# Daily Batter Hit Card — {report_date}",
         "",
-        "This report ranks batter over 0.5 hit props by model edge.",
+        "This report ranks batter over 0.5 hit props by blended model/market edge.",
         "",
         "**Important:** This is a screening report, not betting advice. Large edges should be checked manually, especially when the data-quality flag is not `complete_matchup`.",
         "",
@@ -276,7 +280,7 @@ def create_daily_batter_hit_card(report_date, min_edge):
     lines.append(
         section_from_dataframe(
             title="Most Overpriced by Model",
-            description="These props have the largest negative model edge in the current odds file.",
+            description="These props have the largest negative blended edge in the current odds file.",
             df=negative_edges,
             max_rows=10,
         )
@@ -302,7 +306,7 @@ if __name__ == "__main__":
         "--min-edge",
         type=float,
         default=3.0,
-        help="Minimum model edge percentage for positive-edge sections. Defaults to 3.0.",
+        help="Minimum blended edge percentage for positive-edge sections. Defaults to 3.0.",
     )
     args = parser.parse_args()
 

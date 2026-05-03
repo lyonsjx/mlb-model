@@ -41,6 +41,10 @@ export default function PickDetailDrawer({
 
         <div className="drawer-stat-grid">
           <div>
+            <span>Blended</span>
+            <strong>{formatPercent(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct)}</strong>
+          </div>
+          <div>
             <span>Model</span>
             <strong>{formatPercent(pick.calibrated_hit_probability_pct)}</strong>
           </div>
@@ -49,8 +53,12 @@ export default function PickDetailDrawer({
             <strong>{formatPercent(pick.sportsbook_implied_probability_pct)}</strong>
           </div>
           <div>
-            <span>Edge</span>
+            <span>Blend Edge</span>
             <strong>{formatPercent(pick.model_edge_pct)}</strong>
+          </div>
+          <div>
+            <span>Raw Edge</span>
+            <strong>{formatPercent(pick.raw_model_edge_pct)}</strong>
           </div>
           <div>
             <span>Odds</span>

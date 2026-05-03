@@ -12,7 +12,9 @@ export type PickRow = {
   american_odds?: number
   sportsbook_implied_probability_pct?: number
   calibrated_hit_probability_pct?: number
+  blended_hit_probability_pct?: number
   raw_hit_probability_pct?: number
+  raw_model_edge_pct?: number
   model_edge_pct?: number
   data_quality_flag?: string
   event_matchup_matches_prediction?: boolean | string
@@ -37,7 +39,9 @@ export type GameTopEdgeRow = {
   sportsbook?: string | null
   american_odds?: number | null
   calibrated_hit_probability_pct?: number | null
+  blended_hit_probability_pct?: number | null
   sportsbook_implied_probability_pct?: number | null
+  raw_model_edge_pct?: number | null
   model_edge_pct?: number | null
   data_quality_flag?: string | null
   block_reason?: string | null
@@ -309,7 +313,9 @@ export type PerformanceBetDetail = BetLogRow & {
   actual_hits?: number | null
   actual_hit?: number | null
   model_edge_pct?: number | null
+  raw_model_edge_pct?: number | null
   calibrated_hit_probability_pct?: number | null
+  blended_hit_probability_pct?: number | null
   sportsbook_implied_probability_pct?: number | null
   data_quality_flag?: string | null
 }

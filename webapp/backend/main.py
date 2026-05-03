@@ -1305,7 +1305,9 @@ def build_bet_detail_rows(bet_log_df: pd.DataFrame, evaluation_df: pd.DataFrame)
                 "actual_hits": clean_value(eval_row.get("actual_hits")),
                 "actual_hit": clean_value(eval_row.get("actual_hit")),
                 "model_edge_pct": clean_value(eval_row.get("model_edge_pct")),
+                "raw_model_edge_pct": clean_value(eval_row.get("raw_model_edge_pct")),
                 "calibrated_hit_probability_pct": clean_value(eval_row.get("calibrated_hit_probability_pct")),
+                "blended_hit_probability_pct": clean_value(eval_row.get("blended_hit_probability_pct")),
                 "sportsbook_implied_probability_pct": clean_value(eval_row.get("sportsbook_implied_probability_pct")),
                 "data_quality_flag": clean_value(eval_row.get("data_quality_flag")),
             }
@@ -1470,7 +1472,9 @@ def build_watchlist_rows(edge_df: pd.DataFrame, username: str) -> list[dict[str,
         "american_odds",
         "sportsbook_implied_probability_pct",
         "calibrated_hit_probability_pct",
+        "blended_hit_probability_pct",
         "raw_hit_probability_pct",
+        "raw_model_edge_pct",
         "model_edge_pct",
         "data_quality_flag",
         "event_matchup_matches_prediction",
@@ -1633,6 +1637,18 @@ def data_quality_label(value: Any) -> str | None:
     return labels.get(data_quality, data_quality.replace("_", " ").title())
 
 
+def preferred_probability_column(df: pd.DataFrame) -> str:
+    if "blended_hit_probability_pct" in df.columns:
+        return "blended_hit_probability_pct"
+    return "calibrated_hit_probability_pct"
+
+
+def preferred_probability_value(row: pd.Series):
+    if "blended_hit_probability_pct" in row.index:
+        return row.get("blended_hit_probability_pct")
+    return row.get("calibrated_hit_probability_pct")
+
+
 def build_recommendation_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
     if len(edge_df) == 0:
         return edge_df.copy()
@@ -1640,7 +1656,9 @@ def build_recommendation_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
     candidate_df = edge_df.copy()
     for column in [
         "model_edge_pct",
+        "raw_model_edge_pct",
         "calibrated_hit_probability_pct",
+        "blended_hit_probability_pct",
         "sportsbook_implied_probability_pct",
     ]:
         if column in candidate_df.columns:
@@ -1649,9 +1667,10 @@ def build_recommendation_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
     if "model_edge_pct" in candidate_df.columns:
         candidate_df = candidate_df[candidate_df["model_edge_pct"] >= DEFAULT_MIN_EDGE].copy()
 
-    if "calibrated_hit_probability_pct" in candidate_df.columns:
+    probability_column = preferred_probability_column(candidate_df)
+    if probability_column in candidate_df.columns:
         candidate_df = candidate_df[
-            candidate_df["calibrated_hit_probability_pct"] >= DEFAULT_MIN_RECOMMENDED_PROBABILITY
+            candidate_df[probability_column] >= DEFAULT_MIN_RECOMMENDED_PROBABILITY
         ].copy()
 
     if "data_quality_flag" in candidate_df.columns:
@@ -1681,7 +1700,9 @@ def build_watchlist_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
     watch_df = edge_df.copy()
     for column in [
         "model_edge_pct",
+        "raw_model_edge_pct",
         "calibrated_hit_probability_pct",
+        "blended_hit_probability_pct",
         "sportsbook_implied_probability_pct",
         "american_odds",
     ]:
@@ -1691,9 +1712,10 @@ def build_watchlist_candidate_df(edge_df: pd.DataFrame) -> pd.DataFrame:
     if "model_edge_pct" in watch_df.columns:
         watch_df = watch_df[watch_df["model_edge_pct"] >= DEFAULT_MIN_EDGE].copy()
 
-    if "calibrated_hit_probability_pct" in watch_df.columns:
+    probability_column = preferred_probability_column(watch_df)
+    if probability_column in watch_df.columns:
         watch_df = watch_df[
-            watch_df["calibrated_hit_probability_pct"] >= DEFAULT_MIN_RECOMMENDED_PROBABILITY
+            watch_df[probability_column] >= DEFAULT_MIN_RECOMMENDED_PROBABILITY
         ].copy()
 
     if "event_matchup_matches_prediction" in watch_df.columns:
@@ -1724,9 +1746,9 @@ def row_recommendation_block_reason(row: pd.Series) -> str | None:
     if pd.isna(edge) or float(edge) < DEFAULT_MIN_EDGE:
         return f"Edge below {DEFAULT_MIN_EDGE:.0f}%"
 
-    probability = pd.to_numeric(pd.Series([row.get("calibrated_hit_probability_pct")]), errors="coerce").iloc[0]
+    probability = pd.to_numeric(pd.Series([preferred_probability_value(row)]), errors="coerce").iloc[0]
     if pd.isna(probability) or float(probability) < DEFAULT_MIN_RECOMMENDED_PROBABILITY:
-        return f"Model probability below {DEFAULT_MIN_RECOMMENDED_PROBABILITY:.0f}%"
+        return f"Blended probability below {DEFAULT_MIN_RECOMMENDED_PROBABILITY:.0f}%"
 
     event_match = str(row.get("event_matchup_matches_prediction", "")).strip().lower()
     if event_match and event_match not in {"true", "1"}:
@@ -1753,7 +1775,9 @@ def build_game_blocker_rows(edge_df: pd.DataFrame, limit: int = 5) -> list[dict[
     working_df = edge_df.copy()
     for column in [
         "model_edge_pct",
+        "raw_model_edge_pct",
         "calibrated_hit_probability_pct",
+        "blended_hit_probability_pct",
         "sportsbook_implied_probability_pct",
         "american_odds",
     ]:
@@ -1774,8 +1798,10 @@ def build_game_blocker_rows(edge_df: pd.DataFrame, limit: int = 5) -> list[dict[
                 "sportsbook": clean_value(row.get("sportsbook")),
                 "american_odds": clean_value(row.get("american_odds")),
                 "calibrated_hit_probability_pct": clean_value(row.get("calibrated_hit_probability_pct")),
+                "blended_hit_probability_pct": clean_value(row.get("blended_hit_probability_pct")),
                 "sportsbook_implied_probability_pct": clean_value(row.get("sportsbook_implied_probability_pct")),
                 "model_edge_pct": clean_value(row.get("model_edge_pct")),
+                "raw_model_edge_pct": clean_value(row.get("raw_model_edge_pct")),
                 "data_quality_flag": clean_value(row.get("data_quality_flag")),
                 "block_reason": row_recommendation_block_reason(row) or "Qualified by recommendation gates",
             }
@@ -1789,7 +1815,7 @@ def recommendation_block_reason(edge_df: pd.DataFrame) -> str | None:
         return None
 
     working_df = edge_df.copy()
-    for column in ["model_edge_pct", "calibrated_hit_probability_pct"]:
+    for column in ["model_edge_pct", "raw_model_edge_pct", "calibrated_hit_probability_pct", "blended_hit_probability_pct"]:
         if column in working_df.columns:
             working_df[column] = pd.to_numeric(working_df[column], errors="coerce")
 
@@ -1800,12 +1826,13 @@ def recommendation_block_reason(edge_df: pd.DataFrame) -> str | None:
     if len(positive_edge_df) == 0:
         return f"No rows at {DEFAULT_MIN_EDGE:.0f}%+ edge"
 
-    if "calibrated_hit_probability_pct" in positive_edge_df.columns:
+    probability_column = preferred_probability_column(positive_edge_df)
+    if probability_column in positive_edge_df.columns:
         probability_df = positive_edge_df[
-            positive_edge_df["calibrated_hit_probability_pct"] >= DEFAULT_MIN_RECOMMENDED_PROBABILITY
+            positive_edge_df[probability_column] >= DEFAULT_MIN_RECOMMENDED_PROBABILITY
         ].copy()
         if len(probability_df) == 0:
-            return f"High-edge rows below {DEFAULT_MIN_RECOMMENDED_PROBABILITY:.0f}% model probability"
+            return f"High-edge rows below {DEFAULT_MIN_RECOMMENDED_PROBABILITY:.0f}% blended probability"
     else:
         probability_df = positive_edge_df
 

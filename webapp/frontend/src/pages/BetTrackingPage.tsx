@@ -808,7 +808,7 @@ export default function BetTrackingPage({
                           </p>
                         </div>
                       </div>
-                      <span className="pill pill-green">Edge {formatPercent(pick.model_edge_pct)}</span>
+                      <span className="pill pill-green">Blend Edge {formatPercent(pick.model_edge_pct)}</span>
                     </div>
 
                     <div className="mobile-pick-matchup">
@@ -896,7 +896,7 @@ export default function BetTrackingPage({
                 <th>Book</th>
                 <th>Odds</th>
                 <th>Confidence</th>
-                <th>Edge</th>
+                <th>Blend Edge</th>
                 <th>Stake</th>
                 <th>Details</th>
               </tr>
@@ -924,7 +924,7 @@ export default function BetTrackingPage({
                     <td data-label="Confidence">
                       <span className={`pill ${getPickConfidence(pick).className}`}>{getPickConfidence(pick).label}</span>
                     </td>
-                    <td data-label="Edge">{formatPercent(pick.model_edge_pct)}</td>
+                    <td data-label="Blend Edge">{formatPercent(pick.model_edge_pct)}</td>
                     <td data-label="Stake">
                       {pick.suggested_units?.toFixed(2) ?? '0.00'}u · {formatCurrency(pick.suggested_stake_dollars)}
                     </td>

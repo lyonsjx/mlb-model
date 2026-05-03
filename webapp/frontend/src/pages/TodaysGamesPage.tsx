@@ -128,8 +128,8 @@ export default function TodaysGamesPage({
                   <th>Qualified Rows</th>
                   <th>Watchlist</th>
                   <th>Edge Rows</th>
-                  <th>Max Edge</th>
-                  <th>Avg Edge</th>
+                  <th>Max Blend Edge</th>
+                  <th>Avg Blend Edge</th>
                   <th>Why No Picks</th>
                   <th>Details</th>
                 </tr>
@@ -145,8 +145,8 @@ export default function TodaysGamesPage({
                       {game.watchlist_rows ? <span className="status-badge warn">{game.watchlist_rows}</span> : 0}
                     </td>
                     <td data-label="Edge Rows">{game.edge_rows}</td>
-                    <td data-label="Max Edge">{formatPercent(game.max_edge_pct)}</td>
-                    <td data-label="Avg Edge">{formatPercent(game.avg_edge_pct)}</td>
+                    <td data-label="Max Blend Edge">{formatPercent(game.max_edge_pct)}</td>
+                    <td data-label="Avg Blend Edge">{formatPercent(game.avg_edge_pct)}</td>
                     <td data-label="Why No Picks">
                       {game.recommended_picks > 0 ? (
                         <span className="status-badge ok">Has picks</span>

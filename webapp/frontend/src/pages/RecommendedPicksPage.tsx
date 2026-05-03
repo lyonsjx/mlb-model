@@ -13,6 +13,10 @@ import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import type { DashboardPreferences, PickRow } from '../types/dashboard'
 
+function pickProbability(pick: PickRow) {
+  return pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct
+}
+
 export default function RecommendedPicksPage({
   picks,
   watchlistPicks,
@@ -48,7 +52,7 @@ export default function RecommendedPicksPage({
         preferences.preferred_sportsbooks.includes(pick.sportsbook ?? ''),
     )
     .filter((pick) => (pick.model_edge_pct ?? -999) >= minEdge)
-    .filter((pick) => (pick.calibrated_hit_probability_pct ?? -999) >= minProbability)
+    .filter((pick) => (pickProbability(pick) ?? -999) >= minProbability)
     .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
 
   const filteredWatchlist = watchlistPicks
@@ -61,7 +65,7 @@ export default function RecommendedPicksPage({
         preferences.preferred_sportsbooks.includes(pick.sportsbook ?? ''),
     )
     .filter((pick) => (pick.model_edge_pct ?? -999) >= minEdge)
-    .filter((pick) => (pick.calibrated_hit_probability_pct ?? -999) >= minProbability)
+    .filter((pick) => (pickProbability(pick) ?? -999) >= minProbability)
     .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
 
   const avgEdge = filteredPicks.length
@@ -119,8 +123,8 @@ export default function RecommendedPicksPage({
       <section className="metric-grid">
         <MetricCard label="Filtered Picks" value={filteredPicks.length} icon={<Activity size={22} />} tone="green" />
         <MetricCard label="Watchlist" value={filteredWatchlist.length} icon={<ShieldCheck size={22} />} tone="amber" />
-        <MetricCard label="Max Edge" value={formatPercent(maxEdge)} icon={<ShieldCheck size={22} />} tone="green" />
-        <MetricCard label="Avg Edge" value={formatPercent(avgEdge)} icon={<BarChart3 size={22} />} tone="neutral" />
+        <MetricCard label="Max Blend Edge" value={formatPercent(maxEdge)} icon={<ShieldCheck size={22} />} tone="green" />
+        <MetricCard label="Avg Blend Edge" value={formatPercent(avgEdge)} icon={<BarChart3 size={22} />} tone="neutral" />
         <MetricCard
           label="Suggested Stake"
           value={formatCurrency(totalSuggestedStake)}
@@ -176,7 +180,7 @@ export default function RecommendedPicksPage({
           </label>
 
           <label className="filter-control">
-            <span>Minimum edge: {minEdge.toFixed(1)}%</span>
+            <span>Minimum blended edge: {minEdge.toFixed(1)}%</span>
             <input
               type="range"
               min="0"
@@ -188,7 +192,7 @@ export default function RecommendedPicksPage({
           </label>
 
           <label className="filter-control">
-            <span>Minimum model probability: {minProbability.toFixed(0)}%</span>
+            <span>Minimum blended probability: {minProbability.toFixed(0)}%</span>
             <input
               type="range"
               min="0"
@@ -311,9 +315,11 @@ export default function RecommendedPicksPage({
                   <th>Opponent</th>
                   <th>Book</th>
                   <th>Odds</th>
+                  <th>Blended</th>
                   <th>Model</th>
                   <th>Implied</th>
-                  <th>Edge</th>
+                  <th>Blend Edge</th>
+                  <th>Raw Edge</th>
                   <th>Stake</th>
                 </tr>
               </thead>
@@ -325,9 +331,11 @@ export default function RecommendedPicksPage({
                     <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
                     <td data-label="Book">{pick.sportsbook ?? 'N/A'}</td>
                     <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
+                    <td data-label="Blended">{formatPercent(pickProbability(pick))}</td>
                     <td data-label="Model">{formatPercent(pick.calibrated_hit_probability_pct)}</td>
                     <td data-label="Implied">{formatPercent(pick.sportsbook_implied_probability_pct)}</td>
-                    <td data-label="Edge">{formatPercent(pick.model_edge_pct)}</td>
+                    <td data-label="Blend Edge">{formatPercent(pick.model_edge_pct)}</td>
+                    <td data-label="Raw Edge">{formatPercent(pick.raw_model_edge_pct)}</td>
                     <td data-label="Stake">{formatCurrency(pick.suggested_stake_dollars)}</td>
                   </tr>
                 ))}

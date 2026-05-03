@@ -35,7 +35,9 @@ PICK_COLUMNS = [
     "american_odds",
     "sportsbook_implied_probability_pct",
     "calibrated_hit_probability_pct",
+    "blended_hit_probability_pct",
     "raw_hit_probability_pct",
+    "raw_model_edge_pct",
     "model_edge_pct",
     "data_quality_flag",
     "event_matchup_matches_prediction",
@@ -137,10 +139,17 @@ def dedupe_to_best_pick_rows(df):
     return pd.DataFrame(best_rows).sort_values("model_edge_pct", ascending=False).reset_index(drop=True)
 
 
+def probability_column(df):
+    if "blended_hit_probability_pct" in df.columns:
+        return "blended_hit_probability_pct"
+    return "calibrated_hit_probability_pct"
+
+
 def apply_recommended_filters(df, min_edge, min_probability, max_implied_probability):
     filtered_df = df.copy()
+    min_probability_column = probability_column(filtered_df)
     filtered_df = filtered_df[filtered_df["model_edge_pct"] >= min_edge].copy()
-    filtered_df = filtered_df[filtered_df["calibrated_hit_probability_pct"] >= min_probability].copy()
+    filtered_df = filtered_df[filtered_df[min_probability_column] >= min_probability].copy()
 
     if max_implied_probability is not None:
         filtered_df = filtered_df[
@@ -165,6 +174,8 @@ def apply_recommended_filters(df, min_edge, min_probability, max_implied_probabi
 
 
 def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min_probability, max_implied_probability):
+    min_probability_label = "blended hit probability" if "blended_hit_probability_pct" in picks_df.columns else "calibrated hit probability"
+    probability_metric_column = probability_column(picks_df)
     lines = [
         f"# Recommended Batter Hit Picks — {report_date}",
         "",
@@ -174,8 +185,8 @@ def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min
         "",
         "## Filters",
         "",
-        f"- Minimum model edge: **{min_edge:.1f}%**",
-        f"- Minimum calibrated hit probability: **{min_probability:.1f}%**",
+        f"- Minimum blended edge: **{min_edge:.1f}%**",
+        f"- Minimum {min_probability_label}: **{min_probability:.1f}%**",
         f"- Maximum sportsbook implied probability: **{format_pct(max_implied_probability) if max_implied_probability is not None else 'None'}**",
         "- `data_quality_flag == complete_matchup`",
         "- `event_matchup_matches_prediction == True`",
@@ -188,9 +199,9 @@ def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min
         f"- Source matched odds rows: **{source_rows}**",
         f"- Recommended pick rows: **{len(picks_df)}**",
         f"- Sportsbooks represented: **{picks_df['sportsbook'].nunique() if len(picks_df) and 'sportsbook' in picks_df.columns else 0}**",
-        f"- Max edge: **{format_pct(picks_df['model_edge_pct'].max()) if len(picks_df) else 'N/A'}**",
-        f"- Average edge: **{format_pct(picks_df['model_edge_pct'].mean()) if len(picks_df) else 'N/A'}**",
-        f"- Average calibrated hit probability: **{format_pct(picks_df['calibrated_hit_probability_pct'].mean()) if len(picks_df) else 'N/A'}**",
+        f"- Max blended edge: **{format_pct(picks_df['model_edge_pct'].max()) if len(picks_df) else 'N/A'}**",
+        f"- Average blended edge: **{format_pct(picks_df['model_edge_pct'].mean()) if len(picks_df) else 'N/A'}**",
+        f"- Average {min_probability_label}: **{format_pct(picks_df[probability_metric_column].mean()) if len(picks_df) else 'N/A'}**",
         "",
     ]
 
@@ -202,8 +213,12 @@ def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min
     display_df.insert(0, "rank", range(1, len(display_df) + 1))
     display_df["american_odds_display"] = display_df["american_odds"].apply(format_odds)
     display_df["calibrated_hit_probability_display"] = display_df["calibrated_hit_probability_pct"].apply(format_pct)
+    if "blended_hit_probability_pct" in display_df.columns:
+        display_df["blended_hit_probability_display"] = display_df["blended_hit_probability_pct"].apply(format_pct)
     display_df["sportsbook_implied_probability_display"] = display_df["sportsbook_implied_probability_pct"].apply(format_pct)
     display_df["model_edge_display"] = display_df["model_edge_pct"].apply(format_pct)
+    if "raw_model_edge_pct" in display_df.columns:
+        display_df["raw_model_edge_display"] = display_df["raw_model_edge_pct"].apply(format_pct)
 
     display_columns = [
         "rank",
@@ -214,11 +229,14 @@ def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min
         "opposing_starting_pitcher_name",
         "sportsbook",
         "american_odds_display",
+        "blended_hit_probability_display",
         "calibrated_hit_probability_display",
         "sportsbook_implied_probability_display",
         "model_edge_display",
+        "raw_model_edge_display",
         "available_books_count",
     ]
+    display_columns = [column for column in display_columns if column in display_df.columns]
     lines.extend(["## Picks", "", markdown_table_from_dataframe(display_df[display_columns]), ""])
 
     if "other_books" in picks_df.columns:
@@ -242,7 +260,9 @@ def create_recommended_batter_hit_picks(report_date, min_edge, min_probability, 
 
     for column in [
         "model_edge_pct",
+        "raw_model_edge_pct",
         "calibrated_hit_probability_pct",
+        "blended_hit_probability_pct",
         "sportsbook_implied_probability_pct",
         "american_odds",
     ]:

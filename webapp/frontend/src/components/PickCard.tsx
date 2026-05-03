@@ -41,7 +41,8 @@ export default function PickCard({
 
       <div className="pill-row">
         <span className={`pill ${confidence.className}`}>{confidence.label}</span>
-        <span className="pill pill-green">Edge {formatPercent(pick.model_edge_pct)}</span>
+        <span className="pill pill-green">Blend Edge {formatPercent(pick.model_edge_pct)}</span>
+        <span className="pill">Blended {formatPercent(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct)}</span>
         <span className="pill">Model {formatPercent(pick.calibrated_hit_probability_pct)}</span>
         <span className="pill">Implied {formatPercent(pick.sportsbook_implied_probability_pct)}</span>
         <span className="pill pill-blue">
