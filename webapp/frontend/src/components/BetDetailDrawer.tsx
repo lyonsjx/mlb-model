@@ -39,7 +39,7 @@ export default function BetDetailDrawer({
       <aside className="detail-drawer" role="dialog" aria-modal="true" aria-label="Bet details" onClick={(event) => event.stopPropagation()}>
         <div className="drawer-header">
           <div>
-            <h2>Bet Detail</h2>
+            <h2>Bet Details</h2>
             <p className="team-matchup-inline">
               <PlayerIdentity playerId={bet.batter_id} name={bet.batter_name} />
             </p>
@@ -57,13 +57,13 @@ export default function BetDetailDrawer({
         </div>
 
         <div className="drawer-section">
-          <h3>Game Context</h3>
+          <h3>Game Details</h3>
           <div className="drawer-list">
             <div><span>Matchup</span><strong><TeamBadge team={bet.team} /> vs <TeamBadge team={bet.opponent} /></strong></div>
             <div><span>Book</span><strong>{bet.sportsbook}</strong></div>
             <div><span>Market</span><strong>{bet.market || 'over_hits'} {Number(bet.line ?? 0.5)}</strong></div>
-            <div><span>Bet date</span><strong>{bet.bet_date || 'N/A'}</strong></div>
-            <div><span>Game date</span><strong>{bet.game_date || 'N/A'}</strong></div>
+            <div><span>Bet date</span><strong>{bet.bet_date || 'Unknown'}</strong></div>
+            <div><span>Game date</span><strong>{bet.game_date || 'Unknown'}</strong></div>
             <div><span>Status</span><strong>{bet.status}</strong></div>
             <div><span>Source</span><strong>{source}</strong></div>
             <div><span>Strategy</span><strong>{strategyLabel(bet.strategy_mode)}</strong></div>
@@ -72,33 +72,33 @@ export default function BetDetailDrawer({
 
         {hasModelAudit ? (
           <div className="drawer-section">
-            <h3>Model Audit</h3>
+          <h3>Model Details</h3>
             <div className="drawer-list">
               <div><span>Blended probability</span><strong>{formatPercent(modelBet.blended_hit_probability_pct ?? modelBet.calibrated_hit_probability_pct)}</strong></div>
               <div><span>Model probability</span><strong>{formatPercent(modelBet.calibrated_hit_probability_pct)}</strong></div>
-              <div><span>Implied probability</span><strong>{formatPercent(modelBet.sportsbook_implied_probability_pct)}</strong></div>
+              <div><span>Book implied probability</span><strong>{formatPercent(modelBet.sportsbook_implied_probability_pct)}</strong></div>
               <div><span>Blend edge</span><strong>{formatPercent(modelBet.model_edge_pct)}</strong></div>
               <div><span>Raw edge</span><strong>{formatPercent(modelBet.raw_model_edge_pct)}</strong></div>
-              <div><span>Actual hits</span><strong>{modelBet.actual_hits ?? 'N/A'}</strong></div>
-              <div><span>Data quality</span><strong>{modelBet.data_quality_flag ?? 'N/A'}</strong></div>
+              <div><span>Actual hits</span><strong>{modelBet.actual_hits ?? 'Unknown'}</strong></div>
+              <div><span>Data status</span><strong>{modelBet.data_quality_flag ?? 'Unknown'}</strong></div>
             </div>
           </div>
         ) : (
           <div className="drawer-section">
-            <h3>Model Audit</h3>
-            <p>This saved bet does not have model audit fields attached in the current bet log.</p>
+            <h3>Model Details</h3>
+            <p>This saved bet does not have model details attached in the current bet log.</p>
           </div>
         )}
 
         <div className="drawer-section">
-          <h3>Closing Line Value</h3>
+          <h3>Line Movement</h3>
           <div className="drawer-list">
-            <div><span>Status</span><strong>{modelBet.clv_status ?? 'No current match'}</strong></div>
+            <div><span>Status</span><strong>{modelBet.clv_status ?? 'No current odds match'}</strong></div>
             <div><span>Taken odds</span><strong>{formatOdds(Number(bet.american_odds))}</strong></div>
             <div><span>Latest odds</span><strong>{formatOdds(modelBet.latest_american_odds)}</strong></div>
             <div><span>Opening implied</span><strong>{formatPercent(modelBet.opening_implied_probability_pct)}</strong></div>
             <div><span>Latest implied</span><strong>{formatPercent(modelBet.latest_implied_probability_pct)}</strong></div>
-            <div><span>CLV</span><strong>{formatPercent(modelBet.clv_implied_probability_pct)}</strong></div>
+            <div><span>Movement</span><strong>{formatPercent(modelBet.clv_implied_probability_pct)}</strong></div>
           </div>
         </div>
 

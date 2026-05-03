@@ -915,8 +915,8 @@ def generate_alerts_for_completed_job(job: dict[str, Any]) -> None:
             dedupe_key=f"lineup-trigger:{job_id}:{trigger_type}",
             alert_type="lineup_trigger",
             severity="medium",
-            title="Lineup automation fired",
-            body=reason or f"Lineup readiness trigger: {trigger_type}.",
+            title="Lineup automation ran",
+            body=reason or f"Lineup check trigger: {trigger_type}.",
             details={
                 "job_id": job_id,
                 "trigger_type": trigger_type,
@@ -1244,11 +1244,11 @@ def build_lineup_watch_rows(coverage_df: pd.DataFrame) -> list[dict[str, Any]]:
         elif minutes_to_first_pitch <= 240:
             watch_status = "Lineup window"
             priority = "Medium"
-            recommended_action = "Check every 20-30 minutes."
+            recommended_action = "Check again in 20 to 30 minutes."
         else:
             watch_status = "Scheduled"
             priority = "Low"
-            recommended_action = "Wait until the 4-hour lineup window."
+            recommended_action = "Wait until four hours before first pitch."
 
         watch_rows.append(
             {
@@ -2315,7 +2315,7 @@ def build_pick_radar_rows(edge_df: pd.DataFrame, preferences: dict[str, Any] | N
             status_priority = 2
         else:
             radar_status = "Green light"
-            radar_reason = "Qualifies by the current strategy gates."
+            radar_reason = "Passes the current pick rules."
             status_priority = 0
 
         book_count = int(sortable_group["sportsbook"].nunique()) if "sportsbook" in sortable_group.columns else 0
@@ -2329,7 +2329,7 @@ def build_pick_radar_rows(edge_df: pd.DataFrame, preferences: dict[str, Any] | N
             implied_spread = float(sortable_group["_sort_implied"].max() - sortable_group["_sort_implied"].min())
 
         if target_american_odds is None:
-            price_target = "No target available"
+            price_target = "No target price yet"
         elif not pd.isna(implied_probability) and float(implied_probability) <= float(target_implied_probability):
             price_target = f"Playable at {format_american_odds(best_odds)} or better"
         else:
@@ -2574,7 +2574,7 @@ def build_game_blocker_rows(edge_df: pd.DataFrame, limit: int = 5, preferences: 
                 "model_edge_pct": clean_value(row.get("model_edge_pct")),
                 "raw_model_edge_pct": clean_value(row.get("raw_model_edge_pct")),
                 "data_quality_flag": clean_value(row.get("data_quality_flag")),
-                "block_reason": row_recommendation_block_reason(row, preferences) or "Qualified by recommendation gates",
+                "block_reason": row_recommendation_block_reason(row, preferences) or "Passes recommendation rules",
             }
         )
 
@@ -2616,7 +2616,7 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
 
     positive_edge_df = working_df[working_df["model_edge_pct"] >= thresholds["min_edge_pct"]].copy()
     if len(positive_edge_df) == 0:
-        return f"No rows at {thresholds['min_edge_pct']:.0f}%+ edge"
+        return f"No bets at {thresholds['min_edge_pct']:.0f}%+ edge"
 
     probability_column = preferred_probability_column(positive_edge_df)
     if probability_column in positive_edge_df.columns:
@@ -2624,7 +2624,7 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
             positive_edge_df[probability_column] >= thresholds["min_probability_pct"]
         ].copy()
         if len(probability_df) == 0:
-            return f"High-edge rows below {thresholds['min_probability_pct']:.0f}% blended probability"
+            return f"High-edge bets below {thresholds['min_probability_pct']:.0f}% blended probability"
     else:
         probability_df = positive_edge_df
 
@@ -2634,7 +2634,7 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
             probability_df["sportsbook_implied_probability_pct"] <= float(max_implied_probability)
         ].copy()
         if len(implied_df) == 0:
-            return f"High-edge rows above {float(max_implied_probability):.0f}% implied probability"
+            return f"High-edge bets above {float(max_implied_probability):.0f}% implied probability"
     else:
         implied_df = probability_df
 
@@ -2645,7 +2645,7 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
         if len(quality_df) == 0:
             top_quality = implied_df["data_quality_flag"].value_counts(dropna=False).index[0]
             quality_label = data_quality_label(top_quality) or "incomplete matchup data"
-            return f"High-edge rows are watchlist only: {quality_label}"
+            return f"High-edge bets need review: {quality_label}"
     else:
         quality_df = implied_df
 
@@ -2654,7 +2654,7 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
             quality_df["event_matchup_matches_prediction"].astype(str).str.lower().isin(["true", "1"])
         ].copy()
         if len(event_match_df) == 0:
-            return "High-edge rows do not match the predicted event matchup"
+            return "High-edge bets do not match the predicted event matchup"
     else:
         event_match_df = quality_df
 
@@ -2735,10 +2735,10 @@ def build_games_summary(
             return "Predictions ready", "The model has prediction rows, but odds have not matched yet."
 
         if edge_rows > 0 and pick_rows > 0:
-            return "Picks available", "Lineups, predictions, odds, and recommendation gates are all complete."
+            return "Picks available", "Lineups, predictions, odds, and recommendation rules are all complete."
 
         if edge_rows > 0:
-            return "No qualifying picks", "Odds are matched, but no rows passed the recommendation gates."
+            return "No qualifying picks", "Odds are matched, but no bets passed the recommendation rules."
 
         return "Review", "The game needs a manual pipeline review."
 
@@ -2936,7 +2936,7 @@ def preferences(request: Request = None):
             ]
         ),
         "strategy_profiles": STRATEGY_PROFILES,
-        "password_management": "Dashboard passwords are controlled by Railway environment variables.",
+        "password_management": "Logins are controlled by Railway environment variables.",
     }
 
 
@@ -3226,7 +3226,7 @@ def build_automation_timeline(run_log_df: pd.DataFrame, scheduler_state: dict[st
                 "label": "Predictions and odds",
                 "status": prediction_status,
                 "timestamp": edge_status.get("modified_at"),
-                "detail": "Prediction rows have been matched to sportsbook odds."
+                "detail": "Predictions have been matched to sportsbook odds."
                 if edge_rows > 0
                 else clean_value(latest_workflow.get("workflow_error")) or "Waiting for the next successful pick refresh.",
                 "count": edge_rows,
@@ -3238,7 +3238,7 @@ def build_automation_timeline(run_log_df: pd.DataFrame, scheduler_state: dict[st
                 "timestamp": picks_status.get("modified_at"),
                 "detail": "Recommended picks are available."
                 if pick_rows > 0
-                else "No rows passed the current recommendation gates yet.",
+                else "No bets passed the current recommendation rules yet.",
                 "count": pick_rows,
             },
         ]
@@ -3355,7 +3355,7 @@ def build_automation_health(run_log_df: pd.DataFrame, scheduler_state: dict[str,
 
     if status == "healthy":
         headline = "Automation looks healthy"
-        message = "Lineup checks, pick refreshes, and dashboard artifacts are in sync."
+        message = "Lineup checks, pick refreshes, and app data are in sync."
     elif status == "danger":
         headline = "Automation needs attention"
         message = warnings[0]["body"]
@@ -3620,7 +3620,7 @@ def check_lineups(target_date: str | None = None, force: bool = False):
         extra_args.append("--force")
 
     job = start_pipeline_job(
-        "Force lineup refresh" if force else "Check lineups now",
+        "Refresh lineups" if force else "Check lineups",
         "scripts/run_if_ready.py",
         extra_args,
         {"date": run_date, "force": force},
@@ -3637,7 +3637,7 @@ def check_lineups(target_date: str | None = None, force: bool = False):
 @app.post("/api/pipeline/run-daily-update")
 def run_daily_update():
     job = start_pipeline_job(
-        "Run results update",
+        "Update results",
         "scripts/run_daily_update.py",
     )
 
@@ -3650,7 +3650,7 @@ def run_daily_update():
 @app.post("/api/pipeline/run-migrations")
 def run_migrations():
     job = start_pipeline_job(
-        "Run migrations",
+        "Run database maintenance",
         "scripts/migrate_database.py",
     )
 
@@ -3663,7 +3663,7 @@ def run_migrations():
 @app.post("/api/pipeline/create-backup")
 def create_backup():
     job = start_pipeline_job(
-        "Create dashboard backup",
+        "Create backup",
         "scripts/backup_dashboard_state.py",
     )
 

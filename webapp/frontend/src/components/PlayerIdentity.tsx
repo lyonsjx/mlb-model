@@ -10,7 +10,7 @@ export default function PlayerIdentity({
   return (
     <span className="player-identity">
       <PlayerHeadshot playerId={playerId} name={name} size="sm" />
-      <span>{name ?? 'N/A'}</span>
+      <span>{name ?? 'Unknown player'}</span>
     </span>
   )
 }

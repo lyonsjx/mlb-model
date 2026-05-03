@@ -27,11 +27,11 @@ export default function LineupWatchPanel({
     <section className="panel">
       <div className="panel-header">
         <div>
-          <h2>Lineup Watch Intelligence</h2>
-          <p>Uses first pitch times to decide how closely each game should be checked.</p>
+          <h2>Lineup Watch</h2>
+          <p>Uses first pitch times to decide which games need another lineup check.</p>
         </div>
         <span className={summary?.high_priority_games ? 'status-badge warn' : 'status-badge ok'}>
-          {summary?.high_priority_games ? `${summary.high_priority_games} needs attention` : 'Calm'}
+          {summary?.high_priority_games ? `${summary.high_priority_games} need attention` : 'All quiet'}
         </span>
       </div>
 
@@ -52,7 +52,7 @@ export default function LineupWatchPanel({
               <tr>
                 <th>Game</th>
                 <th>First Pitch</th>
-                <th>Minutes</th>
+                <th>Minutes to Pitch</th>
                 <th>Priority</th>
                 <th>Action</th>
               </tr>
@@ -68,11 +68,11 @@ export default function LineupWatchPanel({
                     </span>
                   </td>
                   <td data-label="First Pitch">{formatTime(row.first_pitch_time_utc)}</td>
-                  <td data-label="Minutes">{row.minutes_to_first_pitch ?? 'N/A'}</td>
+                  <td data-label="Minutes to Pitch">{row.minutes_to_first_pitch ?? 'Unknown'}</td>
                   <td data-label="Priority">
                     <span className={priorityClass(row.priority)}>{row.priority ?? 'Watch'}</span>
                   </td>
-                  <td data-label="Action">{row.recommended_action ?? 'N/A'}</td>
+                  <td data-label="Action">{row.recommended_action ?? 'No action needed'}</td>
                 </tr>
               ))}
             </tbody>

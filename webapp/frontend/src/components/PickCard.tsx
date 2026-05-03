@@ -34,7 +34,7 @@ export default function PickCard({
                 <TeamBadge team={pick.team} />
                 <span>vs</span>
                 <TeamBadge team={pick.opponent} />
-                {pick.batting_order ? <span>· Batting order {pick.batting_order}</span> : null}
+                {pick.batting_order ? <span>Batting {pick.batting_order}</span> : null}
               </span>
             </p>
           </div>
@@ -45,14 +45,14 @@ export default function PickCard({
       </div>
 
       {pick.opposing_starting_pitcher_name ? (
-        <p className="muted">Opposing SP: {pick.opposing_starting_pitcher_name}</p>
+        <p className="muted">Opposing starter: {pick.opposing_starting_pitcher_name}</p>
       ) : null}
 
       <div className="pill-row">
         <span className={`pill ${confidence.className}`}>{confidence.label}</span>
         {pick.strategy_mode ? <span className="pill">{strategyLabel(pick.strategy_mode)} strategy</span> : null}
         <span className="pill pill-green">Blend Edge {formatPercent(pick.model_edge_pct)}</span>
-        <span className="pill">Blended {formatPercent(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct)}</span>
+        <span className="pill">Blended Prob {formatPercent(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct)}</span>
         <span className="pill">Model {formatPercent(pick.calibrated_hit_probability_pct)}</span>
         <span className="pill">Implied {formatPercent(pick.sportsbook_implied_probability_pct)}</span>
         <span className="pill pill-blue">

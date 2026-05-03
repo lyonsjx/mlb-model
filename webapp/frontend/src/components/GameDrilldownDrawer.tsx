@@ -32,37 +32,37 @@ export default function GameDrilldownDrawer({
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
-      <aside className="detail-drawer wide-drawer" role="dialog" aria-modal="true" aria-label="Game pick diagnostics" onClick={(event) => event.stopPropagation()}>
+      <aside className="detail-drawer wide-drawer" role="dialog" aria-modal="true" aria-label="Game pick details" onClick={(event) => event.stopPropagation()}>
         <div className="drawer-header">
           <div>
             <h2>{renderMatchup(game.matchup)}</h2>
             <p className="muted">First pitch {formatTime(game.first_pitch_time_utc)}</p>
           </div>
-          <button className="icon-button secondary-button" onClick={onClose} aria-label="Close game diagnostics">
+          <button className="icon-button secondary-button" onClick={onClose} aria-label="Close game details">
             <X size={18} />
           </button>
         </div>
 
         <div className="drawer-stat-grid">
           <div><span>Picks</span><strong>{game.recommended_picks}</strong></div>
-          <div><span>Qualified</span><strong>{game.recommendation_candidate_rows ?? 0}</strong></div>
+          <div><span>Qualified Bets</span><strong>{game.recommendation_candidate_rows ?? 0}</strong></div>
           <div><span>Watchlist</span><strong>{game.watchlist_rows ?? 0}</strong></div>
-          <div><span>Edge Rows</span><strong>{game.edge_rows}</strong></div>
+          <div><span>Positive Edges</span><strong>{game.edge_rows}</strong></div>
           <div><span>Max Edge</span><strong>{formatPercent(game.max_edge_pct)}</strong></div>
         </div>
 
         <div className="drawer-section">
-          <h3>Why No Picks</h3>
+          <h3>Pick Notes</h3>
           <p>
             {game.recommendation_block_reason ??
               (game.watchlist_rows
-                ? 'This game has review-only watchlist rows plus at least one clean recommendation.'
+                ? 'This game has watchlist candidates that need review, plus at least one recommendation.'
                 : 'This game has at least one recommended pick.')}
           </p>
         </div>
 
         <div className="drawer-section">
-          <h3>Top Edge Rows</h3>
+          <h3>Top Positive Edges</h3>
           {game.top_edge_rows?.length ? (
             <div className="table-card compact-table-card">
               <table>
@@ -74,26 +74,26 @@ export default function GameDrilldownDrawer({
                     <th>Blended</th>
                     <th>Implied</th>
                     <th>Blend Edge</th>
-                    <th>Blocker</th>
+                    <th>Reason</th>
                   </tr>
                 </thead>
                 <tbody>
                   {game.top_edge_rows.map((row, index) => (
                     <tr key={`${row.batter_name}-${row.sportsbook}-${index}`}>
                       <td data-label="Batter"><PlayerIdentity playerId={row.batter_id} name={row.batter_name} /></td>
-                      <td data-label="Book">{row.sportsbook ?? 'N/A'}</td>
+                      <td data-label="Book">{row.sportsbook ?? 'Unknown book'}</td>
                       <td data-label="Odds">{formatOdds(row.american_odds)}</td>
                       <td data-label="Blended">{formatPercent(row.blended_hit_probability_pct ?? row.calibrated_hit_probability_pct)}</td>
                       <td data-label="Implied">{formatPercent(row.sportsbook_implied_probability_pct)}</td>
                       <td data-label="Blend Edge">{formatPercent(row.model_edge_pct)}</td>
-                      <td data-label="Blocker">{row.block_reason ?? 'N/A'}</td>
+                      <td data-label="Reason">{row.block_reason ?? 'No note'}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <p className="muted">No edge rows are available for this game.</p>
+            <p className="muted">No positive-edge bets are available for this game.</p>
           )}
         </div>
       </aside>

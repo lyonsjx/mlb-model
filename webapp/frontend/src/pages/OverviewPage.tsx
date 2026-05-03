@@ -100,7 +100,7 @@ export default function OverviewPage({
           <div className="panel-header">
             <div>
               <h2>Top Recommended Picks</h2>
-              <p>Includes suggested stake sizing from your bankroll rules.</p>
+              <p>Best current picks with stake sizes based on your bankroll settings.</p>
             </div>
           </div>
 
@@ -112,7 +112,7 @@ export default function OverviewPage({
             ) : (
               <EmptyState
                 title="No recommended picks yet"
-                body="Generate picks after lineups and odds are ready, or review Today's Games to see why rows are not qualifying."
+                body="Generate picks after lineups and odds are ready, or open Today's Games to see what is still missing."
               />
             )}
           </div>
@@ -145,7 +145,7 @@ export default function OverviewPage({
         <div className="panel">
           <h2>Today&apos;s Games</h2>
           <div className="mini-metric-row">
-            <span>{overview.games_summary.length} matchups with predictions</span>
+            <span>{overview.games_summary.length} games with predictions</span>
             <span>{gamesWithPicks} with picks</span>
           </div>
           <div className="table-card">
@@ -193,7 +193,7 @@ export default function OverviewPage({
           {overview.calibration_summary ? (
             <>
               <div className="stacked-stat compact">
-                <span>Rows</span>
+                <span>Evaluated Bets</span>
                 <strong>{overview.calibration_summary.rows ?? 0}</strong>
               </div>
               <div className="stacked-stat compact">
@@ -206,7 +206,7 @@ export default function OverviewPage({
               </div>
             </>
           ) : (
-            <p className="muted">Calibration summary is not available yet.</p>
+            <p className="muted">Calibration will appear after predictions have been evaluated against final results.</p>
           )}
         </div>
       </section>

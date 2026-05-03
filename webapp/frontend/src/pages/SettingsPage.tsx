@@ -102,8 +102,8 @@ export default function SettingsPage({
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>User Preferences</h2>
-            <p>Control preferred sportsbooks and default recommendation filters for this login.</p>
+            <h2>Pick Preferences</h2>
+            <p>Choose preferred sportsbooks and the default filters for this account.</p>
           </div>
           <button className="primary-button" onClick={savePreferences} disabled={isSaving}>
             <Save size={16} />
@@ -129,7 +129,7 @@ export default function SettingsPage({
             </select>
           </label>
           <label className="filter-control">
-            <span>Default minimum edge %</span>
+            <span>Minimum edge %</span>
             <input
               type="number"
               step="0.5"
@@ -139,7 +139,7 @@ export default function SettingsPage({
             />
           </label>
           <label className="filter-control">
-            <span>Default minimum blended probability %</span>
+            <span>Minimum blended probability %</span>
             <input
               type="number"
               step="1"
@@ -166,7 +166,7 @@ export default function SettingsPage({
         </div>
         {activeStrategyProfile ? (
           <p className="muted">
-            {activeStrategyProfile.description} Gates: edge {minEdge.toFixed(1)}%+, probability {minProbability.toFixed(0)}%+
+            {activeStrategyProfile.description} Current filters: edge {minEdge.toFixed(1)}%+, probability {minProbability.toFixed(0)}%+
             {maxImpliedProbability === '' ? ', any implied probability.' : `, implied ${Number(maxImpliedProbability).toFixed(0)}% or lower.`}
           </p>
         ) : null}
@@ -189,8 +189,8 @@ export default function SettingsPage({
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Password Management</h2>
-            <p>{preferencesPayload?.password_management ?? 'Dashboard passwords are controlled by Railway environment variables.'}</p>
+            <h2>Login Access</h2>
+            <p>{preferencesPayload?.password_management ?? 'Logins are controlled by Railway environment variables.'}</p>
           </div>
           <span className="status-badge warn"><ShieldCheck size={14} /> Railway env</span>
         </div>

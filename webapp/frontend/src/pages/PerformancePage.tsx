@@ -67,7 +67,7 @@ function sortRowsByGroupDate(rows: PerformanceGroupRow[]) {
 }
 
 function shortDate(value?: string | null) {
-  if (!value) return 'N/A'
+  if (!value) return 'Unknown'
   const parts = value.split('-')
   if (parts.length === 3) return `${parts[1]}/${parts[2]}`
   return value
@@ -94,7 +94,7 @@ function DailyProfitChart({ rows }: { rows: PerformanceGroupRow[] }) {
       }
     })
 
-  if (!data.length) return <span className="chart-empty">No settled trend yet</span>
+  if (!data.length) return <span className="chart-empty">No settled bets yet</span>
 
   return (
     <ResponsiveContainer width="100%" height={120}>
@@ -170,7 +170,7 @@ function ClvRateChart({ rows }: { rows: ClvGroupRow[] }) {
       rate: Number(row.positive_clv_rate_pct ?? 0),
     }))
 
-  if (!data.length) return <span className="chart-empty">No CLV chart yet</span>
+  if (!data.length) return <span className="chart-empty">No line-movement chart yet</span>
 
   return (
     <ResponsiveContainer width="100%" height={120}>
@@ -276,7 +276,7 @@ function PerformanceLeaderboard({
               <div className="rank-index">{index + 1}</div>
               <div className="rank-main">
                 <strong>{labelFormatter(row.group)}</strong>
-                <span>{row.settled_bets}/{row.bets} settled - {formatPercent(row.win_rate_pct)} win rate</span>
+                <span>{row.settled_bets}/{row.bets} settled, {formatPercent(row.win_rate_pct)} win rate</span>
               </div>
               <div className={`rank-result is-${performanceTone(row.profit_loss_dollars)}`}>
                 <strong>{formatCurrency(row.profit_loss_dollars)}</strong>
@@ -303,7 +303,7 @@ function ClvStrategyPanel({ rows }: { rows: ClvGroupRow[] }) {
       <div className="panel-header">
         <div>
           <h2>Market Timing</h2>
-          <p>Which strategies are beating or missing the latest matched odds.</p>
+          <p>Whether logged prices improved or got worse compared with the latest matched odds.</p>
         </div>
       </div>
 
@@ -314,17 +314,17 @@ function ClvStrategyPanel({ rows }: { rows: ClvGroupRow[] }) {
               <div className="rank-index">{index + 1}</div>
               <div className="rank-main">
                 <strong>{groupLabel(row.group)}</strong>
-                <span>{row.positive_clv_bets}/{row.matched_bets} beat the market</span>
+                <span>{row.positive_clv_bets}/{row.matched_bets} moved your way</span>
               </div>
               <div className={`rank-result is-${performanceTone(row.avg_clv_implied_probability_pct)}`}>
                 <strong>{formatPercent(row.avg_clv_implied_probability_pct)}</strong>
-                <span>{formatPercent(row.positive_clv_rate_pct)} beat rate</span>
+                <span>{formatPercent(row.positive_clv_rate_pct)} favorable</span>
               </div>
             </div>
           ))}
         </div>
       ) : (
-        <EmptyState title="No CLV matches yet" body="CLV appears when a logged bet can be matched to the latest odds report." />
+        <EmptyState title="No line-movement matches yet" body="Line movement appears when a logged bet can be matched to the latest odds report." />
       )}
     </section>
   )
@@ -375,10 +375,10 @@ export default function PerformancePage({ performance }: { performance: Performa
       <section className="panel performance-hero-panel">
         <div className="performance-hero-header">
           <div>
-            <span className="label-text">Performance Command Center</span>
+            <span className="label-text">Performance Summary</span>
             <h2>{formatCurrency(summary?.settled_profit_loss)}</h2>
             <p>
-              {settledBets} settled bets, {summary?.pending_bets ?? 0} pending, {formatCurrency(summary?.pending_exposure)} still exposed.
+              {settledBets} settled bets, {summary?.pending_bets ?? 0} open, {formatCurrency(summary?.pending_exposure)} currently at risk.
             </p>
           </div>
           <span className={performanceTone(summary?.settled_profit_loss) === 'bad' ? 'status-badge danger' : 'status-badge ok'}>
@@ -396,7 +396,7 @@ export default function PerformancePage({ performance }: { performance: Performa
             tone={(winRate ?? 0) >= 55 ? 'good' : 'watch'}
           />
           <PerformanceStat
-            label="Avg CLV"
+            label="Avg Line Move"
             value={formatPercent(clvSummary?.avg_clv_implied_probability_pct)}
             detail={`${clvSummary?.matched_bets ?? 0}/${clvSummary?.tracked_bets ?? 0} matched bets`}
             icon={<TrendingUp size={18} />}
@@ -404,9 +404,9 @@ export default function PerformancePage({ performance }: { performance: Performa
             tone={performanceTone(clvSummary?.avg_clv_implied_probability_pct)}
           />
           <PerformanceStat
-            label="Beat Market"
+            label="Better Than Close"
             value={formatPercent(clvSummary?.positive_clv_rate_pct)}
-            detail={`${clvSummary?.positive_clv_bets ?? 0} positive CLV bets`}
+            detail={`${clvSummary?.positive_clv_bets ?? 0} bets moved your way`}
             icon={<BarChart3 size={18} />}
             chart={<ClvRateChart rows={performance?.clv_by_strategy ?? []} />}
             tone={(clvSummary?.positive_clv_rate_pct ?? 0) >= 50 ? 'good' : 'watch'}
@@ -426,13 +426,13 @@ export default function PerformancePage({ performance }: { performance: Performa
         <PerformanceInsight
           label="Best Strategy"
           value={bestStrategy ? groupLabel(bestStrategy.group) : 'Not enough settled bets'}
-          detail={bestStrategy ? `${formatCurrency(bestStrategy.profit_loss_dollars)} at ${formatPercent(bestStrategy.roi_pct)} ROI` : 'Settled bets will identify the strongest lane.'}
+          detail={bestStrategy ? `${formatCurrency(bestStrategy.profit_loss_dollars)} at ${formatPercent(bestStrategy.roi_pct)} ROI` : 'Settled bets will show which strategy is working best.'}
           tone={performanceTone(bestStrategy?.profit_loss_dollars)}
         />
         <PerformanceInsight
           label="Best Book"
           value={bestBook?.group ?? 'Not enough settled bets'}
-          detail={bestBook ? `${bestBook.settled_bets} settled bets, ${formatPercent(bestBook.win_rate_pct)} win rate` : 'Sportsbook patterns need settled volume.'}
+          detail={bestBook ? `${bestBook.settled_bets} settled bets, ${formatPercent(bestBook.win_rate_pct)} win rate` : 'Sportsbook trends will appear after more bets settle.'}
           tone={performanceTone(bestBook?.profit_loss_dollars)}
         />
         <PerformanceInsight
@@ -462,24 +462,24 @@ export default function PerformancePage({ performance }: { performance: Performa
       <section className="content-grid three-column">
         <PerformanceLeaderboard
           title="Books"
-          subtitle="Where the logged prices are actually paying off."
+          subtitle="Where your logged prices are paying off."
           rows={performance?.by_book ?? []}
           emptyBody="Sportsbook results will populate after bets settle."
-          labelFormatter={(value) => value ?? 'N/A'}
+          labelFormatter={(value) => value ?? 'Unknown'}
         />
         <PerformanceLeaderboard
           title="Teams"
           subtitle="Team exposure ranked by net result."
           rows={performance?.by_team ?? []}
           emptyBody="Team results will populate after bets settle."
-          labelFormatter={(value) => value ?? 'N/A'}
+          labelFormatter={(value) => value ?? 'Unknown'}
         />
         <PerformanceLeaderboard
           title="Recent Dates"
-          subtitle="Daily performance without the endless spreadsheet feel."
+          subtitle="Recent results by game date."
           rows={performance?.by_day ?? []}
           emptyBody="Daily results will populate after bets settle."
-          labelFormatter={(value) => value ?? 'N/A'}
+          labelFormatter={(value) => value ?? 'Unknown'}
         />
       </section>
 
@@ -487,7 +487,7 @@ export default function PerformancePage({ performance }: { performance: Performa
         <div className="panel-header">
           <div>
             <h2>Bet Result Audit</h2>
-            <p>Review saved bets by game date. Open any row for model context, result, stake, P/L, and CLV.</p>
+            <p>Review saved bets by game date. Open any card for model context, result, stake, P/L, and line movement.</p>
           </div>
           <div className="audit-controls">
             <label className="filter-control compact-filter-control">
@@ -520,7 +520,7 @@ export default function PerformancePage({ performance }: { performance: Performa
                   <div className="audit-card-badges">
                     <span className={statusBadgeClass(bet.status)}>{bet.status}</span>
                     <span className={statusBadgeClass(bet.result)}>{bet.result}</span>
-                    <span className={statusBadgeClass(bet.clv_status)}>{bet.clv_status ?? 'No CLV'}</span>
+                    <span className={statusBadgeClass(bet.clv_status)}>{bet.clv_status ?? 'No line match'}</span>
                   </div>
                   <div className={`audit-card-result is-${performanceTone(Number(bet.profit_loss_dollars))}`}>
                     <strong>{formatCurrency(Number(bet.profit_loss_dollars))}</strong>
@@ -558,7 +558,7 @@ export default function PerformancePage({ performance }: { performance: Performa
             </div>
           </>
         ) : (
-          <EmptyState title="No bet audit rows yet" body="Add and settle bets to build result details." />
+          <EmptyState title="No bet results yet" body="Add and settle bets to build this audit trail." />
         )}
       </section>
       <BetDetailDrawer bet={selectedBet} onClose={() => setSelectedBet(null)} />

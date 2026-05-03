@@ -103,7 +103,7 @@ export default function BankrollPage({
 
       const payload = await response.json()
       setSettings(payload.settings)
-      setActionMessage('Current bankroll synced from settled bets.')
+      setActionMessage('Current bankroll updated from settled bets.')
       await onRefresh()
     } catch (error) {
       setMessageTone('danger')
@@ -128,12 +128,12 @@ export default function BankrollPage({
           <div className="panel-header">
             <div>
               <h2>Bankroll Settings</h2>
-              <p>Edit the staking settings used by recommended-pick stake sizing.</p>
+              <p>Set the bankroll and unit rules used for suggested stakes.</p>
             </div>
             <div className="button-row">
               <button className="secondary-button" onClick={syncFromSettledBets} disabled={isSaving}>
                 <RefreshCw className={isSaving ? 'spin-icon-small' : undefined} size={16} />
-                {activeAction === 'sync' ? 'Syncing...' : 'Sync from settled bets'}
+                {activeAction === 'sync' ? 'Updating...' : 'Update from settled bets'}
               </button>
               <button className="primary-button" onClick={saveSettings} disabled={isSaving}>
                 <Save size={16} />
@@ -222,7 +222,7 @@ export default function BankrollPage({
         </div>
 
         <aside className="panel side-panel">
-          <h2>Bet Log Impact</h2>
+          <h2>Bet Log Summary</h2>
           <div className="stacked-stat">
             <span>Logged bets</span>
             <strong>{betSummary.logged_bets}</strong>

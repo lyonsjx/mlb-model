@@ -41,15 +41,15 @@ export default function PickDetailDrawer({
 
         <div className="drawer-stat-grid">
           <div>
-            <span>Blended</span>
+            <span>Blended Prob</span>
             <strong>{formatPercent(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct)}</strong>
           </div>
           <div>
-            <span>Model</span>
+            <span>Model Prob</span>
             <strong>{formatPercent(pick.calibrated_hit_probability_pct)}</strong>
           </div>
           <div>
-            <span>Implied</span>
+            <span>Book Implied</span>
             <strong>{formatPercent(pick.sportsbook_implied_probability_pct)}</strong>
           </div>
           <div>
@@ -67,7 +67,7 @@ export default function PickDetailDrawer({
         </div>
 
         <div className="drawer-section">
-          <h3>Recommendation</h3>
+          <h3>Pick Summary</h3>
           {pick.recommendation_tier === 'Watchlist' ? (
             <span className="status-badge warn">Watchlist: {pick.watchlist_reason ?? 'Manual review'}</span>
           ) : null}
@@ -82,11 +82,11 @@ export default function PickDetailDrawer({
         <div className="drawer-section">
           <h3>Context</h3>
           <div className="drawer-list">
-            <div><span>Batting order</span><strong>{pick.batting_order ?? 'N/A'}</strong></div>
-            <div><span>Opposing SP</span><strong>{pick.opposing_starting_pitcher_name ?? 'N/A'}</strong></div>
-            <div><span>Data quality</span><strong>{pick.data_quality_flag ?? 'N/A'}</strong></div>
+            <div><span>Batting order</span><strong>{pick.batting_order ?? 'Unknown'}</strong></div>
+            <div><span>Opposing starter</span><strong>{pick.opposing_starting_pitcher_name ?? 'Unknown'}</strong></div>
+            <div><span>Data status</span><strong>{pick.data_quality_flag ?? 'Unknown'}</strong></div>
             {pick.watchlist_reason ? <div><span>Review reason</span><strong>{pick.watchlist_reason}</strong></div> : null}
-            <div><span>Books found</span><strong>{pick.available_books_count ?? 'N/A'}</strong></div>
+            <div><span>Books found</span><strong>{pick.available_books_count ?? 'Unknown'}</strong></div>
           </div>
         </div>
 

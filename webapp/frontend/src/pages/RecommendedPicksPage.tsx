@@ -104,10 +104,10 @@ export default function RecommendedPicksPage({
   )
   const recommendedEmptyBody = picks.length
     ? 'Your filters are hiding the current recommendations. Lower the edge/probability settings or reset team and sportsbook filters.'
-    : "No current rows passed the recommendation gates. Check Today's Games for blockers, then regenerate picks after lineups and odds refresh."
+    : "No current bets passed the recommendation rules. Check Today's Games to see what is missing, then regenerate picks after lineups and odds refresh."
   const watchlistEmptyBody = watchlistPicks.length
-    ? 'Your filters are hiding the current watchlist rows. Reset filters to review the blocked high-edge candidates.'
-    : 'There are no high-edge review-only rows in the current report. If this changed after a refresh, the latest odds/model run no longer has partial-data candidates.'
+    ? 'Your filters are hiding the current watchlist. Reset filters to review the high-edge candidates that need manual review.'
+    : 'There are no watchlist candidates in the current report. The latest odds and model run did not find partial-data opportunities worth flagging.'
   const topRadarRows = pickRadarRows.slice(0, 8)
   const playerCards = useMemo(() => {
     const bestByPlayer = new Map<string, PickRow>()
@@ -175,7 +175,7 @@ export default function RecommendedPicksPage({
   return (
     <>
       <section className="metric-grid">
-        <MetricCard label="Filtered Picks" value={filteredPicks.length} icon={<Activity size={22} />} tone="green" />
+        <MetricCard label="Visible Picks" value={filteredPicks.length} icon={<Activity size={22} />} tone="green" />
         <MetricCard label="Watchlist" value={filteredWatchlist.length} icon={<ShieldCheck size={22} />} tone="amber" />
         <MetricCard label="Max Blend Edge" value={formatPercent(maxEdge)} icon={<ShieldCheck size={22} />} tone="green" />
         <MetricCard label="Avg Blend Edge" value={formatPercent(avgEdge)} icon={<BarChart3 size={22} />} tone="neutral" />
@@ -192,7 +192,7 @@ export default function RecommendedPicksPage({
         <div className="panel-header">
           <div>
             <h2>Pick Radar</h2>
-            <p>Best current opportunities, near-misses, and price targets from the full odds board.</p>
+            <p>Best current opportunities, near-misses, and odds targets from the full board.</p>
           </div>
           <span className="status-badge">{pickRadarRows.length} tracked</span>
         </div>
@@ -234,13 +234,13 @@ export default function RecommendedPicksPage({
                     <strong>{row.available_books_count ?? 0}</strong>
                   </div>
                 </div>
-                <p className="radar-target">{row.price_target ?? 'No price target available'}</p>
-                <p className="radar-reason">{row.radar_reason ?? 'Current odds are being monitored.'}</p>
+                <p className="radar-target">{row.price_target ?? 'No target price yet'}</p>
+                <p className="radar-reason">{row.radar_reason ?? 'Watching for a better price.'}</p>
               </button>
             ))}
           </div>
         ) : (
-          <EmptyState title="No radar rows yet" body="Generate today's picks after lineups and odds refresh to populate the radar." />
+          <EmptyState title="Pick radar is empty" body="Generate today&apos;s picks after lineups and odds refresh to fill this section." />
         )}
       </section>
 
@@ -248,7 +248,7 @@ export default function RecommendedPicksPage({
         <div className="panel-header">
           <div>
             <h2>Player Cards</h2>
-            <p>Fast player-level readouts for the strongest current recommendation and watchlist candidates.</p>
+            <p>Quick player snapshots for the strongest recommendations and watchlist candidates.</p>
           </div>
           <span className="status-badge">{playerCards.length} players</span>
         </div>
@@ -296,7 +296,7 @@ export default function RecommendedPicksPage({
             ))}
           </div>
         ) : (
-          <EmptyState title="No player cards yet" body="Current recommendations and watchlist rows will appear here once generated." />
+          <EmptyState title="No player cards yet" body="Recommendations and watchlist candidates will appear here after picks are generated." />
         )}
       </section>
 
@@ -304,7 +304,7 @@ export default function RecommendedPicksPage({
         <div className="panel-header">
           <div>
             <h2>Filters</h2>
-            <p>Refine the recommended-picks card before adding bet-tracking actions.</p>
+            <p>Filter the pick card by team, sportsbook, edge, probability, and price range.</p>
           </div>
           <button
             className="secondary-button"
@@ -388,7 +388,7 @@ export default function RecommendedPicksPage({
           </label>
         </div>
         <p className="muted">
-          Strategy mode: {strategyLabel}. Current gates use blend edge {minEdge.toFixed(1)}%+, blended probability {minProbability.toFixed(0)}%+
+          Strategy: {strategyLabel}. Showing picks with blended edge {minEdge.toFixed(1)}%+, blended probability {minProbability.toFixed(0)}%+
           {maxImpliedProbability === null ? ', with no implied-probability cap.' : `, and implied probability ${maxImpliedProbability.toFixed(0)}% or lower.`}
         </p>
       </section>
@@ -399,8 +399,8 @@ export default function RecommendedPicksPage({
             <h2>{activePickTab === 'recommended' ? 'Recommended Picks' : 'Watchlist'}</h2>
             <p>
               {activePickTab === 'recommended'
-                ? `Showing ${filteredPicks.length} of ${picks.length} official recommendations.`
-                : `Showing ${filteredWatchlist.length} of ${watchlistPicks.length} review-only candidates.`}
+                ? `Showing ${filteredPicks.length} of ${picks.length} recommendations.`
+                : `Showing ${filteredWatchlist.length} of ${watchlistPicks.length} watchlist candidates.`}
             </p>
           </div>
           <div className="button-row header-actions">
@@ -427,7 +427,7 @@ export default function RecommendedPicksPage({
             {activePickTab === 'recommended' ? (
               <button className="secondary-button" onClick={() => setShowRawTable((current) => !current)}>
                 <Table2 size={16} />
-                {showRawTable ? 'Hide raw table' : 'Show raw table'}
+                {showRawTable ? 'Hide table' : 'Show table'}
               </button>
             ) : null}
           </div>
@@ -492,14 +492,14 @@ export default function RecommendedPicksPage({
           </div>
         ) : activePickTab === 'watchlist' ? (
           <EmptyState
-            title={watchlistPicks.length ? 'No watchlist rows match these filters' : 'No watchlist rows'}
+            title={watchlistPicks.length ? 'No watchlist candidates match these filters' : 'No watchlist candidates'}
             body={watchlistEmptyBody}
           />
         ) : null}
 
         {activePickTab === 'watchlist' ? (
           <p className="watchlist-helper-text">
-            Watchlist rows can be added from Bet Tracking after manual review; they stay separate from official recommendations.
+            Watchlist candidates can be added from Bet Tracking after you review them.
           </p>
         ) : null}
 
@@ -529,7 +529,7 @@ export default function RecommendedPicksPage({
                     <td data-label="Batter"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
                     <td data-label="Team"><TeamBadge team={pick.team} /></td>
                     <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
-                    <td data-label="Book">{pick.sportsbook ?? 'N/A'}</td>
+                    <td data-label="Book">{pick.sportsbook ?? 'Unknown book'}</td>
                     <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
                     <td data-label="Blended">{formatPercent(pickProbability(pick))}</td>
                     <td data-label="Model">{formatPercent(pick.calibrated_hit_probability_pct)}</td>

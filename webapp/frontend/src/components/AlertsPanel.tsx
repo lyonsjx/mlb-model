@@ -52,7 +52,7 @@ export default function AlertsPanel({
       }
 
       await onRefresh()
-      setMessage('Alerts marked read.')
+      setMessage('Alerts marked as read.')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Unknown alert update error')
     } finally {
@@ -65,7 +65,7 @@ export default function AlertsPanel({
       <div className="panel-header">
         <div>
           <h2>Alerts</h2>
-          <p>Lineup triggers, pick changes, high-edge picks, and automation failures.</p>
+          <p>Lineup changes, pick updates, high-edge opportunities, and automation issues.</p>
         </div>
         <div className="button-row">
           <span className={unreadCount ? 'status-badge warn' : 'status-badge ok'}>
@@ -77,7 +77,7 @@ export default function AlertsPanel({
             disabled={!unreadCount || isMarkingRead}
           >
             <CheckCheck size={15} />
-            {isMarkingRead ? 'Marking...' : 'Mark read'}
+            {isMarkingRead ? 'Marking...' : 'Mark all read'}
           </button>
         </div>
       </div>
@@ -101,7 +101,7 @@ export default function AlertsPanel({
           ))}
         </div>
       ) : (
-        <p className="muted">No alerts yet. New lineup events and pick changes will appear here.</p>
+        <p className="muted">No alerts right now. Lineup changes, pick updates, and automation issues will appear here.</p>
       )}
     </section>
   )

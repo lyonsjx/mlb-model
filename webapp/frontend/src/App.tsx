@@ -402,7 +402,7 @@ function App() {
       <main className="app-shell centered-state">
         <Activity className="spin-icon" size={38} />
         <h1>Loading MLB Picks...</h1>
-        <p>Reading reports, bankroll settings, and pipeline status.</p>
+        <p>Loading picks, bet tracking, bankroll, and automation status.</p>
       </main>
     )
   }
@@ -414,9 +414,9 @@ function App() {
   if (error || !overview) {
     return (
       <main className="app-shell centered-state">
-        <h1>Dashboard could not load</h1>
+        <h1>MLB Picks could not load</h1>
         <p>{error}</p>
-        <p className="muted">Make sure the FastAPI backend is running on port 8001.</p>
+        <p className="muted">Check that the app service is running, then try again.</p>
         <button className="primary-button" onClick={() => loadDashboard({ showFullScreen: true })}>
           Try again
         </button>
@@ -426,26 +426,24 @@ function App() {
 
   const pageTitleMap: Record<PageKey, { title: string; description: string; eyebrow: string }> = {
     overview: {
-      eyebrow: 'MLB Picks Command Center',
+      eyebrow: 'Daily Dashboard',
       title: 'MLB Picks',
-      description:
-        'Daily MLB hit picks, lineup monitoring, bet tracking, bankroll, and model performance.',
+      description: 'A daily view of picks, lineups, bet tracking, bankroll, and model performance.',
     },
     'recommended-picks': {
       eyebrow: 'Picks',
       title: 'Recommended Picks',
-      description: 'Review the strongest model edges with bankroll-aware suggested stakes.',
+      description: 'Review the best current edges, suggested stakes, watchlist candidates, and price targets.',
     },
     performance: {
       eyebrow: 'Results',
       title: 'Performance',
-      description: 'Audit betting results, ROI, and model outcomes over time.',
+      description: 'Track profit, ROI, settlement quality, and how your prices moved after logging bets.',
     },
     'todays-games': {
       eyebrow: 'Slate',
       title: "Today's Games",
-      description:
-        'Review lineup coverage first, then the games that currently have predictions and matched odds.',
+      description: 'See which lineups are posted, which games have odds, and whether picks are ready.',
     },
     bankroll: {
       eyebrow: 'Risk Management',
@@ -460,17 +458,17 @@ function App() {
     settings: {
       eyebrow: 'Preferences',
       title: 'Settings',
-      description: 'Manage sportsbook preferences, default filters, and account-level dashboard settings.',
+      description: 'Manage sportsbook preferences, default pick filters, and account settings.',
     },
     reports: {
       eyebrow: 'Reports',
       title: 'Reports',
-      description: 'View daily cards, calibration reports, evaluation history, and quality checks.',
+      description: 'Read the latest model, betting, calibration, and data-quality reports.',
     },
     'pipeline-status': {
       eyebrow: 'System Health',
       title: 'Pipeline Status',
-      description: 'Run daily workflows and review current pipeline health.',
+      description: 'Run maintenance actions and check whether lineup automation is working.',
     },
   }
 
@@ -555,14 +553,14 @@ function App() {
               <div className="panel-header">
                 <div>
                   <h2>Pipeline Controls</h2>
-                  <p>Run database maintenance, daily updates, backups, and pick refreshes from the dashboard.</p>
+                  <p>Run results updates, lineup checks, backups, and pick generation when needed.</p>
                 </div>
 
                 <div className="button-row">
                   <button
                     className="secondary-button"
                     onClick={() =>
-                      runPipelineCommand('/api/pipeline/run-daily-update', 'Daily results update complete.')
+                      runPipelineCommand('/api/pipeline/run-daily-update', 'Results update complete.')
                     }
                     disabled={isRunningPipeline}
                   >
@@ -576,7 +574,7 @@ function App() {
                     />
                     {runningPipelineEndpoint === '/api/pipeline/run-daily-update'
                       ? 'Running results update...'
-                      : 'Run results update'}
+                      : 'Update results'}
                   </button>
 
                   <button
@@ -584,7 +582,7 @@ function App() {
                     onClick={() =>
                       runPipelineCommand(
                         `/api/pipeline/check-lineups?target_date=${new Date().toISOString().slice(0, 10)}`,
-                        'Lineup readiness check complete.',
+                        'Lineup check complete.',
                       )
                     }
                     disabled={isRunningPipeline}
@@ -599,13 +597,13 @@ function App() {
                     />
                     {runningPipelineEndpoint?.startsWith('/api/pipeline/check-lineups')
                       ? 'Checking lineups...'
-                      : 'Check lineups now'}
+                      : 'Check lineups'}
                   </button>
 
                   <button
                     className="secondary-button"
                     onClick={() =>
-                      runPipelineCommand('/api/pipeline/run-migrations', 'Database migrations complete.')
+                      runPipelineCommand('/api/pipeline/run-migrations', 'Database maintenance complete.')
                     }
                     disabled={isRunningPipeline}
                   >
@@ -618,14 +616,14 @@ function App() {
                       size={16}
                     />
                     {runningPipelineEndpoint === '/api/pipeline/run-migrations'
-                      ? 'Running migrations...'
-                      : 'Run migrations'}
+                      ? 'Running maintenance...'
+                      : 'Run maintenance'}
                   </button>
 
                   <button
                     className="secondary-button"
                     onClick={() =>
-                      runPipelineCommand('/api/pipeline/create-backup', 'Dashboard backup created.')
+                      runPipelineCommand('/api/pipeline/create-backup', 'Backup created.')
                     }
                     disabled={isRunningPipeline}
                   >
@@ -640,7 +638,7 @@ function App() {
                     onClick={() =>
                       runPipelineCommand(
                         `/api/pipeline/check-lineups?target_date=${new Date().toISOString().slice(0, 10)}&force=true`,
-                        'Forced lineup refresh complete.',
+                        'Lineup refresh complete.',
                       )
                     }
                     disabled={isRunningPipeline}
@@ -648,7 +646,7 @@ function App() {
                     <Play size={16} />
                     {runningPipelineEndpoint?.includes('force=true')
                       ? 'Forcing refresh...'
-                      : 'Force lineup refresh'}
+                      : 'Refresh lineups'}
                   </button>
 
                   <button
@@ -673,7 +671,7 @@ function App() {
                 <div className="pipeline-run-card">
                   <div className="pipeline-run-card-header">
                     <div>
-                      <p className="label-text">Active Workflow</p>
+                      <p className="label-text">Running Now</p>
                       <h3>{activePipelineJob.name}</h3>
                     </div>
                     <span className={pipelineStatusClass(activePipelineJob.status)}>
@@ -701,7 +699,7 @@ function App() {
                 <div className="pipeline-run-card error">
                   <div className="pipeline-run-card-header">
                     <div>
-                      <p className="label-text">Workflow Error</p>
+                      <p className="label-text">Action Failed</p>
                       <h3>Action could not complete</h3>
                     </div>
                     <span className="status-badge danger">Failed</span>
@@ -712,7 +710,7 @@ function App() {
                 <div className="pipeline-run-card">
                   <div className="pipeline-run-card-header">
                     <div>
-                      <p className="label-text">Workflow Complete</p>
+                      <p className="label-text">Action Complete</p>
                       <h3>{pipelineActionNotice}</h3>
                     </div>
                     <span className="status-badge ok">Complete</span>
@@ -720,8 +718,7 @@ function App() {
                 </div>
               ) : (
                 <p className="muted">
-                  Use results update in the morning to import and evaluate yesterday. Use generate
-                  today&apos;s picks after lineups and odds are ready.
+                  Update results after yesterday&apos;s games are final. Generate today&apos;s picks after lineups and odds are ready.
                 </p>
               )}
             </section>
@@ -731,7 +728,7 @@ function App() {
                 <div className="panel-header">
                   <div>
                     <h2>Lineup Coverage Snapshot</h2>
-                    <p>Official batting orders currently available to the model.</p>
+                    <p>Official batting orders currently available for today&apos;s slate.</p>
                   </div>
                 </div>
 
@@ -760,7 +757,7 @@ function App() {
               <div className="panel-header">
                 <div>
                   <h2>Recent Pipeline Jobs</h2>
-                  <p>Background commands started from this dashboard session.</p>
+                  <p>Recent actions started from this page.</p>
                 </div>
               </div>
               {pipelineJobs.length ? (
@@ -792,24 +789,24 @@ function App() {
                               {job.status}
                             </span>
                           </td>
-                          <td data-label="Started">{job.started_at_utc ?? 'N/A'}</td>
-                          <td data-label="Finished">{job.finished_at_utc ?? 'N/A'}</td>
-                          <td data-label="Exit">{job.returncode ?? 'N/A'}</td>
+                          <td data-label="Started">{job.started_at_utc ?? 'Not started'}</td>
+                          <td data-label="Finished">{job.finished_at_utc ?? 'Still running'}</td>
+                          <td data-label="Exit">{job.returncode ?? 'Pending'}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               ) : (
-                <p className="muted">No dashboard-started jobs have run since this service started.</p>
+                <p className="muted">No actions have run since this service started.</p>
               )}
             </section>
 
             <section className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>Deployment</h2>
-                  <p>Runtime metadata from the hosted service.</p>
+                  <h2>Hosted Service</h2>
+                  <p>Where this app is running and which version is deployed.</p>
                 </div>
                 <span className="status-badge ok">{deployment?.environment ?? 'local'}</span>
               </div>
@@ -842,15 +839,15 @@ function App() {
                   </div>
                   <div>
                     <span className="label-text">Passed Checks</span>
-                    <strong>{pipelineHealth.pass ?? 'N/A'}</strong>
+                    <strong>{pipelineHealth.pass ?? 'Not checked'}</strong>
                   </div>
                   <div>
                     <span className="label-text">Warnings</span>
-                    <strong>{pipelineHealth.warn ?? 'N/A'}</strong>
+                    <strong>{pipelineHealth.warn ?? 'Not checked'}</strong>
                   </div>
                   <div>
                     <span className="label-text">Checked</span>
-                    <strong>{pipelineHealth.checkedAt ?? 'N/A'}</strong>
+                    <strong>{pipelineHealth.checkedAt ?? 'Not checked'}</strong>
                   </div>
                 </div>
 

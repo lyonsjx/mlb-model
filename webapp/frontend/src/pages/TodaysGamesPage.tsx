@@ -51,10 +51,10 @@ export default function TodaysGamesPage({
     <>
       {coverageSummary ? (
         <section className="metric-grid">
-          <MetricCard label="Scheduled Games" value={coverageSummary.total_games} icon={<CalendarDays size={22} />} tone="neutral" />
-          <MetricCard label="Both Lineups Posted" value={coverageSummary.games_with_both_lineups} icon={<ShieldCheck size={22} />} tone="green" />
+          <MetricCard label="Games Today" value={coverageSummary.total_games} icon={<CalendarDays size={22} />} tone="neutral" />
+          <MetricCard label="Both Lineups In" value={coverageSummary.games_with_both_lineups} icon={<ShieldCheck size={22} />} tone="green" />
           <MetricCard
-            label="Posted Team Lineups"
+            label="Team Lineups In"
             value={`${coverageSummary.posted_team_lineups}/${coverageSummary.total_team_lineups}`}
             icon={<Activity size={22} />}
             tone="amber"
@@ -71,7 +71,7 @@ export default function TodaysGamesPage({
         <div className="panel-header">
           <div>
             <h2>Lineup Coverage</h2>
-            <p>These are MLB scheduled games and whether official batting orders have posted yet.</p>
+            <p>Every scheduled game for today, with first pitch and official lineup status.</p>
           </div>
         </div>
 
@@ -83,8 +83,8 @@ export default function TodaysGamesPage({
                   <th>Game</th>
                   <th>First Pitch</th>
                   <th>Status</th>
-                  <th>Away Posted</th>
-                  <th>Home Posted</th>
+                  <th>Away Lineup</th>
+                  <th>Home Lineup</th>
                   <th>Away Batters</th>
                   <th>Home Batters</th>
                 </tr>
@@ -100,13 +100,13 @@ export default function TodaysGamesPage({
                       </span>
                     </td>
                     <td data-label="First Pitch">{formatTime(row.first_pitch_time_utc)}</td>
-                    <td data-label="Status">{row.game_status ?? 'N/A'}</td>
-                    <td data-label="Away Posted">
+                    <td data-label="Status">{row.game_status ?? 'Unknown'}</td>
+                    <td data-label="Away Lineup">
                       <span className={row.away_lineup_posted ? 'status-badge ok' : 'status-badge warn'}>
                         {row.away_lineup_posted ? 'Posted' : 'Missing'}
                       </span>
                     </td>
-                    <td data-label="Home Posted">
+                    <td data-label="Home Lineup">
                       <span className={row.home_lineup_posted ? 'status-badge ok' : 'status-badge warn'}>
                         {row.home_lineup_posted ? 'Posted' : 'Missing'}
                       </span>
@@ -119,15 +119,15 @@ export default function TodaysGamesPage({
             </table>
           </div>
         ) : (
-          <p className="muted">No lineup coverage report is available yet. Run the lineup/picks workflow first.</p>
+          <p className="muted">Lineup coverage has not been generated yet. Check lineups or generate today&apos;s picks first.</p>
         )}
       </section>
 
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Today&apos;s Games with Predictions/Odds</h2>
-            <p>These are games that currently have imported lineups, model predictions, and matched odds.</p>
+            <h2>Games Ready for Picks</h2>
+            <p>Games that have enough lineup, model, and odds data to evaluate betting opportunities.</p>
           </div>
         </div>
         {overview.games_summary.length ? (
@@ -137,16 +137,16 @@ export default function TodaysGamesPage({
                 <tr>
                   <th>Matchup</th>
                   <th>First Pitch</th>
-                  <th>Pipeline State</th>
+                  <th>Pick Status</th>
                   <th>Recommended Picks</th>
                   <th>Predictions</th>
                   <th>Matched Odds</th>
-                  <th>Qualified Rows</th>
+                  <th>Qualified Bets</th>
                   <th>Watchlist</th>
-                  <th>Edge Rows</th>
+                  <th>Positive Edges</th>
                   <th>Max Blend Edge</th>
                   <th>Avg Blend Edge</th>
-                  <th>Why No Picks</th>
+                  <th>Notes</th>
                   <th>Details</th>
                 </tr>
               </thead>
@@ -155,27 +155,27 @@ export default function TodaysGamesPage({
                   <tr key={game.matchup}>
                     <td data-label="Matchup">{renderMatchup(game.matchup)}</td>
                     <td data-label="First Pitch">{formatTime(game.first_pitch_time_utc)}</td>
-                    <td data-label="Pipeline State">
+                    <td data-label="Pick Status">
                       <span className={readinessClass(game.readiness_status)}>{game.readiness_status ?? 'Review'}</span>
                       {game.readiness_detail ? <p className="table-subtext">{game.readiness_detail}</p> : null}
                     </td>
                     <td data-label="Recommended Picks">{game.recommended_picks}</td>
                     <td data-label="Predictions">{game.prediction_rows ?? 0}</td>
                     <td data-label="Matched Odds">{game.odds_matched_rows ?? game.edge_rows}</td>
-                    <td data-label="Qualified Rows">{game.recommendation_candidate_rows ?? 0}</td>
+                    <td data-label="Qualified Bets">{game.recommendation_candidate_rows ?? 0}</td>
                     <td data-label="Watchlist">
                       {game.watchlist_rows ? <span className="status-badge warn">{game.watchlist_rows}</span> : 0}
                     </td>
-                    <td data-label="Edge Rows">{game.edge_rows}</td>
+                    <td data-label="Positive Edges">{game.edge_rows}</td>
                     <td data-label="Max Blend Edge">{formatPercent(game.max_edge_pct)}</td>
                     <td data-label="Avg Blend Edge">{formatPercent(game.avg_edge_pct)}</td>
-                    <td data-label="Why No Picks">
+                    <td data-label="Notes">
                       {game.recommended_picks > 0 ? (
-                        <span className="status-badge ok">Has picks</span>
+                        <span className="status-badge ok">Picks ready</span>
                       ) : game.recommendation_block_reason ? (
                         <span className="pick-reason-text">{game.recommendation_block_reason}</span>
                       ) : (
-                        <span className="muted">N/A</span>
+                        <span className="muted">No notes</span>
                       )}
                     </td>
                     <td data-label="Details">
@@ -190,8 +190,8 @@ export default function TodaysGamesPage({
           </div>
         ) : (
           <EmptyState
-            title="No prediction/odds rows yet"
-            body="Run the lineup and picks workflow after official lineups and odds are available."
+            title="No games are ready yet"
+            body="Check lineups and generate today&apos;s picks once official batting orders and odds are available."
           />
         )}
       </section>

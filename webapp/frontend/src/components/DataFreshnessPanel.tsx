@@ -23,8 +23,8 @@ export default function DataFreshnessPanel({
     <section className="panel">
       <div className="panel-header">
         <div>
-          <h2>Data Freshness</h2>
-          <p>Shows when the key local files feeding the dashboard were last updated.</p>
+          <h2>Data Updates</h2>
+          <p>Shows when the files behind picks, odds, lineups, results, and bet tracking were last updated.</p>
         </div>
       </div>
 
@@ -43,7 +43,7 @@ export default function DataFreshnessPanel({
               <tr key={label}>
                 <td data-label="Source">{label}</td>
                 <td data-label="Updated">{formatDateTime(entry?.modified_at)}</td>
-                <td data-label="Size">{entry?.size_bytes ? `${entry.size_bytes.toLocaleString()} bytes` : 'N/A'}</td>
+                <td data-label="Size">{entry?.size_bytes ? `${entry.size_bytes.toLocaleString()} bytes` : 'Unknown'}</td>
                 <td data-label="Status">
                   <span className={entry?.exists ? 'status-badge ok' : 'status-badge danger'}>
                     {entry?.exists ? 'Available' : 'Missing'}

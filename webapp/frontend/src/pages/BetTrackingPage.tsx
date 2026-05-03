@@ -380,13 +380,13 @@ export default function BetTrackingPage({
 
   function applySmartSlip() {
     if (!smartSlipCandidates.length) {
-      showFeedback('No current unlogged picks qualify for this smart slip mode.', 'info')
+      showFeedback('No unlogged picks currently fit this slip setting.', 'info')
       return
     }
 
     setSelectedKeys(smartSlipCandidates.map((pick) => pickKey(pick)))
     setNotes(`Smart slip: ${strategyLabel(smartSlipMode)}`)
-    showFeedback(`Smart slip selected ${smartSlipCandidates.length} bet(s). Review them, then add selected.`, 'success')
+    showFeedback(`Selected ${smartSlipCandidates.length} bets. Review them, then add them to the log.`, 'success')
   }
 
   async function addManualBet() {
@@ -413,12 +413,12 @@ export default function BetTrackingPage({
       }
 
       if (!manualBet.bet_date || !manualBet.game_date) {
-        showFeedback('Manual bet needs both a bet date and game date.', 'danger')
+        showFeedback('Enter both the bet date and game date.', 'danger')
         return
       }
 
       if (!manualBet.team.trim() || !manualBet.opponent.trim() || !manualBet.sportsbook.trim()) {
-        showFeedback('Manual bet needs a team, opponent, and sportsbook.', 'danger')
+        showFeedback('Enter the team, opponent, and sportsbook.', 'danger')
         return
       }
 
@@ -428,7 +428,7 @@ export default function BetTrackingPage({
       }
 
       if (Number(manualBet.stake_units || 0) <= 0 || Number(manualBet.stake_dollars || 0) <= 0) {
-        showFeedback('Manual bet needs positive units and stake dollars.', 'danger')
+        showFeedback('Units and stake dollars must be greater than 0.', 'danger')
         return
       }
 
@@ -560,7 +560,7 @@ export default function BetTrackingPage({
       )
 
       if (duplicateRows.length > 0 && rowsToAdd.length === 0) {
-        showFeedback(`Skipped add: ${duplicateRows.length} selected bet(s) already exist in the bet log.`, 'info')
+        showFeedback(`${duplicateRows.length} selected bets are already in the bet log.`, 'info')
         return
       }
 
@@ -580,8 +580,8 @@ export default function BetTrackingPage({
       setNotes('')
       showFeedback(
         skippedCount || duplicateRows.length
-          ? `Added ${rowsToAdd.length - skippedCount} pending bet(s); ${skippedCount + duplicateRows.length} duplicate(s) were already logged.`
-          : `Added ${rowsToAdd.length} pending bet(s).`,
+          ? `Added ${rowsToAdd.length - skippedCount} open bets. ${skippedCount + duplicateRows.length} duplicates were already logged.`
+          : `Added ${rowsToAdd.length} open bets.`,
         'success',
       )
       await onRefresh()
@@ -796,7 +796,7 @@ export default function BetTrackingPage({
     <>
       <section className="metric-grid">
         <MetricCard label="Logged Bets" value={betSummary.logged_bets} icon={<ReceiptText size={22} />} tone="neutral" />
-        <MetricCard label="Pending Bets" value={betSummary.pending_bets} icon={<Activity size={22} />} tone="amber" />
+        <MetricCard label="Open Bets" value={betSummary.pending_bets} icon={<Activity size={22} />} tone="amber" />
         <MetricCard label="Pending Exposure" value={formatCurrency(betSummary.pending_exposure)} icon={<CircleDollarSign size={22} />} tone="amber" />
         <MetricCard label="Settled P/L" value={formatCurrency(betSummary.settled_profit_loss)} icon={<TrendingUp size={22} />} tone="green" />
       </section>
@@ -806,7 +806,7 @@ export default function BetTrackingPage({
         <div className="panel-header">
           <div>
             <h2>Smart Bet Slip Builder</h2>
-            <p>Auto-select a disciplined group from the current unlogged picks, then review before adding to the bet log.</p>
+            <p>Choose a preset to select a clean group of unlogged picks, then review before adding them.</p>
           </div>
           <button className="primary-button" onClick={applySmartSlip} type="button" disabled={!smartSlipCandidates.length}>
             <Check size={16} />
@@ -858,7 +858,7 @@ export default function BetTrackingPage({
             ))}
           </div>
         ) : (
-          <p className="muted">No unlogged picks currently pass this slip mode.</p>
+          <p className="muted">No unlogged picks currently fit this slip setting.</p>
         )}
       </section>
 
@@ -867,9 +867,9 @@ export default function BetTrackingPage({
           <div>
             <h2>Add Bets from Picks</h2>
             <p>
-              Select official recommendations or manually reviewed watchlist rows, then add them as pending bets.
-              {watchlistPickCount ? ` ${watchlistPickCount} watchlist row(s) available.` : ''}
-              {hiddenLoggedPickCount ? ` ${hiddenLoggedPickCount} already-logged pick(s) hidden.` : ''}
+              Select recommendations or reviewed watchlist candidates, then add them as open bets.
+              {watchlistPickCount ? ` ${watchlistPickCount} watchlist candidate(s) available.` : ''}
+              {hiddenLoggedPickCount ? ` ${hiddenLoggedPickCount} already logged.` : ''}
             </p>
           </div>
         </div>
@@ -910,8 +910,8 @@ export default function BetTrackingPage({
         {isManualBetOpen ? (
           <div className="manual-bet-panel">
             <div>
-              <strong>Manual Bet Entry</strong>
-              <p>Use this when you placed a bet after the pick disappeared from the current recommendations.</p>
+              <strong>Manual Bet</strong>
+              <p>Use this for a bet you placed outside the current pick list.</p>
             </div>
             <div className="filter-grid manual-bet-grid">
               <label className="filter-control manual-player-control">
@@ -941,11 +941,11 @@ export default function BetTrackingPage({
                           type="button"
                         >
                           <PlayerIdentity playerId={player.batter_id} name={player.batter_name} />
-                          <span>{player.team ?? 'N/A'} vs {player.opponent ?? 'N/A'}</span>
+                          <span>{player.team ?? 'Team'} vs {player.opponent ?? 'Opponent'}</span>
                         </button>
                       ))
                     ) : (
-                      <span className="player-autocomplete-empty">No matching players</span>
+                      <span className="player-autocomplete-empty">No players found</span>
                     )}
                   </div>
                 ) : null}
@@ -1016,7 +1016,7 @@ export default function BetTrackingPage({
           <div className="already-logged-panel">
             <div>
               <strong>Already Logged</strong>
-              <p>These picks are in the bet log, so they are shown here but cannot be selected again.</p>
+              <p>These picks are already in your bet log and cannot be added again.</p>
             </div>
             <div className="already-logged-list">
               {sortedLoggedPicks.map((pick, index) => (
@@ -1089,8 +1089,8 @@ export default function BetTrackingPage({
               title="No picks to add"
               body={
                 picks.length
-                  ? 'All current picks are already in the bet log. Use Manual bet if you placed something that is no longer visible here.'
-                  : 'Generate picks after lineups and odds are ready, then selected bets will appear here.'
+                  ? 'All current picks are already in the bet log. Use Manual Bet for anything you placed outside this list.'
+                  : 'Generate picks after lineups and odds are ready, then available bets will appear here.'
               }
             />
           )}
@@ -1171,7 +1171,7 @@ export default function BetTrackingPage({
                         <span className="status-badge ok">Recommended</span>
                       )}
                     </td>
-                    <td data-label="Book">{pick.sportsbook ?? 'N/A'}</td>
+                    <td data-label="Book">{pick.sportsbook ?? 'Unknown book'}</td>
                     <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
                     <td data-label="Confidence">
                       <span className={`pill ${getPickConfidence(pick).className}`}>{getPickConfidence(pick).label}</span>
@@ -1197,7 +1197,7 @@ export default function BetTrackingPage({
         <div className="panel-header">
           <div>
             <h2>Bet Log</h2>
-            <p>Current saved bets from data/bet_log.csv.</p>
+            <p>Your saved bets, settlement status, stake, and profit/loss.</p>
           </div>
 
           <div className="button-row">
@@ -1212,8 +1212,8 @@ export default function BetTrackingPage({
                   ? 'Settling...'
                   : 'Working...'
                 : betSummary.pending_bets === 0
-                  ? 'No pending bets'
-                  : `Settle ${betSummary.pending_bets} pending`}
+                  ? 'No open bets'
+                  : `Settle ${betSummary.pending_bets} open`}
             </button>
             <button className="secondary-button" onClick={syncBankroll} disabled={isSaving || isEditMode}>
               <RefreshCw className={activeBetAction === 'sync-bankroll' ? 'spin-icon-small' : undefined} size={16} />
@@ -1419,7 +1419,7 @@ export default function BetTrackingPage({
         ) : (
           <EmptyState
             title="No bets logged yet"
-            body="Select recommended picks above and add them to start tracking pending bets and bankroll exposure."
+            body="Select recommended picks above and add them to start tracking open bets and bankroll exposure."
           />
         )}
       </section>
