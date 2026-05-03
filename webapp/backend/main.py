@@ -206,6 +206,15 @@ SESSION_COOKIE_NAME = "mlb_dashboard_session"
 SESSION_TTL_SECONDS = 60 * 60 * 24 * 14
 PIPELINE_JOBS: dict[str, dict[str, Any]] = {}
 PIPELINE_JOBS_LOCK = threading.Lock()
+LINEUP_SCHEDULER_LOCK = threading.Lock()
+LINEUP_SCHEDULER_STATE: dict[str, Any] = {
+    "enabled": False,
+    "running": False,
+    "interval_seconds": None,
+    "last_started_at_utc": None,
+    "last_skipped_at_utc": None,
+    "last_error": None,
+}
 PUBLIC_API_PATHS = {
     "/api/health",
     "/api/auth/status",
@@ -229,6 +238,8 @@ def run_startup_migrations():
         mark_running_pipeline_jobs_interrupted()
     except Exception as error:
         print(f"Pipeline job cleanup skipped: {error}")
+
+    maybe_start_lineup_scheduler()
 
 
 def get_allowed_origins():
@@ -1067,6 +1078,118 @@ def start_pipeline_job(
     thread = threading.Thread(target=run_job, name=f"pipeline-job-{job_id}", daemon=True)
     thread.start()
     return job.copy()
+
+
+def env_flag_enabled(name: str, default: bool = False) -> bool:
+    value = os.getenv(name)
+
+    if value is None or value == "":
+        return default
+
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def get_lineup_scheduler_interval_seconds() -> int:
+    configured_value = os.getenv("LINEUP_CHECK_INTERVAL_SECONDS", "900")
+
+    try:
+        interval_seconds = int(configured_value)
+    except ValueError:
+        interval_seconds = 900
+
+    return max(300, interval_seconds)
+
+
+def lineup_scheduler_should_run() -> bool:
+    default_enabled = bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
+    return env_flag_enabled("ENABLE_LINEUP_SCHEDULER", default_enabled)
+
+
+def pipeline_job_is_running(script_paths: set[str] | None = None) -> bool:
+    with PIPELINE_JOBS_LOCK:
+        jobs = list(PIPELINE_JOBS.values())
+
+    for job in jobs:
+        if job.get("status") != "running":
+            continue
+        if script_paths is None or job.get("script_path") in script_paths:
+            return True
+
+    return False
+
+
+def update_lineup_scheduler_state(**updates: Any) -> None:
+    with LINEUP_SCHEDULER_LOCK:
+        LINEUP_SCHEDULER_STATE.update(updates)
+
+
+def get_lineup_scheduler_state() -> dict[str, Any]:
+    with LINEUP_SCHEDULER_LOCK:
+        return LINEUP_SCHEDULER_STATE.copy()
+
+
+def lineup_scheduler_loop(interval_seconds: int, initial_delay_seconds: int) -> None:
+    if initial_delay_seconds > 0:
+        time.sleep(initial_delay_seconds)
+
+    watched_scripts = {
+        "scripts/run_if_ready.py",
+        "scripts/run_daily_predictions_with_sgo_odds.py",
+        "scripts/run_daily_update.py",
+    }
+
+    while True:
+        try:
+            if pipeline_job_is_running(watched_scripts):
+                update_lineup_scheduler_state(
+                    last_skipped_at_utc=format_utc_datetime(datetime.now(timezone.utc)),
+                    last_error=None,
+                )
+            else:
+                run_date = date.today().strftime("%Y-%m-%d")
+                job = start_pipeline_job(
+                    "Scheduled lineup readiness check",
+                    "scripts/run_if_ready.py",
+                    ["--date", run_date],
+                    {"date": run_date, "scheduled": True},
+                )
+                update_lineup_scheduler_state(
+                    last_started_at_utc=job.get("started_at_utc"),
+                    last_error=None,
+                )
+        except Exception as error:
+            update_lineup_scheduler_state(last_error=str(error))
+
+        time.sleep(interval_seconds)
+
+
+def maybe_start_lineup_scheduler() -> None:
+    enabled = lineup_scheduler_should_run()
+    interval_seconds = get_lineup_scheduler_interval_seconds()
+    update_lineup_scheduler_state(
+        enabled=enabled,
+        interval_seconds=interval_seconds,
+    )
+
+    if not enabled:
+        return
+
+    if get_lineup_scheduler_state().get("running"):
+        return
+
+    try:
+        initial_delay_seconds = int(os.getenv("LINEUP_SCHEDULER_INITIAL_DELAY_SECONDS", "60"))
+    except ValueError:
+        initial_delay_seconds = 60
+
+    update_lineup_scheduler_state(running=True, last_error=None)
+    thread = threading.Thread(
+        target=lineup_scheduler_loop,
+        args=(interval_seconds, max(0, initial_delay_seconds)),
+        name="lineup-readiness-scheduler",
+        daemon=True,
+    )
+    thread.start()
 
 
 def build_lineup_watch_rows(coverage_df: pd.DataFrame) -> list[dict[str, Any]]:
@@ -2763,6 +2886,7 @@ def mark_alerts_read(payload: AlertReadPayload | None = None):
 @app.get("/api/automation/status")
 def automation_status():
     run_log_df = read_csv(LOGS_PATH / "run_if_ready_log.csv")
+    scheduler_state = get_lineup_scheduler_state()
 
     if len(run_log_df) == 0:
         return {
@@ -2775,6 +2899,14 @@ def automation_status():
                 "last_run_at_utc": None,
                 "last_decision": None,
                 "last_reason": None,
+                "last_trigger_type": None,
+                "last_workflow_status": None,
+                "last_workflow_completed_at_utc": None,
+                "last_edge_rows": None,
+                "last_recommended_picks": None,
+                "workflow_success_runs": 0,
+                "workflow_failed_runs": 0,
+                **scheduler_state,
             },
             "recent_checks": [],
         }
@@ -2790,6 +2922,31 @@ def automation_status():
 
     last_row = working_df.iloc[0].to_dict()
     run_rows = working_df[working_df["decision"].astype(str).str.upper() == "RUN"].copy() if "decision" in working_df.columns else pd.DataFrame()
+    workflow_rows = (
+        working_df[working_df["workflow_status"].notna()].copy()
+        if "workflow_status" in working_df.columns
+        else pd.DataFrame()
+    )
+    workflow_success_rows = (
+        workflow_rows[workflow_rows["workflow_status"].astype(str).str.lower() == "complete"].copy()
+        if len(workflow_rows)
+        else pd.DataFrame()
+    )
+    workflow_failed_rows = (
+        workflow_rows[workflow_rows["workflow_status"].astype(str).str.lower() == "failed"].copy()
+        if len(workflow_rows)
+        else pd.DataFrame()
+    )
+    last_workflow_row = workflow_rows.iloc[0].to_dict() if len(workflow_rows) else {}
+
+    def clean_int(value: Any) -> int | None:
+        value = clean_value(value)
+        if value is None:
+            return None
+        try:
+            return int(float(value))
+        except (TypeError, ValueError):
+            return None
 
     return {
         "available": True,
@@ -2803,6 +2960,13 @@ def automation_status():
                 "last_decision": clean_value(last_row.get("decision")),
                 "last_reason": clean_value(last_row.get("reason")),
                 "last_trigger_type": clean_value(last_row.get("trigger_type")),
+                "last_workflow_status": clean_value(last_workflow_row.get("workflow_status")),
+                "last_workflow_completed_at_utc": clean_value(last_workflow_row.get("workflow_completed_at_utc")),
+                "last_edge_rows": clean_int(last_workflow_row.get("edge_rows")),
+                "last_recommended_picks": clean_int(last_workflow_row.get("recommended_picks")),
+                "workflow_success_runs": int(len(workflow_success_rows)),
+                "workflow_failed_runs": int(len(workflow_failed_rows)),
+                **scheduler_state,
             }
         ),
         "recent_checks": dataframe_to_records(

@@ -460,6 +460,34 @@ def sync_dashboard_artifacts():
         print(result.stderr)
 
 
+def count_csv_rows(path):
+    """
+    Counts rows in a CSV artifact without failing the workflow if it is missing.
+    """
+    path = Path(path)
+
+    if not path.exists():
+        return None
+
+    try:
+        return int(len(pd.read_csv(path)))
+    except Exception:
+        return None
+
+
+def summarize_prediction_outputs(game_date):
+    """
+    Returns the row counts that prove the pick refresh produced fresh artifacts.
+    """
+    edge_report_path = project_root / "reports" / f"batter_hit_predictions_with_odds_{game_date}.csv"
+    recommended_picks_path = project_root / "reports" / f"recommended_batter_hit_picks_{game_date}.csv"
+
+    return {
+        "edge_rows": count_csv_rows(edge_report_path),
+        "recommended_picks": count_csv_rows(recommended_picks_path),
+    }
+
+
 def append_run_log(
     game_date,
     decision,
@@ -469,6 +497,11 @@ def append_run_log(
     newly_complete_games=None,
     lineup_workflow_games=None,
     late_odds_refresh_games=None,
+    workflow_status=None,
+    workflow_completed_at_utc=None,
+    edge_rows=None,
+    recommended_picks=None,
+    workflow_error=None,
 ):
     """
     Saves a lightweight run log to logs/run_if_ready_log.csv.
@@ -502,6 +535,11 @@ def append_run_log(
                 )
                 if len(readiness_df)
                 else 0,
+                "workflow_status": workflow_status,
+                "workflow_completed_at_utc": workflow_completed_at_utc,
+                "edge_rows": edge_rows,
+                "recommended_picks": recommended_picks,
+                "workflow_error": workflow_error,
             }
         ]
     )
@@ -570,19 +608,18 @@ def run_if_ready(game_date, force):
             print(f"- {game_label}")
         print()
 
-    append_run_log(
-        game_date=game_date,
-        decision=decision,
-        reason=reason,
-        readiness_df=readiness_df,
-        trigger_type=trigger_type,
-        newly_complete_games=newly_complete_games,
-        lineup_workflow_games=lineup_workflow_games,
-        late_odds_refresh_games=late_odds_refresh_games,
-    )
-    sync_dashboard_artifacts()
-
     if not should_run:
+        append_run_log(
+            game_date=game_date,
+            decision=decision,
+            reason=reason,
+            readiness_df=readiness_df,
+            trigger_type=trigger_type,
+            newly_complete_games=newly_complete_games,
+            lineup_workflow_games=lineup_workflow_games,
+            late_odds_refresh_games=late_odds_refresh_games,
+            workflow_status="skipped",
+        )
         save_lineup_state(
             game_date=game_date,
             readiness_df=readiness_df,
@@ -592,7 +629,52 @@ def run_if_ready(game_date, force):
         sync_dashboard_artifacts()
         return
 
-    run_script("scripts/run_daily_predictions_with_sgo_odds.py", game_date, extra_args=["--skip-db-update"])
+    try:
+        run_script("scripts/run_daily_predictions_with_sgo_odds.py", game_date, extra_args=["--skip-db-update"])
+    except subprocess.CalledProcessError as error:
+        workflow_completed_at_utc = datetime.now(timezone.utc).isoformat()
+        error_message = f"{error.cmd} exited with code {error.returncode}"
+
+        print("Pick refresh status: FAILED")
+        print(error_message)
+
+        append_run_log(
+            game_date=game_date,
+            decision=decision,
+            reason=reason,
+            readiness_df=readiness_df,
+            trigger_type=trigger_type,
+            newly_complete_games=newly_complete_games,
+            lineup_workflow_games=lineup_workflow_games,
+            late_odds_refresh_games=late_odds_refresh_games,
+            workflow_status="failed",
+            workflow_completed_at_utc=workflow_completed_at_utc,
+            workflow_error=error_message,
+        )
+        sync_dashboard_artifacts()
+        raise
+
+    workflow_completed_at_utc = datetime.now(timezone.utc).isoformat()
+    output_summary = summarize_prediction_outputs(game_date)
+
+    print("Pick refresh status: COMPLETE")
+    print(f"Edge rows: {output_summary.get('edge_rows')}")
+    print(f"Recommended picks: {output_summary.get('recommended_picks')}")
+
+    append_run_log(
+        game_date=game_date,
+        decision=decision,
+        reason=reason,
+        readiness_df=readiness_df,
+        trigger_type=trigger_type,
+        newly_complete_games=newly_complete_games,
+        lineup_workflow_games=lineup_workflow_games,
+        late_odds_refresh_games=late_odds_refresh_games,
+        workflow_status="complete",
+        workflow_completed_at_utc=workflow_completed_at_utc,
+        edge_rows=output_summary.get("edge_rows"),
+        recommended_picks=output_summary.get("recommended_picks"),
+    )
 
     completed_lineup_game_pks = readiness_df.loc[
         readiness_df["lineups_posted"].astype(bool), "game_pk"

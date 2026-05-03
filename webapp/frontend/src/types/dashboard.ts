@@ -270,6 +270,18 @@ export type AutomationStatusPayload = {
     last_decision?: string | null
     last_reason?: string | null
     last_trigger_type?: string | null
+    last_workflow_status?: string | null
+    last_workflow_completed_at_utc?: string | null
+    last_edge_rows?: number | null
+    last_recommended_picks?: number | null
+    workflow_success_runs?: number
+    workflow_failed_runs?: number
+    enabled?: boolean
+    running?: boolean
+    interval_seconds?: number | null
+    last_started_at_utc?: string | null
+    last_skipped_at_utc?: string | null
+    last_error?: string | null
   }
   recent_checks: Record<string, string | number | null>[]
 }
