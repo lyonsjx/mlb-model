@@ -55,6 +55,13 @@ export default function OverviewPage({
     )
   }
 
+  function gameStatusLabel(game: OverviewPayload['games_summary'][number]) {
+    if (game.recommended_picks > 0) return `${game.recommended_picks} pick${game.recommended_picks === 1 ? '' : 's'} ready`
+    if ((game.odds_matched_rows ?? game.edge_rows) > 0) return 'No qualifying picks'
+    if ((game.prediction_rows ?? 0) > 0) return 'Waiting on odds'
+    return 'Waiting on model'
+  }
+
   return (
     <>
       <section className="metric-grid">
@@ -142,67 +149,69 @@ export default function OverviewPage({
       <DataFreshnessPanel fileStatus={fileStatus} />
 
       <section className="content-grid three-column">
-        <div className="panel">
+        <div className="panel overview-digest-panel">
           <h2>Today&apos;s Games</h2>
           <div className="mini-metric-row">
             <span>{overview.games_summary.length} games with predictions</span>
             <span>{gamesWithPicks} with picks</span>
           </div>
-          <div className="table-card">
-            <table>
-              <thead>
-                <tr>
-                  <th>Matchup</th>
-                  <th>First Pitch</th>
-                  <th>Picks</th>
-                  <th>Max Edge</th>
-                </tr>
-              </thead>
-              <tbody>
-                {topGames.map((game) => (
-                  <tr key={game.matchup}>
-                    <td data-label="Matchup">{renderMatchup(game.matchup)}</td>
-                    <td data-label="First Pitch">{formatTime(game.first_pitch_time_utc)}</td>
-                    <td data-label="Picks">{game.recommended_picks}</td>
-                    <td data-label="Max Edge">{formatPercent(game.max_edge_pct)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="overview-game-list">
+            {topGames.map((game) => (
+              <div className="overview-game-card" key={game.matchup}>
+                <div>
+                  {renderMatchup(game.matchup)}
+                  <span>{formatTime(game.first_pitch_time_utc)}</span>
+                </div>
+                <div>
+                  <strong>{formatPercent(game.max_edge_pct)}</strong>
+                  <span>{gameStatusLabel(game)}</span>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 
-        <div className="panel">
+        <div className="panel overview-digest-panel">
           <h2>Bet Log</h2>
-          <div className="stacked-stat compact">
-            <span>Logged bets</span>
-            <strong>{overview.bet_summary.logged_bets}</strong>
-          </div>
-          <div className="stacked-stat compact">
+          <div className="overview-stat-hero">
             <span>Settled P/L</span>
             <strong>{formatCurrency(overview.bet_summary.settled_profit_loss)}</strong>
+            <p>{formatPercent(overview.bet_summary.settled_roi_pct)} ROI across {overview.bet_summary.settled_bets} settled bets</p>
           </div>
-          <div className="stacked-stat compact">
-            <span>Settled ROI</span>
-            <strong>{formatPercent(overview.bet_summary.settled_roi_pct)}</strong>
+          <div className="overview-mini-stats">
+            <div>
+              <span>Logged</span>
+              <strong>{overview.bet_summary.logged_bets}</strong>
+            </div>
+            <div>
+              <span>Open</span>
+              <strong>{overview.bet_summary.pending_bets}</strong>
+            </div>
+            <div>
+              <span>Exposure</span>
+              <strong>{formatCurrency(overview.bet_summary.pending_exposure)}</strong>
+            </div>
           </div>
         </div>
 
-        <div className="panel">
+        <div className="panel overview-digest-panel">
           <h2>Calibration</h2>
           {overview.calibration_summary ? (
             <>
-              <div className="stacked-stat compact">
-                <span>Evaluated Bets</span>
-                <strong>{overview.calibration_summary.rows ?? 0}</strong>
-              </div>
-              <div className="stacked-stat compact">
-                <span>Actual hit rate</span>
-                <strong>{formatPercent(overview.calibration_summary.actual_hit_rate_pct)}</strong>
-              </div>
-              <div className="stacked-stat compact">
-                <span>Calibration error</span>
+              <div className="overview-stat-hero">
+                <span>Calibration Error</span>
                 <strong>{formatPercent(overview.calibration_summary.calibration_error_pct)}</strong>
+                <p>{overview.calibration_summary.rows ?? 0} evaluated bets in the current audit set</p>
+              </div>
+              <div className="overview-mini-stats">
+                <div>
+                  <span>Actual Hit Rate</span>
+                  <strong>{formatPercent(overview.calibration_summary.actual_hit_rate_pct)}</strong>
+                </div>
+                <div>
+                  <span>Model Avg</span>
+                  <strong>{formatPercent(overview.calibration_summary.avg_model_probability_pct)}</strong>
+                </div>
               </div>
             </>
           ) : (

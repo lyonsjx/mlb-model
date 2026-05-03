@@ -31,20 +31,16 @@ export default function TodaysGamesPage({
     return 'status-badge'
   }
 
-  function renderMatchup(matchup: string) {
+  function splitMatchup(matchup: string) {
     const [team, opponent] = matchup.split(' vs ')
+    return { team: team || matchup, opponent: opponent || '' }
+  }
 
-    if (!team || !opponent) {
-      return matchup
-    }
-
-    return (
-      <span className="team-matchup-inline">
-        <TeamBadge team={team} />
-        <span>vs</span>
-        <TeamBadge team={opponent} />
-      </span>
-    )
+  function readyGameTone(game: GameSummaryRow) {
+    if (game.recommended_picks > 0) return 'is-ready'
+    if (game.watchlist_rows && game.watchlist_rows > 0) return 'is-watchlist'
+    if ((game.odds_matched_rows ?? game.edge_rows) > 0) return 'is-reviewed'
+    return 'is-waiting'
   }
 
   return (
@@ -131,62 +127,57 @@ export default function TodaysGamesPage({
           </div>
         </div>
         {overview.games_summary.length ? (
-          <div className="table-card">
-            <table>
-              <thead>
-                <tr>
-                  <th>Matchup</th>
-                  <th>First Pitch</th>
-                  <th>Pick Status</th>
-                  <th>Recommended Picks</th>
-                  <th>Predictions</th>
-                  <th>Matched Odds</th>
-                  <th>Qualified Bets</th>
-                  <th>Watchlist</th>
-                  <th>Positive Edges</th>
-                  <th>Max Blend Edge</th>
-                  <th>Avg Blend Edge</th>
-                  <th>Notes</th>
-                  <th>Details</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.games_summary.map((game) => (
-                  <tr key={game.matchup}>
-                    <td data-label="Matchup">{renderMatchup(game.matchup)}</td>
-                    <td data-label="First Pitch">{formatTime(game.first_pitch_time_utc)}</td>
-                    <td data-label="Pick Status">
-                      <span className={readinessClass(game.readiness_status)}>{game.readiness_status ?? 'Review'}</span>
-                      {game.readiness_detail ? <p className="table-subtext">{game.readiness_detail}</p> : null}
-                    </td>
-                    <td data-label="Recommended Picks">{game.recommended_picks}</td>
-                    <td data-label="Predictions">{game.prediction_rows ?? 0}</td>
-                    <td data-label="Matched Odds">{game.odds_matched_rows ?? game.edge_rows}</td>
-                    <td data-label="Qualified Bets">{game.recommendation_candidate_rows ?? 0}</td>
-                    <td data-label="Watchlist">
-                      {game.watchlist_rows ? <span className="status-badge warn">{game.watchlist_rows}</span> : 0}
-                    </td>
-                    <td data-label="Positive Edges">{game.edge_rows}</td>
-                    <td data-label="Max Blend Edge">{formatPercent(game.max_edge_pct)}</td>
-                    <td data-label="Avg Blend Edge">{formatPercent(game.avg_edge_pct)}</td>
-                    <td data-label="Notes">
-                      {game.recommended_picks > 0 ? (
-                        <span className="status-badge ok">Picks ready</span>
-                      ) : game.recommendation_block_reason ? (
-                        <span className="pick-reason-text">{game.recommendation_block_reason}</span>
-                      ) : (
-                        <span className="muted">No notes</span>
-                      )}
-                    </td>
-                    <td data-label="Details">
-                      <button className="secondary-button compact-button" onClick={() => setSelectedGame(game)}>
-                        Review
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="ready-game-grid">
+            {overview.games_summary.map((game) => {
+              const { team, opponent } = splitMatchup(game.matchup)
+              return (
+                <article className={`ready-game-card ${readyGameTone(game)}`} key={game.matchup}>
+                  <div className="ready-game-card-header">
+                    <div>
+                      <div className="ready-game-matchup">
+                        <TeamBadge team={team} />
+                        <span>vs</span>
+                        {opponent ? <TeamBadge team={opponent} /> : null}
+                      </div>
+                      <span>{formatTime(game.first_pitch_time_utc)}</span>
+                    </div>
+                    <span className={readinessClass(game.readiness_status)}>{game.readiness_status ?? 'Review'}</span>
+                  </div>
+
+                  <p>{game.readiness_detail ?? 'Game is being tracked for lineup, prediction, and odds readiness.'}</p>
+
+                  <div className="ready-game-stat-grid">
+                    <div>
+                      <span>Picks</span>
+                      <strong>{game.recommended_picks}</strong>
+                    </div>
+                    <div>
+                      <span>Qualified</span>
+                      <strong>{game.recommendation_candidate_rows ?? 0}</strong>
+                    </div>
+                    <div>
+                      <span>Matched Odds</span>
+                      <strong>{game.odds_matched_rows ?? game.edge_rows}</strong>
+                    </div>
+                    <div>
+                      <span>Max Edge</span>
+                      <strong>{formatPercent(game.max_edge_pct)}</strong>
+                    </div>
+                  </div>
+
+                  <div className="ready-game-footer">
+                    <span>
+                      {game.recommended_picks > 0
+                        ? 'Picks are ready to review'
+                        : game.recommendation_block_reason || `${game.prediction_rows ?? 0} predictions · ${game.watchlist_rows ?? 0} watchlist`}
+                    </span>
+                    <button className="secondary-button compact-button" onClick={() => setSelectedGame(game)}>
+                      Review
+                    </button>
+                  </div>
+                </article>
+              )
+            })}
           </div>
         ) : (
           <EmptyState
