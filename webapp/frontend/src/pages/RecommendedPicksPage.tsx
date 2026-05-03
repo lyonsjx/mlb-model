@@ -1,11 +1,12 @@
 
 
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, BarChart3, CalendarDays, RotateCcw, Save, ShieldCheck, Table2, Target } from 'lucide-react'
+import { Activity, BarChart3, CalendarDays, RotateCcw, Save, ShieldCheck, Sparkles, Table2, Target, Trophy } from 'lucide-react'
 import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
 import PickCard from '../components/PickCard'
 import PickDetailDrawer from '../components/PickDetailDrawer'
+import PlayerHeadshot from '../components/PlayerHeadshot'
 import PlayerIdentity from '../components/PlayerIdentity'
 import TeamBadge from '../components/TeamBadge'
 import ToastStack, { type ToastMessage } from '../components/ToastStack'
@@ -102,6 +103,8 @@ export default function RecommendedPicksPage({
     (total, pick) => total + (pick.suggested_stake_dollars ?? 0),
     0,
   )
+  const spotlightPick = filteredPicks[0] ?? filteredWatchlist[0] ?? null
+  const spotlightIsWatchlist = spotlightPick?.recommendation_tier === 'Watchlist'
   const recommendedEmptyBody = picks.length
     ? 'Your filters are hiding the current recommendations. Lower the edge/probability settings or reset team and sportsbook filters.'
     : "No current bets passed the recommendation rules. Check Today's Games to see what is missing, then regenerate picks after lineups and odds refresh."
@@ -187,6 +190,65 @@ export default function RecommendedPicksPage({
         />
       </section>
       <ToastStack toast={toast} onDismiss={() => setToast(null)} />
+
+      {spotlightPick ? (
+        <section className={spotlightIsWatchlist ? 'spotlight-panel is-watchlist' : 'spotlight-panel'}>
+          <div className="spotlight-player-block">
+            <div className="spotlight-headshot-shell">
+              <PlayerHeadshot playerId={spotlightPick.batter_id} name={spotlightPick.batter_name} size="lg" />
+            </div>
+            <div>
+              <div className="spotlight-kicker">
+                <Sparkles size={15} />
+                {spotlightIsWatchlist ? 'Best Watchlist Candidate' : 'Best Bet Spotlight'}
+              </div>
+              <h2>{spotlightPick.batter_name ?? 'Unknown player'}</h2>
+              <div className="spotlight-matchup">
+                <TeamBadge team={spotlightPick.team} />
+                <span>vs</span>
+                <TeamBadge team={spotlightPick.opponent} />
+                {spotlightPick.batting_order ? <span>Batting {spotlightPick.batting_order}</span> : null}
+              </div>
+              <p>
+                {spotlightIsWatchlist
+                  ? spotlightPick.watchlist_reason ?? 'High-upside candidate that needs one more manual check.'
+                  : `Best current blend of edge, price, and probability from the recommendation set.`}
+              </p>
+            </div>
+          </div>
+
+          <div className="spotlight-scoreboard" aria-label="Spotlight pick metrics">
+            <div>
+              <span>Blend Edge</span>
+              <strong>{formatPercent(spotlightPick.model_edge_pct)}</strong>
+            </div>
+            <div>
+              <span>Hit Probability</span>
+              <strong>{formatPercent(pickProbability(spotlightPick))}</strong>
+            </div>
+            <div>
+              <span>Best Price</span>
+              <strong>{formatOdds(spotlightPick.american_odds)}</strong>
+              <small>{spotlightPick.sportsbook ?? 'Unknown book'}</small>
+            </div>
+            <div>
+              <span>Suggested Stake</span>
+              <strong>{spotlightPick.suggested_units?.toFixed(2) ?? '0.00'}u</strong>
+              <small>{formatCurrency(spotlightPick.suggested_stake_dollars)}</small>
+            </div>
+          </div>
+
+          <div className="spotlight-actions">
+            <span className={spotlightIsWatchlist ? 'status-badge warn' : 'status-badge ok'}>
+              <Trophy size={14} /> {spotlightIsWatchlist ? 'Review before logging' : 'Ready to review'}
+            </span>
+            <button className="primary-button" onClick={() => setSelectedPick(spotlightPick)} type="button">
+              <Target size={16} />
+              Open spotlight
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       <section className="panel pick-radar-panel">
         <div className="panel-header">
