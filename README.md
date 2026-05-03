@@ -91,6 +91,13 @@ Compare the model against sportsbook implied probability and model/market blends
 .venv/bin/python scripts/backtest_model_market_blends.py
 ```
 
+Backtest the historical SportsGameOdds pull against settled batter outcomes with
+a pre-holdout model:
+
+```bash
+.venv/bin/python scripts/backtest_historical_sgo_model_market.py
+```
+
 Probe/backfill historical SportsGameOdds batter-hit odds:
 
 ```bash

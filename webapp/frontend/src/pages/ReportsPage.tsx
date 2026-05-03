@@ -15,6 +15,7 @@ export default function ReportsPage() {
     { key: 'model-quality', label: 'Model Quality Audit' },
     { key: 'feature-backtest', label: 'Feature Group Backtest' },
     { key: 'model-market-blend', label: 'Model vs Market Blend' },
+    { key: 'historical-sgo-model-market', label: 'Historical SGO Backtest' },
   ]
 
   const [selectedReport, setSelectedReport] = useState(reportOptions[0].key)

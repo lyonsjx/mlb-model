@@ -73,6 +73,8 @@ LATEST_FILES = {
     "feature_group_backtest_csv": REPORTS_PATH / "batter_hit_feature_group_backtest.csv",
     "model_market_blend_backtest_md": REPORTS_PATH / "latest_model_market_blend_backtest.md",
     "model_market_blend_backtest_csv": REPORTS_PATH / "model_market_blend_backtest.csv",
+    "historical_sgo_model_market_backtest_md": REPORTS_PATH / "latest_historical_sgo_model_market_backtest.md",
+    "historical_sgo_model_market_backtest_csv": REPORTS_PATH / "historical_sgo_model_market_backtest.csv",
     "lineup_coverage_csv": REPORTS_PATH / "latest_lineup_coverage.csv",
 }
 
@@ -94,6 +96,8 @@ ARTIFACT_KEYS_BY_PATH = {
     str(LATEST_FILES["feature_group_backtest_csv"]): "feature_group_backtest_csv",
     str(LATEST_FILES["model_market_blend_backtest_md"]): "model_market_blend_backtest_md",
     str(LATEST_FILES["model_market_blend_backtest_csv"]): "model_market_blend_backtest_csv",
+    str(LATEST_FILES["historical_sgo_model_market_backtest_md"]): "historical_sgo_model_market_backtest_md",
+    str(LATEST_FILES["historical_sgo_model_market_backtest_csv"]): "historical_sgo_model_market_backtest_csv",
     str(LATEST_FILES["lineup_coverage_csv"]): "lineup_coverage_csv",
     str(REPORTS_PATH / "latest_lineup_coverage.md"): "lineup_coverage_md",
     str(BET_LOG_PATH): "bet_log_csv",
@@ -2539,6 +2543,7 @@ def report_markdown(report_name: str):
         "model-quality": LATEST_FILES["model_quality_md"],
         "feature-backtest": LATEST_FILES["feature_group_backtest_md"],
         "model-market-blend": LATEST_FILES["model_market_blend_backtest_md"],
+        "historical-sgo-model-market": LATEST_FILES["historical_sgo_model_market_backtest_md"],
     }
     if report_name not in allowed_reports:
         raise HTTPException(status_code=404, detail="Unknown report")

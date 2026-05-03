@@ -9,6 +9,10 @@ from scripts.backtest_model_market_blends import (
     prepare_backtest_rows,
     summarize_betting_strategy,
 )
+from scripts.backtest_historical_sgo_model_market import (
+    american_odds_to_profit,
+    join_odds_to_scored_rows,
+)
 
 
 class ModelMarketBlendTest(unittest.TestCase):
@@ -89,6 +93,51 @@ class ModelMarketBlendTest(unittest.TestCase):
 
         self.assertEqual(summary["rows"], 1)
         self.assertEqual(summary["unit_profit"], 1.0)
+
+    def test_american_odds_to_profit_scores_one_unit_bets(self):
+        self.assertEqual(american_odds_to_profit(150, 0), -1.0)
+        self.assertAlmostEqual(american_odds_to_profit(150, 1), 1.5)
+        self.assertAlmostEqual(american_odds_to_profit(-200, 1), 0.5)
+
+    def test_historical_sgo_join_filters_wrong_team_match(self):
+        scored_rows = pd.DataFrame(
+            {
+                "game_date": pd.to_datetime(["2026-05-01", "2026-05-01"]),
+                "game_pk": [1, 2],
+                "batter_id": [10, 11],
+                "batter_name": ["Same Name", "Same Name"],
+                "team": ["TOR", "BOS"],
+                "opponent": ["NYY", "BAL"],
+                "join_batter_name": ["same name", "same name"],
+                "join_team": ["TOR", "BOS"],
+                "join_opponent": ["NYY", "BAL"],
+                "target_had_hit": [1, 0],
+                "model_probability": [0.65, 0.65],
+                "model_probability_pct": [65.0, 65.0],
+            }
+        )
+        odds = pd.DataFrame(
+            {
+                "game_date": pd.to_datetime(["2026-05-01"]),
+                "batter_name": ["Same Name"],
+                "join_batter_name": ["same name"],
+                "team": ["TOR"],
+                "join_team": ["TOR"],
+                "join_home_team": ["TOR"],
+                "join_away_team": ["NYY"],
+                "sportsbook_implied_probability_pct": [55.0],
+                "american_odds": [-122],
+                "sportsbook": ["testbook"],
+                "market": ["over_hits"],
+                "line": [0.5],
+            }
+        )
+
+        joined = join_odds_to_scored_rows(odds, scored_rows)
+
+        self.assertEqual(len(joined), 1)
+        self.assertEqual(joined.iloc[0]["team"], "TOR")
+        self.assertEqual(joined.iloc[0]["actual_hit"], 1)
 
 
 if __name__ == "__main__":
