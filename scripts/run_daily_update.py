@@ -160,6 +160,14 @@ run_optional_step(
     ],
 )
 
+run_optional_step(
+    "Updating model vs market blend backtest",
+    [
+        sys.executable,
+        str(project_root / "scripts/backtest_model_market_blends.py"),
+    ],
+)
+
 print("=" * 80)
 print("Daily update finished successfully.")
 print("=" * 80)

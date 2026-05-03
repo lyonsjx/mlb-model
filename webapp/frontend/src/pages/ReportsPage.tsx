@@ -14,6 +14,7 @@ export default function ReportsPage() {
     { key: 'calibration', label: 'Calibration Report' },
     { key: 'model-quality', label: 'Model Quality Audit' },
     { key: 'feature-backtest', label: 'Feature Group Backtest' },
+    { key: 'model-market-blend', label: 'Model vs Market Blend' },
   ]
 
   const [selectedReport, setSelectedReport] = useState(reportOptions[0].key)

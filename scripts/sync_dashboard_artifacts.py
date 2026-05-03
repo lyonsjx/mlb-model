@@ -25,6 +25,8 @@ ARTIFACTS = [
     ("model_quality_summary_csv", "csv", REPORTS_PATH / "model_quality_audit_summary.csv"),
     ("feature_group_backtest_md", "markdown", REPORTS_PATH / "latest_batter_hit_feature_group_backtest.md"),
     ("feature_group_backtest_csv", "csv", REPORTS_PATH / "batter_hit_feature_group_backtest.csv"),
+    ("model_market_blend_backtest_md", "markdown", REPORTS_PATH / "latest_model_market_blend_backtest.md"),
+    ("model_market_blend_backtest_csv", "csv", REPORTS_PATH / "model_market_blend_backtest.csv"),
     ("lineup_coverage_csv", "csv", REPORTS_PATH / "latest_lineup_coverage.csv"),
     ("lineup_coverage_md", "markdown", REPORTS_PATH / "latest_lineup_coverage.md"),
     ("bet_log_csv", "csv", DATA_PATH / "bet_log.csv"),

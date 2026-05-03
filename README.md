@@ -85,6 +85,12 @@ Build the production matchup training table for all available game rows:
 .venv/bin/python scripts/create_batter_hit_matchup_training.py
 ```
 
+Compare the model against sportsbook implied probability and model/market blends:
+
+```bash
+.venv/bin/python scripts/backtest_model_market_blends.py
+```
+
 Run smoke tests:
 
 ```bash
