@@ -3,6 +3,7 @@ import unittest
 
 import pandas as pd
 
+from scripts import sync_dashboard_artifacts
 from webapp.backend import main as api
 
 
@@ -131,6 +132,17 @@ class ProjectSmokeTest(unittest.TestCase):
             api.save_bankroll_settings = original_save_bankroll_settings
 
         self.assertEqual(calls, [])
+
+    def test_dashboard_artifact_sync_skips_mutable_user_state_by_default(self):
+        synced_keys = {artifact_key for artifact_key, _, _ in sync_dashboard_artifacts.ARTIFACTS}
+        mutable_keys = {
+            artifact_key for artifact_key, _, _ in sync_dashboard_artifacts.MUTABLE_USER_STATE_ARTIFACTS
+        }
+
+        self.assertNotIn("bet_log_csv", synced_keys)
+        self.assertNotIn("bankroll_settings_json", synced_keys)
+        self.assertIn("bet_log_csv", mutable_keys)
+        self.assertIn("bankroll_settings_json", mutable_keys)
 
 
 if __name__ == "__main__":

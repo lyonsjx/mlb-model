@@ -604,6 +604,28 @@ def save_bankroll_settings(settings: dict[str, Any], username: str | None = None
     )
 
 
+def sync_bankroll_from_bet_log(username: str, bet_log_df: pd.DataFrame | None = None) -> dict[str, Any]:
+    """
+    Recomputes current bankroll from starting bankroll plus settled bet P/L.
+    """
+    username = username or get_legacy_username()
+    settings = read_bankroll_settings(username)
+    working_df = normalize_bet_log_df(bet_log_df if bet_log_df is not None else read_bet_log(username))
+
+    if len(working_df) == 0:
+        settled_profit_loss = 0.0
+    else:
+        settled_df = working_df[working_df["status"] == "Settled"].copy()
+        settled_profit_loss = float(
+            pd.to_numeric(settled_df["profit_loss_dollars"], errors="coerce").fillna(0).sum()
+        )
+
+    starting_bankroll = float(settings.get("starting_bankroll", 0) or 0)
+    settings["current_bankroll"] = round(starting_bankroll + settled_profit_loss, 2)
+    save_bankroll_settings(settings, username)
+    return settings
+
+
 def read_json_artifact(username: str, artifact_name: str, default_value: Any) -> Any:
     try:
         content_text = read_artifact_text(user_artifact_key(username, artifact_name))
@@ -1185,6 +1207,41 @@ def save_bet_log(df: pd.DataFrame, username: str | None = None) -> None:
     csv_text = df[BET_LOG_COLUMNS].to_csv(index=False)
     bet_log_path.write_text(csv_text, encoding="utf-8")
     upsert_artifact_text_safely(artifact_key, "csv", csv_text, source_path=bet_log_path)
+
+
+def settle_bet_log_for_user(username: str, use_all_results: bool = True) -> dict[str, Any]:
+    """
+    Settles one user's artifact-backed bet log and persists the updated log.
+    """
+    username = username or get_legacy_username()
+    bet_log_path = user_bet_log_path(username)
+
+    current_df = normalize_bet_log_df(read_bet_log(username))
+    save_bet_log(current_df, username)
+
+    settle_args = ["--bet-log-path", str(bet_log_path)]
+    if use_all_results:
+        settle_args.append("--all-results")
+
+    result = run_project_script("scripts/settle_bet_log.py", settle_args)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr or result.stdout or "Bet settlement failed.")
+
+    if bet_log_path.exists():
+        settled_df = normalize_bet_log_df(pd.read_csv(bet_log_path))
+    else:
+        settled_df = current_df
+
+    save_bet_log(settled_df, username)
+    settings = sync_bankroll_from_bet_log(username, settled_df)
+
+    return {
+        "stdout": result.stdout,
+        "stderr": result.stderr,
+        "summary": summarize_bet_log(settled_df),
+        "rows": dataframe_to_records(settled_df),
+        "bankroll_settings": settings,
+    }
 
 
 def ensure_user_state(username: str) -> None:
@@ -2853,27 +2910,18 @@ def add_bets(payload: BetLogUpdate, request: Request = None):
 @app.post("/api/bet-log/settle")
 def settle_bets(request: Request = None):
     username = current_username(request)
-    bet_log_path = user_bet_log_path(username)
-    bet_log_path.parent.mkdir(parents=True, exist_ok=True)
-    result = subprocess.run(
-        [
-            str(PROJECT_VENV_PYTHON),
-            "scripts/settle_bet_log.py",
-            "--bet-log-path",
-            str(bet_log_path),
-        ],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        raise HTTPException(status_code=500, detail=result.stderr or result.stdout)
     try:
-        upsert_artifact_file(user_artifact_key(username, "bet_log_csv"), "csv", bet_log_path)
-    except Exception:
-        pass
-    df = read_bet_log(username)
-    return {"status": "settled", "output": result.stdout, "summary": summarize_bet_log(df), "rows": dataframe_to_records(df)}
+        result = settle_bet_log_for_user(username)
+    except RuntimeError as error:
+        raise HTTPException(status_code=500, detail=str(error))
+
+    return {
+        "status": "settled",
+        "output": result["stdout"],
+        "summary": result["summary"],
+        "rows": result["rows"],
+        "bankroll_settings": result["bankroll_settings"],
+    }
 
 
 # --- Inserted pipeline endpoints ---

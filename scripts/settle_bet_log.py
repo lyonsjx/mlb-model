@@ -1,12 +1,17 @@
 from pathlib import Path
 import argparse
+import sys
 
 import pandas as pd
+from sqlalchemy import text
 
 
 project_root = Path(__file__).resolve().parents[1]
+sys.path.append(str(project_root))
 data_path = project_root / "data"
 reports_path = project_root / "reports"
+
+from backend.db import engine  # noqa: E402
 
 BET_LOG_PATH = data_path / "bet_log.csv"
 DEFAULT_RESULTS_PATH = reports_path / "latest_batter_hit_prediction_results.csv"
@@ -193,6 +198,65 @@ def load_all_results_files():
     return combined_df
 
 
+def load_actual_batter_results_for_pending_bets(pending_bets_df):
+    """
+    Loads source-of-truth batter results for pending bet dates.
+
+    Evaluation reports only include rows that had prediction/odds coverage.
+    Manual and watchlist bets still need to settle, so fall back to the
+    game_batter_results table when a logged bet has no evaluated-report row.
+    """
+    if len(pending_bets_df) == 0:
+        return pd.DataFrame()
+
+    dates = sorted(
+        {
+            str(value).strip()
+            for value in pending_bets_df["join_game_date"].dropna().unique()
+            if str(value).strip()
+        }
+    )
+    if len(dates) == 0:
+        return pd.DataFrame()
+
+    frames = []
+    query = text(
+        """
+        SELECT
+            game_date,
+            batter AS batter_id,
+            team,
+            opponent,
+            'over_hits' AS market,
+            0.5 AS line,
+            0 AS model_edge_pct,
+            had_hit AS actual_hit
+        FROM game_batter_results
+        WHERE game_date = :game_date;
+        """
+    )
+
+    with engine.connect() as conn:
+        for game_date in dates:
+            try:
+                frames.append(pd.read_sql_query(query, conn, params={"game_date": game_date}))
+            except Exception as exc:
+                print(f"Skipping direct actual-result fallback for {game_date}: {exc}")
+
+    if len(frames) == 0:
+        return pd.DataFrame()
+
+    actual_results_df = pd.concat(frames, ignore_index=True)
+    if len(actual_results_df) == 0:
+        return actual_results_df
+
+    print(
+        "Loaded direct game_batter_results fallback rows: "
+        f"{len(actual_results_df)} across {len(dates)} date(s)"
+    )
+    return actual_results_df
+
+
 def prepare_bet_log_for_matching(bet_log_df):
     """
     Adds normalized matching fields to the bet log.
@@ -274,14 +338,8 @@ def settle_bet_log(results_path=DEFAULT_RESULTS_PATH, dry_run=False, use_all_res
         print(f"Bet log is empty: {bet_log_path}")
         return
 
-    if use_all_results:
-        results_df = load_all_results_files()
-        print(f"Loaded all available evaluated results files matching: {RESULTS_GLOB_PATTERN}")
-    else:
-        results_df = load_results(results_path)
     prepared_bets_df = prepare_bet_log_for_matching(bet_log_df)
     prepared_bets_df["bet_log_index"] = prepared_bets_df.index
-    prepared_results_df = prepare_results_for_matching(results_df)
 
     pending_mask = prepared_bets_df["status"].str.lower() == "pending"
     pending_bets_df = prepared_bets_df[pending_mask].copy()
@@ -289,6 +347,31 @@ def settle_bet_log(results_path=DEFAULT_RESULTS_PATH, dry_run=False, use_all_res
     if len(pending_bets_df) == 0:
         print("No pending bets to settle.")
         return
+
+    if use_all_results:
+        try:
+            results_df = load_all_results_files()
+            print(f"Loaded all available evaluated results files matching: {RESULTS_GLOB_PATTERN}")
+        except Exception as exc:
+            print(f"No evaluated result files loaded: {exc}")
+            results_df = pd.DataFrame()
+    else:
+        try:
+            results_df = load_results(results_path)
+        except Exception as exc:
+            print(f"No evaluated result file loaded: {exc}")
+            results_df = pd.DataFrame()
+
+    actual_results_df = load_actual_batter_results_for_pending_bets(pending_bets_df)
+    if len(actual_results_df) > 0:
+        results_df = pd.concat([results_df, actual_results_df], ignore_index=True, sort=False)
+
+    if len(results_df) == 0:
+        print("No evaluated or direct actual results are available yet.")
+        print(f"Pending bets checked: {len(pending_bets_df)}")
+        return
+
+    prepared_results_df = prepare_results_for_matching(results_df)
 
     join_columns = [
         "join_game_date",

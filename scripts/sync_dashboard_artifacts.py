@@ -1,4 +1,5 @@
 from pathlib import Path
+import argparse
 import sys
 
 
@@ -43,20 +44,34 @@ ARTIFACTS = [
     ("closing_line_value_csv", "csv", REPORTS_PATH / "closing_line_value.csv"),
     ("lineup_coverage_csv", "csv", REPORTS_PATH / "latest_lineup_coverage.csv"),
     ("lineup_coverage_md", "markdown", REPORTS_PATH / "latest_lineup_coverage.md"),
-    ("bet_log_csv", "csv", DATA_PATH / "bet_log.csv"),
-    ("bankroll_settings_json", "json", CONFIG_PATH / "bankroll_settings.json"),
     ("run_if_ready_log_csv", "csv", LOGS_PATH / "run_if_ready_log.csv"),
 ]
 
+MUTABLE_USER_STATE_ARTIFACTS = [
+    ("bet_log_csv", "csv", DATA_PATH / "bet_log.csv"),
+    ("bankroll_settings_json", "json", CONFIG_PATH / "bankroll_settings.json"),
+]
 
-def sync_dashboard_artifacts():
+
+def sync_dashboard_artifacts(include_user_state=False):
     """
     Persists generated dashboard files into Postgres for cloud durability.
+
+    Bet logs and bankroll settings are live user state, not generated reports.
+    They are intentionally skipped by default so report generation cannot
+    overwrite artifact-backed user data with stale local files.
     """
     saved_count = 0
     missing_count = 0
+    artifacts = [*ARTIFACTS]
 
-    for artifact_key, artifact_type, path in ARTIFACTS:
+    if include_user_state:
+        artifacts.extend(MUTABLE_USER_STATE_ARTIFACTS)
+    else:
+        skipped_keys = ", ".join(artifact_key for artifact_key, _, _ in MUTABLE_USER_STATE_ARTIFACTS)
+        print(f"Skipped mutable user state artifacts: {skipped_keys}")
+
+    for artifact_key, artifact_type, path in artifacts:
         if upsert_artifact_file(artifact_key, artifact_type, path):
             saved_count += 1
             print(f"Saved {artifact_key}: {path}")
@@ -68,4 +83,12 @@ def sync_dashboard_artifacts():
 
 
 if __name__ == "__main__":
-    sync_dashboard_artifacts()
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--include-user-state",
+        action="store_true",
+        help="Also sync legacy bet log and bankroll files. Use only for intentional one-time migrations.",
+    )
+    args = parser.parse_args()
+
+    sync_dashboard_artifacts(include_user_state=args.include_user_state)

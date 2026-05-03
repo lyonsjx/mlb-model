@@ -108,24 +108,17 @@ else:
     print(f"Skipping evaluation. Odds edge report not found: {yesterday_edge_report}")
 
 print("=" * 80)
-print("Settling bet log")
+print("Settling dashboard user bet logs")
 print("=" * 80)
 
 subprocess.run(
     [
         sys.executable,
-        str(project_root / "scripts/settle_bet_log.py"),
-        "--all-results",
+        str(project_root / "scripts/settle_dashboard_user_bet_logs.py"),
     ],
     cwd=project_root,
     check=True,
 )
-
-print("=" * 80)
-print("Syncing bankroll from settled bets")
-print("=" * 80)
-
-sync_bankroll_from_settled_bets()
 
 run_optional_step(
     "Updating batter hit evaluation history",
