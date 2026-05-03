@@ -7,10 +7,26 @@ import type { PickRow } from '../types/dashboard'
 
 function formatContextValue(value?: string | number | null) {
   if (value === null || value === undefined || value === '') return 'Unknown'
-  return String(value)
+  const text = String(value)
+  const knownLabels: Record<string, string> = {
+    missing_batter_history: 'Batter history missing',
+    missing_pitcher_history: 'Pitcher history missing',
+    missing_pitcher_history_and_split: 'Pitcher history + split data missing',
+    missing_batter_history_and_split: 'Batter history + split data missing',
+    complete: 'Complete',
+  }
+  if (knownLabels[text]) return knownLabels[text]
+  return text
     .replace(/_/g, ' ')
     .replace(/\band\b/gi, '&')
     .replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+function lineupContext(order?: number | null) {
+  if (!order) return 'Lineup spot unavailable'
+  if (order <= 3) return 'Top of order'
+  if (order <= 6) return 'Middle of order'
+  return 'Lower order'
 }
 
 export default function PickDetailDrawer({
@@ -26,6 +42,8 @@ export default function PickDetailDrawer({
 
   const confidence = getPickConfidence(pick)
   const isWatchlist = pick.recommendation_tier === 'Watchlist'
+  const battingOrder = Number(pick.batting_order)
+  const battingOrderValue = Number.isFinite(battingOrder) && battingOrder > 0 ? battingOrder : null
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
@@ -91,11 +109,33 @@ export default function PickDetailDrawer({
         <div className="drawer-section">
           <h3>Context</h3>
           <div className="drawer-list">
-            <div><span>Batting order</span><strong>{pick.batting_order ?? 'Unknown'}</strong></div>
-            <div><span>Opposing starter</span><strong>{pick.opposing_starting_pitcher_name ?? 'Unknown'}</strong></div>
-            <div><span>Data status</span><strong>{formatContextValue(pick.data_quality_flag)}</strong></div>
-            {pick.watchlist_reason ? <div><span>Review reason</span><strong>{formatContextValue(pick.watchlist_reason)}</strong></div> : null}
-            <div><span>Books found</span><strong>{pick.available_books_count ?? 'Unknown'}</strong></div>
+            <div>
+              <span>Lineup Slot</span>
+              <strong>{battingOrderValue ? `Batting ${battingOrderValue}` : 'Unknown'}</strong>
+              <small>{lineupContext(battingOrderValue)}</small>
+            </div>
+            <div>
+              <span>Opposing Starter</span>
+              <strong>{pick.opposing_starting_pitcher_name ?? 'Unknown'}</strong>
+              <small>Projected matchup input</small>
+            </div>
+            <div>
+              <span>Data Status</span>
+              <strong>{formatContextValue(pick.data_quality_flag)}</strong>
+              <small>{pick.data_quality_flag === 'complete' ? 'Full matchup profile available' : 'Needs extra review before betting'}</small>
+            </div>
+            {pick.watchlist_reason ? (
+              <div>
+                <span>Review Reason</span>
+                <strong>{formatContextValue(pick.watchlist_reason)}</strong>
+                <small>Why this is not an automatic recommendation</small>
+              </div>
+            ) : null}
+            <div>
+              <span>Price Coverage</span>
+              <strong>{pick.available_books_count ? `${pick.available_books_count} books` : 'Unknown'}</strong>
+              <small>Sportsbooks found for this prop</small>
+            </div>
           </div>
         </div>
 
