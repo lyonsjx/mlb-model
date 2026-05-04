@@ -2407,125 +2407,96 @@ h3 {
 }
 
 .spray-outfield {
-  fill: #dff3e6;
-  stroke: #8fcfa4;
-  stroke-width: 1.5;
+  fill: #0d8a52;
+  filter: drop-shadow(1.4px 1.8px 1.2px rgba(16, 24, 40, 0.18));
+  stroke: #f8fafc;
+  stroke-linejoin: round;
+  stroke-width: 0.9;
 }
 
-.spray-warning-track {
-  fill: rgba(217, 184, 139, 0.34);
-  stroke: none;
-}
-
-.spray-fence-line {
-  fill: none;
-  stroke: rgba(65, 116, 89, 0.7);
-  stroke-linecap: round;
-  stroke-width: 1.8;
+.spray-foul-territory {
+  fill: #0b7444;
+  opacity: 0.22;
 }
 
 .spray-infield-dirt {
-  fill: #eed7ad;
-  filter: drop-shadow(0 10px 16px rgba(121, 85, 43, 0.1));
-  stroke: #d3ae77;
-  stroke-width: 1.2;
+  fill: #c99b58;
+  stroke: none;
 }
 
-.spray-base-diamond {
-  fill: none;
-  stroke: rgba(181, 140, 86, 0.62);
-  stroke-width: 1.5;
-}
-
-.spray-baselines {
-  fill: none;
-  stroke: rgba(255, 255, 255, 0.96);
-  stroke-linecap: round;
-  stroke-width: 2;
+.spray-infield-grass {
+  fill: #0d8a52;
+  stroke: none;
 }
 
 .spray-foul-lines {
   fill: none;
-  stroke: rgba(71, 84, 103, 0.55);
+  stroke: #ffffff;
   stroke-linecap: round;
-  stroke-width: 1.2;
-}
-
-.spray-grass-arc {
-  fill: none;
-  stroke: rgba(22, 163, 74, 0.24);
-  stroke-linecap: round;
-  stroke-width: 1.4;
-}
-
-.spray-grass-arc.inner {
-  stroke-width: 1;
+  stroke-width: 0.9;
 }
 
 .spray-base {
   fill: #ffffff;
-  stroke: #94a3b8;
-  stroke-width: 1.3;
+  stroke: none;
 }
 
 .spray-home-plate {
   fill: #ffffff;
-  stroke: #94a3b8;
+  stroke: none;
   stroke-linejoin: round;
-  stroke-width: 1.3;
 }
 
 .spray-mound-dirt {
-  fill: rgba(222, 179, 116, 0.66);
-  stroke: rgba(187, 138, 72, 0.55);
-  stroke-width: 1;
-}
-
-.spray-mound {
-  fill: #d8b072;
-  opacity: 0.9;
+  fill: #c99b58;
+  stroke: none;
 }
 
 .spray-rubber {
-  stroke: #ffffff;
-  stroke-linecap: round;
-  stroke-width: 2;
+  fill: #ffffff;
+  stroke: none;
 }
 
 .spray-dimension-label {
-  fill: #607089;
-  font-size: 12px;
-  font-weight: 850;
+  fill: #ffffff;
+  font-size: 5.8px;
+  font-weight: 800;
   paint-order: stroke;
-  stroke: rgba(255, 255, 255, 0.88);
+  stroke: #0b7046;
   stroke-linejoin: round;
-  stroke-width: 4px;
+  stroke-width: 1.5px;
 }
 
 .spray-point {
-  stroke: #ffffff;
-  stroke-width: 2;
+  stroke-width: 0.9;
 }
 
 .spray-point.hit {
-  fill: var(--green);
-  filter: drop-shadow(0 4px 7px rgba(3, 152, 85, 0.28));
+  fill: #087f4d;
+  stroke: #ffffff;
 }
 
 .spray-point.out {
-  fill: #667085;
-  filter: drop-shadow(0 3px 6px rgba(52, 64, 84, 0.18));
+  fill: #cbd5e1;
+  stroke: #667085;
 }
 
 .spray-point-label {
+  font-size: 3px;
+  font-weight: 900;
+}
+
+.spray-point-label.hit {
   fill: #ffffff;
-  font-size: 8px;
-  font-weight: 850;
+}
+
+.spray-point-label.out {
+  fill: #344054;
 }
 
 .spray-empty {
   fill: #667085;
-  font-size: 10px;
+  font-size: 4px;
   font-weight: 760;
 }
 

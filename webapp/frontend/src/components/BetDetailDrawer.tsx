@@ -4,6 +4,7 @@ import PlayerHeadshot from './PlayerHeadshot'
 import TeamBadge from './TeamBadge'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
+import { MLB_STADIUM_PATHS } from '../data/mlbStadiumPaths'
 import type { BatterGameStoryPayload, BatterGameStorySprayPoint, BetLogRow, PerformanceBetDetail } from '../types/dashboard'
 
 function formatDetailValue(value?: string | number | null) {
@@ -68,11 +69,71 @@ function compactInning(value?: string | number | null) {
   return ordinalInning(inning).replace(' Inning', '')
 }
 
-const FIELD_HOME = { x: 230, y: 322 }
-const FIELD_FIRST = { x: 302, y: 250 }
-const FIELD_SECOND = { x: 230, y: 178 }
-const FIELD_THIRD = { x: 158, y: 250 }
-const FIELD_MOUND = { x: 230, y: 254 }
+const TEAM_STADIUM_KEYS: Record<string, string> = {
+  AZ: 'diamondbacks',
+  ARI: 'diamondbacks',
+  ATH: 'athletics',
+  ATL: 'braves',
+  BAL: 'orioles',
+  BOS: 'red_sox',
+  CHC: 'cubs',
+  CWS: 'white_sox',
+  CIN: 'reds',
+  CLE: 'indians',
+  COL: 'rockies',
+  DET: 'tigers',
+  HOU: 'astros',
+  KC: 'royals',
+  LAA: 'angels',
+  LAD: 'dodgers',
+  MIA: 'marlins',
+  MIL: 'brewers',
+  MIN: 'twins',
+  NYM: 'mets',
+  NYY: 'yankees',
+  PHI: 'phillies',
+  PIT: 'pirates',
+  SD: 'padres',
+  SEA: 'mariners',
+  SF: 'giants',
+  STL: 'cardinals',
+  TB: 'rays',
+  TEX: 'rangers',
+  TOR: 'blue_jays',
+  WSH: 'nationals',
+}
+
+const SAVANT_INFIELD_SAND_PATH =
+  'M163.9,166.7l-1-1c-5-16-20-27.7-37.7-27.7s-32.7,11.7-37.7,27.7l-1,1l32.7,32.7c-0.5,0.9-0.7,1.9-0.7,3c0,3.7,3,6.7,6.7,6.7s6.7-3,6.7-6.7c0-1.1-0.3-2.1-0.7-3L163.9,166.7z M122.5,154.7c0.8,0.5,1.7,0.8,2.7,0.8s1.9-0.3,2.7-0.8l16.8,16.8c-1.6,1.6-1.6,4.1,0,5.6l2.5,2.5l-17.7,17.7c-1.2-1-2.7-1.6-4.3-1.6s-3.2,0.6-4.3,1.6l-17.7-17.7l2.5-2.5c1.6-1.5,1.6-4,0-5.6L122.5,154.7z'
+const SAVANT_INFIELD_GRASS_PATH = 'M125.2,156 L144,174.8 L125.2,193.5 L106.4,174.8 Z'
+const SAVANT_MOUND_PATH =
+  'M122.5,174.7c-1.5,1.5-1.5,3.9,0,5.4s3.9,1.5,5.4,0c1.5-1.5,1.5-3.9,0-5.4C126.5,173.2,124,173.2,122.5,174.7z'
+const SAVANT_RUBBER_PATH = 'M123.2,176.6h4v1.6h-4V176.6z'
+const SAVANT_HOME_PLATE_POINTS = '126.7,201.8 125.2,203.4 123.7,201.8 123.7,200.3 126.7,200.3'
+const SAVANT_BASES = [
+  {
+    x: 99.2,
+    y: 175.1,
+    transform: 'matrix(0.7073 -0.7069 0.7069 0.7073 -95.3473 122.8833)',
+  },
+  {
+    x: 148.1,
+    y: 175.2,
+    transform: 'matrix(0.7073 -0.7069 0.7069 0.7073 -81.1078 157.4629)',
+  },
+  {
+    x: 123.7,
+    y: 148.6,
+    transform: 'matrix(0.707 -0.7073 0.7073 0.707 -69.4796 132.5406)',
+  },
+]
+const SPRAY_DIMENSION_LABELS = {
+  leftLine: { x: 34.69, y: 112.69, anchor: 'start' as const },
+  leftCenter: { x: 60.1, y: 45.6, anchor: 'middle' as const },
+  center: { x: 130.7, y: 32.2, anchor: 'middle' as const },
+  rightCenter: { x: 176, y: 52.3, anchor: 'middle' as const },
+  rightLine: { x: 214.75, y: 112.98, anchor: 'end' as const },
+}
 
 function toDimension(value?: string | number | null, fallback = 0) {
   const numericValue = Number(value)
@@ -90,65 +151,34 @@ function getParkDimensions(story: BatterGameStoryPayload | null) {
   }
 }
 
-function fencePoint(angleDegrees: number, distance: number, scale: number) {
-  const angle = (angleDegrees * Math.PI) / 180
-  return {
-    x: FIELD_HOME.x + Math.sin(angle) * distance * scale,
-    y: FIELD_HOME.y - Math.cos(angle) * distance * scale,
-  }
+function pathFromChartPoints(points: Array<[number, number]> = []) {
+  if (!points.length) return ''
+  return `M ${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L ')} Z`
 }
 
-function formatPoint(point: { x: number; y: number }) {
-  return `${point.x.toFixed(1)} ${point.y.toFixed(1)}`
+function getStadiumKey(story: BatterGameStoryPayload | null) {
+  const homeTeam = String(story?.ballpark?.home_team || '').trim().toUpperCase()
+  return TEAM_STADIUM_KEYS[homeTeam] || 'generic'
 }
 
-function buildFenceGeometry(story: BatterGameStoryPayload | null) {
+function buildSprayField(story: BatterGameStoryPayload | null) {
   const dimensions = getParkDimensions(story)
-  const maxDistance = Math.max(dimensions.leftLine, dimensions.leftCenter, dimensions.center, dimensions.rightCenter, dimensions.rightLine)
-  const scale = 286 / maxDistance
-  const outer = {
-    left: fencePoint(-43, dimensions.leftLine, scale),
-    leftCenter: fencePoint(-23, dimensions.leftCenter, scale),
-    center: fencePoint(0, dimensions.center, scale),
-    rightCenter: fencePoint(23, dimensions.rightCenter, scale),
-    right: fencePoint(43, dimensions.rightLine, scale),
-  }
-  const inner = {
-    left: fencePoint(-43, Math.max(0, dimensions.leftLine - 20), scale),
-    leftCenter: fencePoint(-23, Math.max(0, dimensions.leftCenter - 20), scale),
-    center: fencePoint(0, Math.max(0, dimensions.center - 20), scale),
-    rightCenter: fencePoint(23, Math.max(0, dimensions.rightCenter - 20), scale),
-    right: fencePoint(43, Math.max(0, dimensions.rightLine - 20), scale),
-  }
-  const grassInner = {
-    left: fencePoint(-34, Math.max(0, dimensions.leftLine - 82), scale),
-    center: fencePoint(0, Math.max(0, dimensions.center - 90), scale),
-    right: fencePoint(34, Math.max(0, dimensions.rightLine - 82), scale),
-  }
-  const infieldGrass = {
-    left: fencePoint(-30, Math.max(0, dimensions.leftCenter - 132), scale),
-    center: fencePoint(0, Math.max(0, dimensions.center - 150), scale),
-    right: fencePoint(30, Math.max(0, dimensions.rightCenter - 132), scale),
-  }
-
-  const fenceCurve = `M ${formatPoint(outer.left)} C ${formatPoint(outer.leftCenter)}, ${formatPoint(outer.center)}, ${formatPoint(outer.center)} C ${formatPoint(outer.center)}, ${formatPoint(outer.rightCenter)}, ${formatPoint(outer.right)}`
-  const innerFenceCurve = `M ${formatPoint(inner.right)} C ${formatPoint(inner.rightCenter)}, ${formatPoint(inner.center)}, ${formatPoint(inner.center)} C ${formatPoint(inner.center)}, ${formatPoint(inner.leftCenter)}, ${formatPoint(inner.left)}`
+  const stadium = MLB_STADIUM_PATHS[getStadiumKey(story)] || MLB_STADIUM_PATHS.generic
+  const outfieldOuter = pathFromChartPoints(stadium.outfield_outer)
 
   return {
     dimensions,
-    outer,
-    outfieldPath: `M ${formatPoint(FIELD_HOME)} L ${formatPoint(outer.left)} C ${formatPoint(outer.leftCenter)}, ${formatPoint(outer.center)}, ${formatPoint(outer.center)} C ${formatPoint(outer.center)}, ${formatPoint(outer.rightCenter)}, ${formatPoint(outer.right)} L ${formatPoint(FIELD_HOME)} Z`,
-    warningTrackPath: `${fenceCurve} L ${formatPoint(inner.right)} ${innerFenceCurve} Z`,
-    fenceCurve,
-    grassArcPath: `M ${formatPoint(grassInner.left)} Q ${formatPoint(grassInner.center)} ${formatPoint(grassInner.right)}`,
-    infieldGrassArcPath: `M ${formatPoint(infieldGrass.left)} Q ${formatPoint(infieldGrass.center)} ${formatPoint(infieldGrass.right)}`,
+    outfieldOuter,
   }
 }
 
 function sprayPosition(point: BatterGameStorySprayPoint) {
-  const x = Math.min(410, Math.max(50, FIELD_HOME.x + ((Number(point.hc_x) || 125) - 125) * 1.34))
-  const y = Math.min(318, Math.max(38, FIELD_HOME.y - (205 - (Number(point.hc_y) || 205)) * 1.42))
-  return { x, y }
+  const hcX = Number(point.hc_x)
+  const hcY = Number(point.hc_y)
+  return {
+    x: Math.min(236, Math.max(14, Number.isFinite(hcX) ? hcX : 125)),
+    y: Math.min(230, Math.max(18, Number.isFinite(hcY) ? hcY : 199)),
+  }
 }
 
 function average(values: Array<number | null | undefined>) {
@@ -172,49 +202,64 @@ function SprayChart({
   const avgLaunchAngle = average(battedBalls.map((pa) => pa.launch_angle))
   const hardHitCount = battedBalls.filter((pa) => Number(pa.launch_speed) >= 95).length
   const hardHitRate = battedBalls.length ? (hardHitCount / battedBalls.length) * 100 : null
-  const field = buildFenceGeometry(story)
+  const field = buildSprayField(story)
   const venueName = story?.ballpark?.venue_name
+  const outfieldClipId = useMemo(
+    () => `spray-field-${String(story?.game_pk || 'generic').replace(/[^a-zA-Z0-9_-]/g, '')}`,
+    [story?.game_pk],
+  )
 
   return (
     <div className="spray-analysis-card" aria-label="Batted ball spray chart">
       <div className="spray-field-panel">
-        <svg className="spray-chart" viewBox="0 0 460 360" role="img">
-          <path d={field.outfieldPath} className="spray-outfield" />
-          <path d={field.warningTrackPath} className="spray-warning-track" />
-          <path d={field.fenceCurve} className="spray-fence-line" />
-          <path d={`M ${formatPoint(FIELD_HOME)} L ${formatPoint(field.outer.left)} M ${formatPoint(FIELD_HOME)} L ${formatPoint(field.outer.right)}`} className="spray-foul-lines" />
-          <path d={field.grassArcPath} className="spray-grass-arc" />
-          <path d={field.infieldGrassArcPath} className="spray-grass-arc inner" />
-          <path
-            d={`M ${FIELD_HOME.x} ${FIELD_HOME.y + 2} L ${FIELD_THIRD.x - 34} ${FIELD_THIRD.y - 5} Q ${FIELD_SECOND.x} ${FIELD_SECOND.y - 40} ${FIELD_FIRST.x + 34} ${FIELD_FIRST.y - 5} L ${FIELD_HOME.x} ${FIELD_HOME.y + 2} Z`}
-            className="spray-infield-dirt"
-          />
-          <path d={`M ${formatPoint(FIELD_HOME)} L ${formatPoint(FIELD_FIRST)} L ${formatPoint(FIELD_SECOND)} L ${formatPoint(FIELD_THIRD)} Z`} className="spray-base-diamond" />
-          <path d={`M ${formatPoint(FIELD_HOME)} L ${formatPoint(FIELD_FIRST)} M ${formatPoint(FIELD_HOME)} L ${formatPoint(FIELD_THIRD)}`} className="spray-baselines" />
-          <circle cx={FIELD_MOUND.x} cy={FIELD_MOUND.y} r="18" className="spray-mound-dirt" />
-          <ellipse cx={FIELD_MOUND.x} cy={FIELD_MOUND.y} rx="11" ry="5.5" className="spray-mound" />
-          <line x1={FIELD_MOUND.x - 7} y1={FIELD_MOUND.y} x2={FIELD_MOUND.x + 7} y2={FIELD_MOUND.y} className="spray-rubber" />
-          <rect x={FIELD_FIRST.x - 6} y={FIELD_FIRST.y - 6} width="12" height="12" className="spray-base" transform={`rotate(45 ${FIELD_FIRST.x} ${FIELD_FIRST.y})`} />
-          <rect x={FIELD_SECOND.x - 6} y={FIELD_SECOND.y - 6} width="12" height="12" className="spray-base" transform={`rotate(45 ${FIELD_SECOND.x} ${FIELD_SECOND.y})`} />
-          <rect x={FIELD_THIRD.x - 6} y={FIELD_THIRD.y - 6} width="12" height="12" className="spray-base" transform={`rotate(45 ${FIELD_THIRD.x} ${FIELD_THIRD.y})`} />
-          <path d={`M ${FIELD_HOME.x} ${FIELD_HOME.y + 7} L ${FIELD_HOME.x - 8} ${FIELD_HOME.y - 1} L ${FIELD_HOME.x - 8} ${FIELD_HOME.y - 10} L ${FIELD_HOME.x + 8} ${FIELD_HOME.y - 10} L ${FIELD_HOME.x + 8} ${FIELD_HOME.y - 1} Z`} className="spray-home-plate" />
-          <text x={field.outer.left.x + 6} y={field.outer.left.y - 8} className="spray-dimension-label">{Math.round(field.dimensions.leftLine)}</text>
-          <text x={FIELD_HOME.x} y={field.outer.center.y + 18} textAnchor="middle" className="spray-dimension-label">{Math.round(field.dimensions.center)}</text>
-          <text x={field.outer.right.x - 6} y={field.outer.right.y - 8} textAnchor="end" className="spray-dimension-label">{Math.round(field.dimensions.rightLine)}</text>
+        <svg className="spray-chart" viewBox="0 0 250 250" role="img">
+          <defs>
+            <clipPath id={outfieldClipId}>
+              <path d={field.outfieldOuter} />
+            </clipPath>
+          </defs>
+          <path d={field.outfieldOuter} className="spray-outfield" />
+          <g clipPath={`url(#${outfieldClipId})`}>
+            <polygon points="125.2,203.2 28.1,106.1 19,106.1 116,203.2" className="spray-foul-territory" />
+            <polygon points="125.2,203.2 222.3,106 231,106 134.4,203.2" className="spray-foul-territory" />
+          </g>
+          <path d={SAVANT_INFIELD_SAND_PATH} className="spray-infield-dirt" />
+          <path d={SAVANT_INFIELD_GRASS_PATH} className="spray-infield-grass" />
+          <path d="M121.8,199.6 L28.1,106.1" className="spray-foul-lines" />
+          <path d="M128.6,199.6 L222.3,106" className="spray-foul-lines" />
+          <path d={SAVANT_MOUND_PATH} className="spray-mound-dirt" />
+          <path d={SAVANT_RUBBER_PATH} className="spray-rubber" />
+          {SAVANT_BASES.map((base) => (
+            <rect
+              key={`${base.x}-${base.y}`}
+              x={base.x}
+              y={base.y}
+              width="3"
+              height="3"
+              className="spray-base"
+              transform={base.transform}
+            />
+          ))}
+          <polygon points={SAVANT_HOME_PLATE_POINTS} className="spray-home-plate" />
+          <text x={SPRAY_DIMENSION_LABELS.leftLine.x} y={SPRAY_DIMENSION_LABELS.leftLine.y} textAnchor={SPRAY_DIMENSION_LABELS.leftLine.anchor} className="spray-dimension-label">{Math.round(field.dimensions.leftLine)}</text>
+          <text x={SPRAY_DIMENSION_LABELS.leftCenter.x} y={SPRAY_DIMENSION_LABELS.leftCenter.y} textAnchor={SPRAY_DIMENSION_LABELS.leftCenter.anchor} className="spray-dimension-label">{Math.round(field.dimensions.leftCenter)}</text>
+          <text x={SPRAY_DIMENSION_LABELS.center.x} y={SPRAY_DIMENSION_LABELS.center.y} textAnchor={SPRAY_DIMENSION_LABELS.center.anchor} className="spray-dimension-label">{Math.round(field.dimensions.center)}</text>
+          <text x={SPRAY_DIMENSION_LABELS.rightCenter.x} y={SPRAY_DIMENSION_LABELS.rightCenter.y} textAnchor={SPRAY_DIMENSION_LABELS.rightCenter.anchor} className="spray-dimension-label">{Math.round(field.dimensions.rightCenter)}</text>
+          <text x={SPRAY_DIMENSION_LABELS.rightLine.x} y={SPRAY_DIMENSION_LABELS.rightLine.y} textAnchor={SPRAY_DIMENSION_LABELS.rightLine.anchor} className="spray-dimension-label">{Math.round(field.dimensions.rightLine)}</text>
           {points.length ? (
             points.map((point) => {
               const { x, y } = sprayPosition(point)
               return (
                 <g key={`${point.index}-${point.hc_x}-${point.hc_y}`}>
-                  <circle cx={x} cy={y} r={point.is_hit ? 8 : 6} className={point.is_hit ? 'spray-point hit' : 'spray-point out'} />
-                  <text x={x} y={y + 3.5} textAnchor="middle" className="spray-point-label">
+                  <circle cx={x} cy={y} r={point.is_hit ? 2.7 : 2.3} className={point.is_hit ? 'spray-point hit' : 'spray-point out'} />
+                  <text x={x} y={y + 1.2} textAnchor="middle" className={point.is_hit ? 'spray-point-label hit' : 'spray-point-label out'}>
                     {point.index}
                   </text>
                 </g>
               )
             })
           ) : (
-            <text x={FIELD_HOME.x} y="170" textAnchor="middle" className="spray-empty">
+            <text x="125" y="122" textAnchor="middle" className="spray-empty">
               No batted-ball location
             </text>
           )}
