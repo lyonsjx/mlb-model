@@ -172,6 +172,49 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertFalse(should_run)
         self.assertIn("Monday", reason)
 
+    def test_batter_game_story_builds_plate_appearance_timeline(self):
+        statcast_df = pd.DataFrame(
+            [
+                {
+                    "game_pk": 123,
+                    "inning": 1,
+                    "inning_topbot": "Top",
+                    "at_bat_number": 4,
+                    "pitch_number": 5,
+                    "events": "strikeout",
+                    "description": "swinging_strike",
+                    "launch_speed": None,
+                    "launch_angle": None,
+                    "hit_distance_sc": None,
+                    "hc_x": None,
+                    "hc_y": None,
+                },
+                {
+                    "game_pk": 123,
+                    "inning": 4,
+                    "inning_topbot": "Top",
+                    "at_bat_number": 35,
+                    "pitch_number": 2,
+                    "events": "single",
+                    "description": "hit_into_play",
+                    "launch_speed": 94.2,
+                    "launch_angle": 12.1,
+                    "hit_distance_sc": 164,
+                    "hc_x": 112.0,
+                    "hc_y": 145.0,
+                },
+            ]
+        )
+
+        payload = api.build_batter_game_story_payload(statcast_df, bet_result="Win", game_pk="123")
+
+        self.assertTrue(payload["available"])
+        self.assertEqual(payload["totals"]["hits"], 1)
+        self.assertEqual(payload["totals"]["at_bats"], 2)
+        self.assertEqual([row["abbreviation"] for row in payload["plate_appearances"]], ["K", "1B"])
+        self.assertEqual(len(payload["spray_points"]), 1)
+        self.assertIn("Settled: Win", payload["summary"])
+
     def test_today_views_filter_stale_game_date_rows(self):
         df = pd.DataFrame(
             [

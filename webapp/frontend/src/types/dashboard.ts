@@ -1,6 +1,7 @@
 
 
 export type PickRow = {
+  game_pk?: string | number | null
   batter_id?: string | number
   batter_name?: string
   team?: string
@@ -108,6 +109,7 @@ export type BetSummary = {
 export type BetLogRow = {
   bet_date: string
   game_date: string
+  game_pk?: string | number | null
   batter_id: string | number | null
   batter_name: string
   team: string
@@ -123,6 +125,58 @@ export type BetLogRow = {
   profit_loss_dollars: number
   strategy_mode?: string
   notes: string
+}
+
+export type BatterGameStoryPlateAppearance = {
+  index: number
+  game_pk?: string
+  inning?: string | number | null
+  inning_half?: string | null
+  inning_label: string
+  at_bat_number?: string | number | null
+  pitch_number?: string | number | null
+  event: string
+  result: string
+  abbreviation: string
+  description?: string
+  is_hit: boolean
+  is_at_bat: boolean
+  total_bases: number
+  launch_speed?: number | null
+  launch_angle?: number | null
+  hit_distance?: number | null
+  batted_ball_type?: string | null
+  hc_x?: number | null
+  hc_y?: number | null
+}
+
+export type BatterGameStorySprayPoint = {
+  index: number
+  result: string
+  is_hit: boolean
+  hc_x: number
+  hc_y: number
+  launch_speed?: number | null
+  launch_angle?: number | null
+}
+
+export type BatterGameStoryPayload = {
+  available: boolean
+  status: string
+  headline: string
+  summary: string
+  detail?: string
+  plate_appearances: BatterGameStoryPlateAppearance[]
+  spray_points: BatterGameStorySprayPoint[]
+  totals: {
+    plate_appearances: number
+    at_bats: number
+    hits: number
+    total_bases: number
+  }
+  game_pk?: string
+  ambiguous_game?: boolean
+  candidate_game_pks?: string[]
 }
 
 export type PlayerOption = {

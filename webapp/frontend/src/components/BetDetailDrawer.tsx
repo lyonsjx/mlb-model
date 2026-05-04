@@ -1,8 +1,10 @@
-import { X } from 'lucide-react'
-import PlayerIdentity from './PlayerIdentity'
+import { useEffect, useMemo, useState } from 'react'
+import { CheckCircle2, Clock3, X } from 'lucide-react'
+import PlayerHeadshot from './PlayerHeadshot'
 import TeamBadge from './TeamBadge'
+import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
-import type { BetLogRow, PerformanceBetDetail } from '../types/dashboard'
+import type { BatterGameStoryPayload, BatterGameStorySprayPoint, BetLogRow, PerformanceBetDetail } from '../types/dashboard'
 
 function strategyLabel(value?: string | null) {
   if (!value) return 'Untracked'
@@ -22,12 +24,69 @@ function formatDetailValue(value?: string | number | null) {
     missing_pitcher_history_and_split: 'Pitcher history + split data missing',
     missing_batter_history_and_split: 'Batter history + split data missing',
     complete: 'Complete',
+    complete_matchup: 'Complete matchup',
   }
   if (knownLabels[text]) return knownLabels[text]
   return text
     .replace(/_/g, ' ')
     .replace(/\band\b/gi, '&')
     .replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+function resultBadgeClass(result?: string | null) {
+  if (result === 'Win') return 'status-badge ok'
+  if (result === 'Loss') return 'status-badge danger'
+  return 'status-badge warn'
+}
+
+function sourceLabel(bet: BetLogRow | PerformanceBetDetail) {
+  if (bet.strategy_mode) return strategyLabel(bet.strategy_mode)
+  if (bet.notes?.toLowerCase().includes('watchlist')) return 'Watchlist'
+  return bet.notes?.trim() ? 'Logged bet' : 'Manual'
+}
+
+function queryValue(value?: string | number | null) {
+  return value === null || value === undefined ? '' : String(value)
+}
+
+function sprayPosition(point: BatterGameStorySprayPoint) {
+  const x = Math.min(176, Math.max(24, 100 + ((Number(point.hc_x) || 125) - 125) * 0.62))
+  const y = Math.min(156, Math.max(24, 162 - (205 - (Number(point.hc_y) || 205)) * 0.7))
+  return { x, y }
+}
+
+function SprayChart({ points }: { points: BatterGameStorySprayPoint[] }) {
+  return (
+    <div className="spray-chart-card" aria-label="Batted ball spray chart">
+      <svg className="spray-chart" viewBox="0 0 200 180" role="img">
+        <path d="M100 164 L26 36 Q100 10 174 36 Z" className="spray-outfield" />
+        <path d="M100 164 L58 104 L100 70 L142 104 Z" className="spray-infield" />
+        <path d="M100 164 L58 104 M100 164 L142 104 M100 164 L100 70" className="spray-lines" />
+        <circle cx="100" cy="164" r="4" className="spray-home" />
+        {points.length ? (
+          points.map((point) => {
+            const { x, y } = sprayPosition(point)
+            return (
+              <g key={`${point.index}-${point.hc_x}-${point.hc_y}`}>
+                <circle cx={x} cy={y} r={point.is_hit ? 7 : 5} className={point.is_hit ? 'spray-point hit' : 'spray-point out'} />
+                <text x={x} y={y + 3} textAnchor="middle" className="spray-point-label">
+                  {point.index}
+                </text>
+              </g>
+            )
+          })
+        ) : (
+          <text x="100" y="92" textAnchor="middle" className="spray-empty">
+            No batted-ball location
+          </text>
+        )}
+      </svg>
+      <div className="spray-chart-legend">
+        <span><i className="legend-dot hit" /> Hit</span>
+        <span><i className="legend-dot out" /> Out</span>
+      </div>
+    </div>
+  )
 }
 
 export default function BetDetailDrawer({
@@ -37,94 +96,193 @@ export default function BetDetailDrawer({
   bet: (BetLogRow | PerformanceBetDetail) | null
   onClose: () => void
 }) {
+  const [story, setStory] = useState<BatterGameStoryPayload | null>(null)
+  const [isStoryLoading, setIsStoryLoading] = useState(false)
+
+  useEffect(() => {
+    if (!bet?.game_date || !bet?.batter_id) {
+      setStory(null)
+      setIsStoryLoading(false)
+      return
+    }
+
+    const controller = new AbortController()
+    const params = new URLSearchParams({
+      game_date: queryValue(bet.game_date),
+      batter_id: queryValue(bet.batter_id),
+      game_pk: queryValue(bet.game_pk),
+      team: queryValue(bet.team),
+      opponent: queryValue(bet.opponent),
+      result: queryValue(bet.result),
+    })
+
+    setIsStoryLoading(true)
+    apiFetch(`/api/batter-game-story?${params.toString()}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Game story unavailable')
+        setStory(await response.json())
+      })
+      .catch((error) => {
+        if (error.name !== 'AbortError') {
+          setStory({
+            available: false,
+            status: 'unavailable',
+            headline: 'Statcast unavailable',
+            summary: 'The game story could not be loaded yet.',
+            plate_appearances: [],
+            spray_points: [],
+            totals: { plate_appearances: 0, at_bats: 0, hits: 0, total_bases: 0 },
+          })
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsStoryLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [bet])
+
+  const modelBet = bet as Partial<PerformanceBetDetail> | null
+  const storyText = useMemo(() => {
+    if (isStoryLoading) return 'Loading Statcast plate appearances...'
+    if (story?.summary) return story.summary
+    return bet?.status === 'Settled'
+      ? 'Settled bet. Statcast plate appearances are not attached yet.'
+      : 'Pregame or open bet. Plate appearances will appear after first pitch.'
+  }, [bet?.status, isStoryLoading, story?.summary])
+
   if (!bet) return null
-  const modelBet = bet as Partial<PerformanceBetDetail>
-  const source =
-    bet.notes?.toLowerCase().includes('watchlist')
-      ? 'Watchlist'
-      : bet.notes?.trim()
-        ? 'Logged bet'
-        : 'Manual or imported bet'
+
   const hasModelAudit =
-    modelBet.blended_hit_probability_pct !== undefined ||
-    modelBet.calibrated_hit_probability_pct !== undefined ||
-    modelBet.model_edge_pct !== undefined ||
-    modelBet.actual_hits !== undefined
+    modelBet?.blended_hit_probability_pct !== undefined ||
+    modelBet?.calibrated_hit_probability_pct !== undefined ||
+    modelBet?.model_edge_pct !== undefined ||
+    modelBet?.actual_hits !== undefined
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
-      <aside className="detail-drawer" role="dialog" aria-modal="true" aria-label="Bet details" onClick={(event) => event.stopPropagation()}>
-        <div className="drawer-header drawer-hero">
-          <div className="drawer-title-block">
-            <span className={bet.status === 'Settled' ? 'status-badge ok' : 'status-badge warn'}>{bet.status}</span>
-            <h2>Bet Details</h2>
-            <p className="team-matchup-inline">
-              <PlayerIdentity playerId={bet.batter_id} name={bet.batter_name} />
-            </p>
+      <aside className="detail-drawer bet-story-drawer" role="dialog" aria-modal="true" aria-label="Bet details" onClick={(event) => event.stopPropagation()}>
+        <div className="bet-story-header">
+          <div className="bet-story-player">
+            <PlayerHeadshot playerId={bet.batter_id} name={bet.batter_name} size="lg" />
+            <div>
+              <span className={resultBadgeClass(bet.result)}>{bet.result || bet.status}</span>
+              <h2>{bet.batter_name || 'Saved bet'}</h2>
+              <p>
+                <TeamBadge team={bet.team} /> <span>vs</span> <TeamBadge team={bet.opponent} />
+              </p>
+            </div>
           </div>
           <button className="icon-button secondary-button" onClick={onClose} aria-label="Close bet details">
             <X size={18} />
           </button>
         </div>
 
-        <div className="drawer-stat-grid">
-          <div><span>Stake</span><strong>{formatCurrency(Number(bet.stake_dollars))}</strong></div>
-          <div><span>Odds</span><strong>{formatOdds(Number(bet.american_odds))}</strong></div>
-          <div><span>Result</span><strong>{bet.result}</strong></div>
-          <div><span>P/L</span><strong>{formatCurrency(Number(bet.profit_loss_dollars))}</strong></div>
-        </div>
-
-        <div className="drawer-section">
-          <h3>Game Details</h3>
-          <div className="drawer-list">
-            <div><span>Matchup</span><strong><TeamBadge team={bet.team} /> vs <TeamBadge team={bet.opponent} /></strong><small>Game context</small></div>
-            <div><span>Book</span><strong>{bet.sportsbook || 'Unknown'}</strong><small>Where the bet was placed</small></div>
-            <div><span>Market</span><strong>{bet.market || 'over_hits'} {Number(bet.line ?? 0.5)}</strong><small>Tracked prop</small></div>
-            <div><span>Bet Date</span><strong>{bet.bet_date || 'Unknown'}</strong><small>Date logged</small></div>
-            <div><span>Game Date</span><strong>{bet.game_date || 'Unknown'}</strong><small>Date settled against results</small></div>
-            <div><span>Status</span><strong>{bet.status}</strong><small>Current tracking state</small></div>
-            <div><span>Source</span><strong>{source}</strong><small>How it entered the log</small></div>
-            <div><span>Strategy</span><strong>{strategyLabel(bet.strategy_mode)}</strong><small>Bet grouping</small></div>
-          </div>
-        </div>
-
-        {hasModelAudit ? (
-          <div className="drawer-section">
-            <h3>Model Details</h3>
-            <div className="drawer-list">
-              <div><span>Blended Prob.</span><strong>{formatPercent(modelBet.blended_hit_probability_pct ?? modelBet.calibrated_hit_probability_pct)}</strong><small>Model + market blend</small></div>
-              <div><span>Model Prob.</span><strong>{formatPercent(modelBet.calibrated_hit_probability_pct)}</strong><small>Calibrated model output</small></div>
-              <div><span>Book Implied</span><strong>{formatPercent(modelBet.sportsbook_implied_probability_pct)}</strong><small>Probability from odds</small></div>
-              <div><span>Blend Edge</span><strong>{formatPercent(modelBet.model_edge_pct)}</strong><small>Primary betting edge</small></div>
-              <div><span>Raw Edge</span><strong>{formatPercent(modelBet.raw_model_edge_pct)}</strong><small>Before market blend</small></div>
-              <div><span>Actual Hits</span><strong>{modelBet.actual_hits ?? 'Unknown'}</strong><small>Result after settlement</small></div>
-              <div><span>Data Status</span><strong>{formatDetailValue(modelBet.data_quality_flag)}</strong><small>Completeness of matchup inputs</small></div>
+        <section className="game-story-card">
+          <div className="game-story-title">
+            <div>
+              <span>{story?.headline || 'Game Story'}</span>
+              <h3>{story?.available ? `${story.totals.hits}-for-${story.totals.at_bats}` : bet.status === 'Settled' ? 'Result attached' : 'Waiting for game'}</h3>
             </div>
+            {story?.available ? <CheckCircle2 size={20} /> : <Clock3 size={20} />}
           </div>
-        ) : (
-          <div className="drawer-section">
-            <h3>Model Details</h3>
-            <p>This saved bet does not have model details attached in the current bet log.</p>
+          <p>{storyText}</p>
+          <div className="game-story-chips">
+            <span>{bet.sportsbook || 'Book unknown'}</span>
+            <span>{formatOdds(Number(bet.american_odds))}</span>
+            <span>{Number(bet.stake_units || 0).toFixed(2)} units</span>
+            <span>{formatCurrency(Number(bet.profit_loss_dollars || 0))}</span>
           </div>
-        )}
+          {story?.ambiguous_game ? (
+            <small className="drawer-note">Multiple games matched this batter/date. New bets will use game ID when available.</small>
+          ) : null}
+        </section>
 
-        <div className="drawer-section">
-          <h3>Line Movement</h3>
-          <div className="drawer-list">
-            <div><span>Status</span><strong>{modelBet.clv_status ?? 'No current odds match'}</strong><small>Latest available price check</small></div>
-            <div><span>Taken Odds</span><strong>{formatOdds(Number(bet.american_odds))}</strong><small>Your logged price</small></div>
-            <div><span>Latest Odds</span><strong>{formatOdds(modelBet.latest_american_odds)}</strong><small>Most recent matched price</small></div>
-            <div><span>Opening Implied</span><strong>{formatPercent(modelBet.opening_implied_probability_pct)}</strong><small>Market open probability</small></div>
-            <div><span>Latest Implied</span><strong>{formatPercent(modelBet.latest_implied_probability_pct)}</strong><small>Current market probability</small></div>
-            <div><span>Movement</span><strong>{formatPercent(modelBet.clv_implied_probability_pct)}</strong><small>Closing-line value proxy</small></div>
-          </div>
+        <div className="drawer-stat-grid bet-story-metrics">
+          <div><span>Blended Prob</span><strong>{formatPercent(modelBet?.blended_hit_probability_pct ?? modelBet?.calibrated_hit_probability_pct)}</strong></div>
+          <div><span>Model Prob</span><strong>{formatPercent(modelBet?.calibrated_hit_probability_pct)}</strong></div>
+          <div><span>Market</span><strong>{formatPercent(modelBet?.sportsbook_implied_probability_pct)}</strong></div>
+          <div><span>Edge</span><strong>{formatPercent(modelBet?.model_edge_pct)}</strong></div>
         </div>
+
+        <section className="drawer-section plate-appearance-section">
+          <div className="section-title-row">
+            <h3>Plate Appearances</h3>
+            <span>{story?.totals.plate_appearances ?? 0} PA</span>
+          </div>
+          <div className="pa-timeline">
+            {story?.plate_appearances.length ? (
+              story.plate_appearances.map((pa) => (
+                <div className={pa.is_hit ? 'pa-timeline-item hit' : 'pa-timeline-item'} key={`${pa.index}-${pa.at_bat_number}`}>
+                  <span>{pa.inning_label}</span>
+                  <strong>{pa.abbreviation}</strong>
+                </div>
+              ))
+            ) : (
+              <div className="pa-empty-state">No plate appearances recorded yet.</div>
+            )}
+          </div>
+
+          <SprayChart points={story?.spray_points ?? []} />
+
+          <div className="at-bat-log">
+            {story?.plate_appearances.length ? (
+              story.plate_appearances.map((pa) => (
+                <div className={pa.is_hit ? 'at-bat-row hit' : 'at-bat-row'} key={`${pa.index}-${pa.event}`}>
+                  <div>
+                    <span>PA {pa.index} · {pa.inning_label}</span>
+                    <strong>{pa.result}</strong>
+                  </div>
+                  <div>
+                    <span>Contact</span>
+                    <strong>
+                      {pa.launch_speed ? `${pa.launch_speed} mph` : 'N/A'}
+                      {pa.launch_angle !== null && pa.launch_angle !== undefined ? ` · ${pa.launch_angle}°` : ''}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Distance</span>
+                    <strong>{pa.hit_distance ? `${pa.hit_distance} ft` : 'N/A'}</strong>
+                  </div>
+                </div>
+              ))
+            ) : null}
+          </div>
+        </section>
+
+        <section className="drawer-section">
+          <div className="section-title-row">
+            <h3>Bet Context</h3>
+            <span>{sourceLabel(bet)}</span>
+          </div>
+          <div className="drawer-list compact-context-list">
+            <div><span>Stake</span><strong>{formatCurrency(Number(bet.stake_dollars))}</strong><small>Amount risked</small></div>
+            <div><span>Market</span><strong>{bet.market || 'over_hits'} {Number(bet.line ?? 0.5)}</strong><small>Tracked prop</small></div>
+            <div><span>Game Date</span><strong>{bet.game_date || 'Unknown'}</strong><small>{bet.game_pk ? `Game ID ${bet.game_pk}` : 'Matched by date'}</small></div>
+            <div><span>Data Status</span><strong>{formatDetailValue(modelBet?.data_quality_flag)}</strong><small>Model input completeness</small></div>
+          </div>
+        </section>
+
+        {hasModelAudit || modelBet?.clv_status ? (
+          <section className="drawer-section model-context-panel">
+            <div className="section-title-row">
+              <h3>Model and Market Context</h3>
+              <span>{modelBet?.clv_status ?? 'Latest price check'}</span>
+            </div>
+            <div className="drawer-list compact-context-list">
+              <div><span>Raw Edge</span><strong>{formatPercent(modelBet?.raw_model_edge_pct)}</strong><small>Before market blend</small></div>
+              <div><span>Actual Hits</span><strong>{modelBet?.actual_hits ?? story?.totals.hits ?? 'Unknown'}</strong><small>Settlement source</small></div>
+              <div><span>Taken Odds</span><strong>{formatOdds(Number(bet.american_odds))}</strong><small>Your logged price</small></div>
+              <div><span>Latest Odds</span><strong>{formatOdds(modelBet?.latest_american_odds)}</strong><small>Most recent matched price</small></div>
+            </div>
+          </section>
+        ) : null}
 
         {bet.notes ? (
-          <div className="drawer-section">
+          <section className="drawer-section">
             <h3>Notes</h3>
             <p>{bet.notes}</p>
-          </div>
+          </section>
         ) : null}
       </aside>
     </div>

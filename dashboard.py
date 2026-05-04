@@ -307,6 +307,7 @@ def add_bet_sizing_columns(picks_df, settings):
 BET_LOG_COLUMNS = [
     "bet_date",
     "game_date",
+    "game_pk",
     "batter_id",
     "batter_name",
     "team",
@@ -320,6 +321,7 @@ BET_LOG_COLUMNS = [
     "status",
     "result",
     "profit_loss_dollars",
+    "strategy_mode",
     "notes",
 ]
 

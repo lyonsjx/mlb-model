@@ -197,6 +197,7 @@ export default function BetTrackingPage({
   const [manualBet, setManualBet] = useState<BetLogRow>({
     bet_date: getLocalDateString(),
     game_date: getLocalDateString(),
+    game_pk: '',
     batter_id: '',
     batter_name: '',
     team: '',
@@ -584,6 +585,7 @@ export default function BetTrackingPage({
         .map(({ pick }) => ({
           bet_date: betDate,
           game_date: pick.game_date ?? '',
+          game_pk: pick.game_pk ? String(pick.game_pk) : '',
           batter_id: pick.batter_id ? String(pick.batter_id) : '',
           batter_name: pick.batter_name ?? '',
           team: pick.team ?? '',

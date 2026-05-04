@@ -24,6 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from sqlalchemy import text
 
 sys.path.append(str(Path(__file__).resolve().parents[2]))
 
@@ -51,6 +52,7 @@ from backend.dashboard_store import (
     upsert_artifact_file,
     upsert_artifact_text,
 )
+from backend.db import engine
 from backend.model_artifacts import restore_production_model_artifact
 
 BANKROLL_SETTINGS_PATH = CONFIG_PATH / "bankroll_settings.json"
@@ -150,6 +152,7 @@ ARTIFACT_KEYS_BY_PATH = {
 BET_LOG_COLUMNS = [
     "bet_date",
     "game_date",
+    "game_pk",
     "batter_id",
     "batter_name",
     "team",
@@ -466,6 +469,7 @@ class BankrollSettings(BaseModel):
 class BetLogRow(BaseModel):
     bet_date: str = ""
     game_date: str = ""
+    game_pk: str = ""
     batter_id: str = ""
     batter_name: str = ""
     team: str = ""
@@ -1715,6 +1719,10 @@ def normalize_bet_log_df(df: pd.DataFrame) -> pd.DataFrame:
 
     working_df["bet_date"] = working_df["bet_date"].apply(normalize_date_string)
     working_df["game_date"] = working_df["game_date"].apply(normalize_date_string)
+    working_df["game_pk"] = (
+        pd.to_numeric(working_df["game_pk"], errors="coerce")
+        .apply(lambda value: "" if pd.isna(value) else str(int(value)))
+    )
     working_df["batter_id"] = (
         pd.to_numeric(working_df["batter_id"], errors="coerce")
         .apply(lambda value: "" if pd.isna(value) else str(int(value)))
@@ -2141,6 +2149,278 @@ def format_percent(value: Any) -> str:
     if value is None or pd.isna(value):
         return "N/A"
     return f"{float(value):.1f}%"
+
+
+HIT_EVENTS = {"single", "double", "triple", "home_run"}
+NON_AT_BAT_EVENTS = {"walk", "intent_walk", "hit_by_pitch", "sac_bunt", "sac_fly", "catcher_interf"}
+EVENT_LABELS = {
+    "single": "Single",
+    "double": "Double",
+    "triple": "Triple",
+    "home_run": "Home run",
+    "strikeout": "Strikeout",
+    "walk": "Walk",
+    "intent_walk": "Intentional walk",
+    "hit_by_pitch": "Hit by pitch",
+    "field_out": "Field out",
+    "force_out": "Force out",
+    "grounded_into_double_play": "Grounded into double play",
+    "double_play": "Double play",
+    "sac_fly": "Sac fly",
+    "sac_bunt": "Sac bunt",
+    "fielders_choice_out": "Fielder's choice",
+    "field_error": "Reached on error",
+}
+EVENT_ABBREVIATIONS = {
+    "single": "1B",
+    "double": "2B",
+    "triple": "3B",
+    "home_run": "HR",
+    "strikeout": "K",
+    "walk": "BB",
+    "intent_walk": "IBB",
+    "hit_by_pitch": "HBP",
+    "field_out": "Out",
+    "force_out": "FO",
+    "grounded_into_double_play": "GIDP",
+    "double_play": "DP",
+    "sac_fly": "SF",
+    "sac_bunt": "SAC",
+    "fielders_choice_out": "FC",
+    "field_error": "E",
+}
+
+
+def humanize_statcast_event(value: Any) -> str:
+    text_value = str(clean_value(value) or "").strip()
+    if not text_value:
+        return "Unknown"
+    return EVENT_LABELS.get(text_value, text_value.replace("_", " ").title())
+
+
+def abbreviate_statcast_event(value: Any) -> str:
+    text_value = str(clean_value(value) or "").strip()
+    if not text_value:
+        return "?"
+    return EVENT_ABBREVIATIONS.get(text_value, humanize_statcast_event(text_value)[:4])
+
+
+def inning_label(inning: Any, top_bottom: Any) -> str:
+    inning_number = clean_value(inning)
+    half = str(clean_value(top_bottom) or "").lower()
+    prefix = "Top" if half == "top" else "Bot" if half == "bot" else ""
+    return f"{prefix} {inning_number}".strip() if inning_number else "Inning"
+
+
+def build_batter_game_story_payload(
+    statcast_df: pd.DataFrame,
+    bet_result: str | None = None,
+    game_pk: str | None = None,
+) -> dict[str, Any]:
+    if len(statcast_df) == 0:
+        return {
+            "available": False,
+            "status": "pending",
+            "headline": "Waiting for Statcast results",
+            "summary": "Plate appearances will appear here once Statcast has rows for this game.",
+            "plate_appearances": [],
+            "spray_points": [],
+            "totals": {"plate_appearances": 0, "at_bats": 0, "hits": 0, "total_bases": 0},
+            "game_pk": game_pk or "",
+            "ambiguous_game": False,
+        }
+
+    working_df = statcast_df.copy()
+    working_df["events"] = working_df["events"].fillna("").astype(str)
+    working_df = working_df[working_df["events"].str.strip() != ""].copy()
+    if len(working_df) == 0:
+        return build_batter_game_story_payload(pd.DataFrame(), bet_result=bet_result, game_pk=game_pk)
+
+    unique_game_pks = sorted({str(int(value)) for value in pd.to_numeric(working_df.get("game_pk"), errors="coerce").dropna().unique()})
+    resolved_game_pk = str(game_pk or (unique_game_pks[0] if len(unique_game_pks) == 1 else ""))
+    ambiguous_game = not game_pk and len(unique_game_pks) > 1
+
+    sort_columns = [column for column in ["game_pk", "inning", "at_bat_number", "pitch_number"] if column in working_df.columns]
+    if sort_columns:
+        working_df = working_df.sort_values(sort_columns)
+
+    plate_appearances = []
+    spray_points = []
+    total_bases = 0
+    hits = 0
+    at_bats = 0
+
+    for index, (_, row) in enumerate(working_df.iterrows(), start=1):
+        event = str(row.get("events") or "").strip()
+        is_hit = event in HIT_EVENTS
+        is_at_bat = event not in NON_AT_BAT_EVENTS
+        bases = {"single": 1, "double": 2, "triple": 3, "home_run": 4}.get(event, 0)
+        hits += 1 if is_hit else 0
+        at_bats += 1 if is_at_bat else 0
+        total_bases += bases
+
+        launch_speed = pd.to_numeric(pd.Series([row.get("launch_speed")]), errors="coerce").iloc[0]
+        launch_angle = pd.to_numeric(pd.Series([row.get("launch_angle")]), errors="coerce").iloc[0]
+        hit_distance = pd.to_numeric(pd.Series([row.get("hit_distance_sc")]), errors="coerce").iloc[0]
+        hc_x = pd.to_numeric(pd.Series([row.get("hc_x")]), errors="coerce").iloc[0]
+        hc_y = pd.to_numeric(pd.Series([row.get("hc_y")]), errors="coerce").iloc[0]
+        pa_game_pk = clean_value(row.get("game_pk"))
+
+        plate_appearance = {
+            "index": index,
+            "game_pk": str(int(pa_game_pk)) if pa_game_pk not in [None, ""] and not pd.isna(pa_game_pk) else "",
+            "inning": clean_value(row.get("inning")),
+            "inning_half": clean_value(row.get("inning_topbot")),
+            "inning_label": inning_label(row.get("inning"), row.get("inning_topbot")),
+            "at_bat_number": clean_value(row.get("at_bat_number")),
+            "pitch_number": clean_value(row.get("pitch_number")),
+            "event": event,
+            "result": humanize_statcast_event(event),
+            "abbreviation": abbreviate_statcast_event(event),
+            "description": humanize_statcast_event(row.get("description")) if clean_value(row.get("description")) else "",
+            "is_hit": is_hit,
+            "is_at_bat": is_at_bat,
+            "total_bases": bases,
+            "launch_speed": None if pd.isna(launch_speed) else round(float(launch_speed), 1),
+            "launch_angle": None if pd.isna(launch_angle) else round(float(launch_angle), 1),
+            "hit_distance": None if pd.isna(hit_distance) else int(round(float(hit_distance))),
+            "batted_ball_type": clean_value(row.get("bb_type")),
+            "hc_x": None if pd.isna(hc_x) else round(float(hc_x), 1),
+            "hc_y": None if pd.isna(hc_y) else round(float(hc_y), 1),
+        }
+        plate_appearances.append(plate_appearance)
+
+        if not pd.isna(hc_x) and not pd.isna(hc_y):
+            spray_points.append(
+                {
+                    "index": index,
+                    "result": plate_appearance["abbreviation"],
+                    "is_hit": is_hit,
+                    "hc_x": round(float(hc_x), 1),
+                    "hc_y": round(float(hc_y), 1),
+                    "launch_speed": plate_appearance["launch_speed"],
+                    "launch_angle": plate_appearance["launch_angle"],
+                }
+            )
+
+    first_hit = next((pa for pa in plate_appearances if pa["is_hit"]), None)
+    settled_text = f"Settled: {bet_result}." if bet_result and bet_result != "Pending" else ""
+    if first_hit:
+        summary = (
+            f"{settled_text} {first_hit['result']} in the {first_hit['inning_label'].lower()} "
+            f"and finished {hits}-for-{at_bats}."
+        ).strip()
+    elif at_bats > 0:
+        summary = f"{settled_text} Finished 0-for-{at_bats} with no recorded hit.".strip()
+    else:
+        summary = f"{settled_text} Reached base without an official at-bat.".strip()
+
+    return {
+        "available": True,
+        "status": "complete",
+        "headline": "Game Story",
+        "summary": summary,
+        "plate_appearances": plate_appearances,
+        "spray_points": spray_points,
+        "totals": {
+            "plate_appearances": len(plate_appearances),
+            "at_bats": at_bats,
+            "hits": hits,
+            "total_bases": total_bases,
+        },
+        "game_pk": resolved_game_pk,
+        "ambiguous_game": ambiguous_game,
+        "candidate_game_pks": unique_game_pks,
+    }
+
+
+def resolve_batter_game_pk(
+    game_date: str,
+    batter_id: str,
+    team: str | None = None,
+    opponent: str | None = None,
+) -> str:
+    conditions = ["game_date::text = :game_date", "batter_id = :batter_id"]
+    params: dict[str, Any] = {"game_date": game_date, "batter_id": int(batter_id)}
+
+    if team:
+        conditions.append("UPPER(team) = :team")
+        params["team"] = str(team).upper()
+    if opponent:
+        conditions.append("UPPER(opponent) = :opponent")
+        params["opponent"] = str(opponent).upper()
+
+    query = text(
+        f"""
+        SELECT DISTINCT game_pk
+        FROM daily_lineups
+        WHERE {' AND '.join(conditions)}
+          AND game_pk IS NOT NULL
+        ORDER BY game_pk;
+        """
+    )
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+    except Exception:
+        return ""
+
+    if len(rows) == 1:
+        return str(int(rows[0].game_pk))
+    return ""
+
+
+def load_batter_statcast_rows(
+    game_date: str,
+    batter_id: str,
+    game_pk: str | None = None,
+    team: str | None = None,
+    opponent: str | None = None,
+) -> tuple[pd.DataFrame, str]:
+    resolved_game_pk = str(game_pk or "").strip()
+    if not resolved_game_pk:
+        resolved_game_pk = resolve_batter_game_pk(game_date, batter_id, team, opponent)
+
+    params: dict[str, Any] = {"batter_id": int(batter_id)}
+    if resolved_game_pk:
+        where_clause = "game_pk = :game_pk"
+        params["game_pk"] = int(resolved_game_pk)
+    else:
+        where_clause = "game_date::text = :game_date"
+        params["game_date"] = game_date
+
+    query = text(
+        f"""
+        SELECT
+            game_date,
+            game_pk,
+            inning,
+            inning_topbot,
+            at_bat_number,
+            pitch_number,
+            batter,
+            pitcher,
+            player_name,
+            events,
+            description,
+            launch_speed,
+            launch_angle,
+            hit_distance_sc,
+            hc_x,
+            hc_y,
+            bb_type
+        FROM raw_statcast
+        WHERE batter = :batter_id
+          AND events IS NOT NULL
+          AND {where_clause}
+        ORDER BY game_pk, inning, at_bat_number, pitch_number;
+        """
+    )
+
+    with engine.connect() as conn:
+        rows = pd.read_sql_query(query, conn, params=params)
+
+    return rows, resolved_game_pk
 
 
 def pick_identity_key(row: pd.Series | dict[str, Any]) -> str:
@@ -3852,6 +4132,48 @@ def bet_log(request: Request = None):
         "summary": summarize_bet_log(df),
         "rows": dataframe_to_records(df),
     }
+
+
+@app.get("/api/batter-game-story")
+def batter_game_story(
+    game_date: str,
+    batter_id: str,
+    game_pk: str = "",
+    team: str = "",
+    opponent: str = "",
+    result: str = "",
+):
+    normalized_date = normalize_date_string(game_date)
+    normalized_batter_id = str(clean_value(batter_id) or "").strip()
+    if not normalized_date or not normalized_batter_id:
+        raise HTTPException(status_code=400, detail="game_date and batter_id are required")
+
+    try:
+        statcast_df, resolved_game_pk = load_batter_statcast_rows(
+            normalized_date,
+            normalized_batter_id,
+            game_pk=game_pk,
+            team=team,
+            opponent=opponent,
+        )
+        return build_batter_game_story_payload(
+            statcast_df,
+            bet_result=result,
+            game_pk=resolved_game_pk or game_pk,
+        )
+    except Exception as exc:
+        return {
+            "available": False,
+            "status": "unavailable",
+            "headline": "Statcast unavailable",
+            "summary": "The game story could not be loaded from Statcast yet.",
+            "detail": str(exc),
+            "plate_appearances": [],
+            "spray_points": [],
+            "totals": {"plate_appearances": 0, "at_bats": 0, "hits": 0, "total_bases": 0},
+            "game_pk": game_pk or "",
+            "ambiguous_game": False,
+        }
 
 
 @app.put("/api/bet-log")

@@ -20,6 +20,7 @@ RESULTS_GLOB_PATTERN = "batter_hit_prediction_results_*.csv"
 BET_LOG_COLUMNS = [
     "bet_date",
     "game_date",
+    "game_pk",
     "batter_id",
     "batter_name",
     "team",
