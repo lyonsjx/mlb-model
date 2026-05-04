@@ -16,6 +16,7 @@ import time
 import uuid
 from datetime import date, datetime, timezone
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
@@ -234,6 +235,18 @@ LINEUP_SCHEDULER_STATE: dict[str, Any] = {
     "last_skipped_at_utc": None,
     "last_error": None,
 }
+WEEKLY_MODEL_RETRAIN_SCHEDULER_LOCK = threading.Lock()
+WEEKLY_MODEL_RETRAIN_SCHEDULER_STATE: dict[str, Any] = {
+    "model_retrain_enabled": False,
+    "model_retrain_running": False,
+    "model_retrain_interval_seconds": None,
+    "model_retrain_timezone": None,
+    "model_retrain_scheduled_time": None,
+    "model_retrain_last_started_at_utc": None,
+    "model_retrain_last_skipped_at_utc": None,
+    "model_retrain_last_run_week": None,
+    "model_retrain_last_error": None,
+}
 PUBLIC_API_PATHS = {
     "/api/health",
     "/api/auth/status",
@@ -244,14 +257,12 @@ PUBLIC_API_PATHS = {
 
 @app.on_event("startup")
 def run_startup_migrations():
-    if os.getenv("RUN_DB_MIGRATIONS_ON_STARTUP", "1") == "0":
-        return
-
-    result = run_project_script("scripts/migrate_database.py")
-    if result.returncode != 0:
-        print("Startup database migration check failed.")
-        print(result.stderr or result.stdout)
-        return
+    if os.getenv("RUN_DB_MIGRATIONS_ON_STARTUP", "1") != "0":
+        result = run_project_script("scripts/migrate_database.py")
+        if result.returncode != 0:
+            print("Startup database migration check failed.")
+            print(result.stderr or result.stdout)
+            return
 
     try:
         mark_running_pipeline_jobs_interrupted()
@@ -259,6 +270,7 @@ def run_startup_migrations():
         print(f"Pipeline job cleanup skipped: {error}")
 
     maybe_start_lineup_scheduler()
+    maybe_start_weekly_model_retrain_scheduler()
 
 
 def get_allowed_origins():
@@ -1206,6 +1218,207 @@ def maybe_start_lineup_scheduler() -> None:
         target=lineup_scheduler_loop,
         args=(interval_seconds, max(0, initial_delay_seconds)),
         name="lineup-readiness-scheduler",
+        daemon=True,
+    )
+    thread.start()
+
+
+def get_weekly_model_retrain_interval_seconds() -> int:
+    configured_value = os.getenv("WEEKLY_MODEL_RETRAIN_CHECK_INTERVAL_SECONDS", "600")
+
+    try:
+        interval_seconds = int(configured_value)
+    except ValueError:
+        interval_seconds = 600
+
+    return max(300, interval_seconds)
+
+
+def weekly_model_retrain_should_run() -> bool:
+    default_enabled = bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
+    return env_flag_enabled("ENABLE_WEEKLY_MODEL_RETRAIN_SCHEDULER", default_enabled)
+
+
+def get_weekly_model_retrain_timezone() -> ZoneInfo:
+    configured_timezone = os.getenv("WEEKLY_MODEL_RETRAIN_TIMEZONE", "America/Toronto")
+    try:
+        return ZoneInfo(configured_timezone)
+    except ZoneInfoNotFoundError:
+        return ZoneInfo("UTC")
+
+
+def get_weekly_model_retrain_schedule() -> tuple[int, int, str]:
+    configured_hour = os.getenv("WEEKLY_MODEL_RETRAIN_HOUR_LOCAL", "9")
+    configured_minute = os.getenv("WEEKLY_MODEL_RETRAIN_MINUTE_LOCAL", "15")
+    timezone_name = os.getenv("WEEKLY_MODEL_RETRAIN_TIMEZONE", "America/Toronto")
+
+    try:
+        hour = int(configured_hour)
+    except ValueError:
+        hour = 9
+
+    try:
+        minute = int(configured_minute)
+    except ValueError:
+        minute = 15
+
+    return max(0, min(23, hour)), max(0, min(59, minute)), timezone_name
+
+
+def model_retrain_week_key(now_local: datetime) -> str:
+    iso_year, iso_week, _ = now_local.isocalendar()
+    return f"{iso_year}-W{iso_week:02d}"
+
+
+def weekly_model_retrain_due(
+    now_local: datetime,
+    last_run_week: str | None,
+    scheduled_hour: int,
+    scheduled_minute: int,
+) -> tuple[bool, str]:
+    week_key = model_retrain_week_key(now_local)
+
+    if last_run_week == week_key:
+        return False, "Weekly model retrain already started this week."
+
+    if now_local.weekday() != 0:
+        return False, "Weekly model retrain only starts on Monday."
+
+    scheduled_time = now_local.replace(
+        hour=scheduled_hour,
+        minute=scheduled_minute,
+        second=0,
+        microsecond=0,
+    )
+
+    if now_local < scheduled_time:
+        return False, f"Waiting until {scheduled_time.strftime('%I:%M %p %Z')}."
+
+    return True, "Weekly model retrain window is open."
+
+
+def pipeline_history_has_weekly_retrain(week_key: str) -> bool:
+    try:
+        jobs = list_pipeline_job_history(limit=50)
+    except Exception:
+        return False
+
+    for job in jobs:
+        metadata = job.get("metadata") or {}
+        if (
+            job.get("script_path") == "scripts/run_weekly_model_retrain.py"
+            and metadata.get("scheduled")
+            and metadata.get("week") == week_key
+        ):
+            return True
+
+    return False
+
+
+def update_weekly_model_retrain_scheduler_state(**updates: Any) -> None:
+    with WEEKLY_MODEL_RETRAIN_SCHEDULER_LOCK:
+        WEEKLY_MODEL_RETRAIN_SCHEDULER_STATE.update(updates)
+
+
+def get_weekly_model_retrain_scheduler_state() -> dict[str, Any]:
+    with WEEKLY_MODEL_RETRAIN_SCHEDULER_LOCK:
+        return WEEKLY_MODEL_RETRAIN_SCHEDULER_STATE.copy()
+
+
+def weekly_model_retrain_scheduler_loop(interval_seconds: int, initial_delay_seconds: int) -> None:
+    if initial_delay_seconds > 0:
+        time.sleep(initial_delay_seconds)
+
+    watched_scripts = {
+        "scripts/run_weekly_model_retrain.py",
+        "scripts/train_batter_hit_matchup_model.py",
+        "scripts/rebuild_derived_tables.py",
+        "scripts/run_daily_update.py",
+    }
+
+    while True:
+        try:
+            scheduled_hour, scheduled_minute, configured_timezone = get_weekly_model_retrain_schedule()
+            timezone = get_weekly_model_retrain_timezone()
+            now_local = datetime.now(timezone)
+            week_key = model_retrain_week_key(now_local)
+            state = get_weekly_model_retrain_scheduler_state()
+            last_run_week = state.get("model_retrain_last_run_week")
+
+            if pipeline_history_has_weekly_retrain(week_key):
+                update_weekly_model_retrain_scheduler_state(
+                    model_retrain_last_run_week=week_key,
+                    model_retrain_last_error=None,
+                )
+            else:
+                due, reason = weekly_model_retrain_due(
+                    now_local,
+                    str(last_run_week) if last_run_week else None,
+                    scheduled_hour,
+                    scheduled_minute,
+                )
+
+                if not due:
+                    update_weekly_model_retrain_scheduler_state(
+                        model_retrain_last_skipped_at_utc=format_utc_datetime(datetime.now(timezone.utc)),
+                        model_retrain_last_error=None,
+                    )
+                elif pipeline_job_is_running(watched_scripts):
+                    update_weekly_model_retrain_scheduler_state(
+                        model_retrain_last_skipped_at_utc=format_utc_datetime(datetime.now(timezone.utc)),
+                        model_retrain_last_error="Skipped weekly retrain because another model or data job is running.",
+                    )
+                else:
+                    job = start_pipeline_job(
+                        "Scheduled weekly model retrain",
+                        "scripts/run_weekly_model_retrain.py",
+                        [],
+                        {
+                            "scheduled": True,
+                            "week": week_key,
+                            "timezone": configured_timezone,
+                            "scheduled_time_local": f"{scheduled_hour:02d}:{scheduled_minute:02d}",
+                            "reason": reason,
+                        },
+                    )
+                    update_weekly_model_retrain_scheduler_state(
+                        model_retrain_last_started_at_utc=job.get("started_at_utc"),
+                        model_retrain_last_run_week=week_key,
+                        model_retrain_last_error=None,
+                    )
+        except Exception as error:
+            update_weekly_model_retrain_scheduler_state(model_retrain_last_error=str(error))
+
+        time.sleep(interval_seconds)
+
+
+def maybe_start_weekly_model_retrain_scheduler() -> None:
+    enabled = weekly_model_retrain_should_run()
+    interval_seconds = get_weekly_model_retrain_interval_seconds()
+    scheduled_hour, scheduled_minute, configured_timezone = get_weekly_model_retrain_schedule()
+    update_weekly_model_retrain_scheduler_state(
+        model_retrain_enabled=enabled,
+        model_retrain_interval_seconds=interval_seconds,
+        model_retrain_timezone=configured_timezone,
+        model_retrain_scheduled_time=f"Monday {scheduled_hour:02d}:{scheduled_minute:02d}",
+    )
+
+    if not enabled:
+        return
+
+    if get_weekly_model_retrain_scheduler_state().get("model_retrain_running"):
+        return
+
+    try:
+        initial_delay_seconds = int(os.getenv("WEEKLY_MODEL_RETRAIN_INITIAL_DELAY_SECONDS", "120"))
+    except ValueError:
+        initial_delay_seconds = 120
+
+    update_weekly_model_retrain_scheduler_state(model_retrain_running=True, model_retrain_last_error=None)
+    thread = threading.Thread(
+        target=weekly_model_retrain_scheduler_loop,
+        args=(interval_seconds, max(0, initial_delay_seconds)),
+        name="weekly-model-retrain-scheduler",
         daemon=True,
     )
     thread.start()
@@ -3465,6 +3678,7 @@ def build_automation_health(run_log_df: pd.DataFrame, scheduler_state: dict[str,
 def automation_status():
     run_log_df = read_csv(LOGS_PATH / "run_if_ready_log.csv")
     scheduler_state = get_lineup_scheduler_state()
+    model_retrain_scheduler_state = get_weekly_model_retrain_scheduler_state()
     timeline = build_automation_timeline(run_log_df, scheduler_state)
     health = build_automation_health(run_log_df, scheduler_state)
 
@@ -3487,6 +3701,7 @@ def automation_status():
                 "workflow_success_runs": 0,
                 "workflow_failed_runs": 0,
                 **scheduler_state,
+                **model_retrain_scheduler_state,
             },
             "recent_checks": [],
             "timeline": timeline,
@@ -3549,6 +3764,7 @@ def automation_status():
                 "workflow_success_runs": int(len(workflow_success_rows)),
                 "workflow_failed_runs": int(len(workflow_failed_rows)),
                 **scheduler_state,
+                **model_retrain_scheduler_state,
             }
         ),
         "recent_checks": dataframe_to_records(

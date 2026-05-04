@@ -158,7 +158,7 @@ Two `launchd` jobs are the canonical automation path:
 
 - `com.james.mlb-model.db-update` runs at 8:30 AM and executes `scripts/run_daily_update.py`.
 - `com.james.mlb-model.pick-refresh` runs every 15 minutes and executes `scripts/run_if_ready.py`.
-- `scripts/run_weekly_model_retrain.py` is designed for Monday morning after the daily update. It rebuilds derived tables, retrains only when enough new completed-game rows exist, backs up the previous model, refreshes key model-quality reports, and writes `reports/latest_weekly_model_retrain.md`.
+- The app backend starts an in-app weekly retrain scheduler on Railway by default. It checks Monday at 9:15 AM America/Toronto time, after the daily update window, and runs `scripts/run_weekly_model_retrain.py` once per week. The script rebuilds derived tables, retrains only when enough new completed-game rows exist, backs up the previous model, refreshes key model-quality reports, and writes `reports/latest_weekly_model_retrain.md`.
 
 `run_if_ready.py` checks lineup readiness before refreshing picks. It keeps per-date state in `logs/lineup_state_YYYY-MM-DD.json`, runs when a game first gets complete posted lineups, retries if a prior lineup-triggered workflow failed, and does one late pregame odds refresh inside 90 minutes of first pitch. When it runs the pick workflow, it calls `scripts/run_daily_predictions_with_sgo_odds.py --skip-db-update` so daytime refreshes do not rebuild the database.
 
@@ -169,6 +169,12 @@ Manual weekly retrain check:
 ```bash
 .venv/bin/python scripts/run_weekly_model_retrain.py
 ```
+
+Scheduler environment overrides:
+
+- `ENABLE_WEEKLY_MODEL_RETRAIN_SCHEDULER=0` disables the in-app weekly retrain scheduler.
+- `WEEKLY_MODEL_RETRAIN_HOUR_LOCAL`, `WEEKLY_MODEL_RETRAIN_MINUTE_LOCAL`, and `WEEKLY_MODEL_RETRAIN_TIMEZONE` adjust the Monday schedule.
+- `WEEKLY_MODEL_RETRAIN_CHECK_INTERVAL_SECONDS` controls how often the app checks whether the Monday window is open.
 
 Manual override when you intentionally want to retrain outside the Monday window:
 

@@ -1,4 +1,4 @@
-import { Clock3, RadioTower } from 'lucide-react'
+import { Brain, Clock3, RadioTower } from 'lucide-react'
 import { formatDateTime } from '../lib/formatters'
 import AutomationHealthBanner from './AutomationHealthBanner'
 import type { AutomationStatusPayload } from '../types/dashboard'
@@ -17,6 +17,7 @@ export default function AutomationStatusPanel({
 }) {
   const summary = automationStatus?.summary
   const schedulerRunning = Boolean(summary?.enabled && summary?.running)
+  const modelRetrainRunning = Boolean(summary?.model_retrain_enabled && summary?.model_retrain_running)
 
   return (
     <section className="panel">
@@ -52,7 +53,19 @@ export default function AutomationStatusPanel({
         <span>Finished {formatDateTime(summary?.last_workflow_completed_at_utc)}</span>
       </div>
 
+      <div className="mini-metric-row">
+        <span className={modelRetrainRunning ? 'status-badge ok' : 'status-badge warn'}>
+          <Brain size={14} /> Model retrain {modelRetrainRunning ? 'scheduled' : 'off'}
+        </span>
+        <span>{summary?.model_retrain_scheduled_time ?? 'Monday 09:15'}</span>
+        <span>{summary?.model_retrain_timezone ?? 'America/Toronto'}</span>
+        <span>Last run {formatDateTime(summary?.model_retrain_last_started_at_utc)}</span>
+      </div>
+
       {summary?.last_error ? <p className="action-message danger-message">{summary.last_error}</p> : null}
+      {summary?.model_retrain_last_error ? (
+        <p className="action-message danger-message">{summary.model_retrain_last_error}</p>
+      ) : null}
       {summary?.last_reason ? <p className="muted">{summary.last_reason}</p> : null}
 
       <AutomationHealthBanner automationStatus={automationStatus} />

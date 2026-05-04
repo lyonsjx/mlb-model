@@ -317,6 +317,15 @@ export type AutomationStatusPayload = {
     last_started_at_utc?: string | null
     last_skipped_at_utc?: string | null
     last_error?: string | null
+    model_retrain_enabled?: boolean
+    model_retrain_running?: boolean
+    model_retrain_interval_seconds?: number | null
+    model_retrain_timezone?: string | null
+    model_retrain_scheduled_time?: string | null
+    model_retrain_last_started_at_utc?: string | null
+    model_retrain_last_skipped_at_utc?: string | null
+    model_retrain_last_run_week?: string | null
+    model_retrain_last_error?: string | null
   }
   recent_checks: Record<string, string | number | null>[]
   health?: {

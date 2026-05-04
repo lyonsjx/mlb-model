@@ -1,5 +1,7 @@
 from pathlib import Path
 import unittest
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -147,6 +149,28 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertNotIn("bankroll_settings_json", synced_keys)
         self.assertIn("bet_log_csv", mutable_keys)
         self.assertIn("bankroll_settings_json", mutable_keys)
+
+    def test_weekly_model_retrain_scheduler_due_window(self):
+        monday_after_schedule = datetime(2026, 5, 4, 9, 16, tzinfo=ZoneInfo("America/Toronto"))
+        monday_before_schedule = datetime(2026, 5, 4, 9, 14, tzinfo=ZoneInfo("America/Toronto"))
+        tuesday = datetime(2026, 5, 5, 9, 16, tzinfo=ZoneInfo("America/Toronto"))
+
+        should_run, reason = api.weekly_model_retrain_due(monday_after_schedule, None, 9, 15)
+        self.assertTrue(should_run)
+        self.assertIn("open", reason)
+
+        should_run, reason = api.weekly_model_retrain_due(monday_before_schedule, None, 9, 15)
+        self.assertFalse(should_run)
+        self.assertIn("Waiting", reason)
+
+        week_key = api.model_retrain_week_key(monday_after_schedule)
+        should_run, reason = api.weekly_model_retrain_due(monday_after_schedule, week_key, 9, 15)
+        self.assertFalse(should_run)
+        self.assertIn("already", reason)
+
+        should_run, reason = api.weekly_model_retrain_due(tuesday, None, 9, 15)
+        self.assertFalse(should_run)
+        self.assertIn("Monday", reason)
 
 
 if __name__ == "__main__":
