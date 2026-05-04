@@ -172,6 +172,19 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertFalse(should_run)
         self.assertIn("Monday", reason)
 
+    def test_today_views_filter_stale_game_date_rows(self):
+        df = pd.DataFrame(
+            [
+                {"game_date": "2026-05-02", "team": "BAL"},
+                {"game_date": "2026-05-04", "team": "TOR"},
+            ]
+        )
+
+        filtered_df = api.filter_to_game_date(df, "2026-05-04")
+
+        self.assertEqual(filtered_df["team"].tolist(), ["TOR"])
+        self.assertEqual(api.latest_artifact_date(df), "2026-05-04")
+
 
 if __name__ == "__main__":
     unittest.main()

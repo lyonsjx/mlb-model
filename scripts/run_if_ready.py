@@ -560,6 +560,7 @@ def run_if_ready(game_date, force):
     checked_at_utc = datetime.now(timezone.utc).isoformat()
     state = load_lineup_state(game_date)
     readiness_df = get_readiness_rows(game_date)
+    run_script("scripts/import_daily_lineups.py", game_date)
     (
         should_run,
         reason,

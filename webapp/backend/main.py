@@ -51,6 +51,7 @@ from backend.dashboard_store import (
     upsert_artifact_file,
     upsert_artifact_text,
 )
+from backend.model_artifacts import restore_production_model_artifact
 
 BANKROLL_SETTINGS_PATH = CONFIG_PATH / "bankroll_settings.json"
 BET_LOG_PATH = DATA_PATH / "bet_log.csv"
@@ -129,6 +130,8 @@ ARTIFACT_KEYS_BY_PATH = {
     str(LATEST_FILES["recommendation_threshold_tuning_csv"]): "recommendation_threshold_tuning_csv",
     str(LATEST_FILES["odds_quality_timing_audit_md"]): "odds_quality_timing_audit_md",
     str(LATEST_FILES["odds_quality_timing_audit_csv"]): "odds_quality_timing_audit_csv",
+    str(LATEST_FILES["weekly_model_retrain_md"]): "weekly_model_retrain_md",
+    str(LATEST_FILES["weekly_model_retrain_history_csv"]): "weekly_model_retrain_history_csv",
     str(LATEST_FILES["pa_adjusted_model_backtest_md"]): "pa_adjusted_model_backtest_md",
     str(LATEST_FILES["pa_adjusted_model_backtest_csv"]): "pa_adjusted_model_backtest_csv",
     str(LATEST_FILES["model_family_comparison_md"]): "model_family_comparison_md",
@@ -268,6 +271,12 @@ def run_startup_migrations():
         mark_running_pipeline_jobs_interrupted()
     except Exception as error:
         print(f"Pipeline job cleanup skipped: {error}")
+
+    try:
+        restore_result = restore_production_model_artifact()
+        print(f"Production model restore check: {restore_result.get('status')}")
+    except Exception as error:
+        print(f"Production model restore skipped: {error}")
 
     maybe_start_lineup_scheduler()
     maybe_start_weekly_model_retrain_scheduler()
@@ -837,6 +846,31 @@ def format_utc_datetime(value: datetime | None) -> str | None:
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def current_mlb_date_string() -> str:
+    try:
+        mlb_timezone = ZoneInfo(os.getenv("MLB_DASHBOARD_TIMEZONE", "America/Toronto"))
+    except ZoneInfoNotFoundError:
+        mlb_timezone = ZoneInfo("UTC")
+    return datetime.now(mlb_timezone).date().isoformat()
+
+
+def filter_to_game_date(df: pd.DataFrame, game_date: str | None = None) -> pd.DataFrame:
+    if len(df) == 0 or "game_date" not in df.columns:
+        return df
+
+    target_date = game_date or current_mlb_date_string()
+    return df[df["game_date"].astype(str) == str(target_date)].copy()
+
+
+def latest_artifact_date(df: pd.DataFrame) -> str | None:
+    if len(df) == 0 or "game_date" not in df.columns:
+        return None
+    game_dates = df["game_date"].dropna().astype(str)
+    if len(game_dates) == 0:
+        return None
+    return str(game_dates.max())
+
+
 def pick_identity(row: dict[str, Any]) -> str:
     return "|".join(
         [
@@ -1177,7 +1211,7 @@ def lineup_scheduler_loop(interval_seconds: int, initial_delay_seconds: int) -> 
                     last_error=None,
                 )
             else:
-                run_date = date.today().strftime("%Y-%m-%d")
+                run_date = current_mlb_date_string()
                 job = start_pipeline_job(
                     "Scheduled lineup readiness check",
                     "scripts/run_if_ready.py",
@@ -3193,10 +3227,10 @@ def recommended_picks(request: Request = None):
     preferences = read_dashboard_preferences(username)
     pick_states = read_pick_states(username)
     bet_log_df = read_bet_log(username)
-    edge_df = read_csv(LATEST_FILES["edge_report_csv"])
+    edge_df = filter_to_game_date(read_csv(LATEST_FILES["edge_report_csv"]))
     picks_df = build_strategy_recommendation_rows(edge_df, preferences)
     if len(picks_df) == 0 and len(edge_df) == 0:
-        picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
+        picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))
     picks_df = ensure_pick_strategy_mode(picks_df, preferences)
     picks_df = add_bet_sizing(picks_df, settings)
     picks_df = add_pick_workflow_status(
@@ -3262,7 +3296,7 @@ def performance(request: Request = None):
 
 @app.get("/api/edge-report")
 def edge_report():
-    edge_df = read_csv(LATEST_FILES["edge_report_csv"])
+    edge_df = filter_to_game_date(read_csv(LATEST_FILES["edge_report_csv"]))
     return {"rows": dataframe_to_records(edge_df)}
 
 
@@ -3277,12 +3311,15 @@ def player_options():
 def todays_games(request: Request = None):
     username = current_username(request)
     preferences = read_dashboard_preferences(username)
-    edge_df = read_csv(LATEST_FILES["edge_report_csv"])
+    today = current_mlb_date_string()
+    edge_df_raw = read_csv(LATEST_FILES["edge_report_csv"])
+    coverage_df_raw = read_csv(LATEST_FILES["lineup_coverage_csv"])
+    edge_df = filter_to_game_date(edge_df_raw, today)
     picks_df = build_strategy_recommendation_rows(edge_df, preferences)
     if len(picks_df) == 0 and len(edge_df) == 0:
-        picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
+        picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]), today)
     picks_df = ensure_pick_strategy_mode(picks_df, preferences)
-    coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
+    coverage_df = filter_to_game_date(coverage_df_raw, today)
     predictions_df = read_prediction_rows_for_coverage_dates(coverage_df)
     return {
         "summary": build_games_summary(edge_df, picks_df, coverage_df, preferences, predictions_df),
@@ -3290,6 +3327,11 @@ def todays_games(request: Request = None):
         "watchlist_rows": build_watchlist_rows_with_fallback(edge_df, username, preferences),
         "edge_rows": dataframe_to_records(edge_df),
         "strategy": strategy_thresholds(preferences),
+        "today": today,
+        "source_dates": {
+            "lineup_coverage": latest_artifact_date(coverage_df_raw),
+            "edge_report": latest_artifact_date(edge_df_raw),
+        },
     }
 
 
@@ -3297,7 +3339,7 @@ def todays_games(request: Request = None):
 # New endpoint for lineup coverage
 @app.get("/api/lineup-coverage")
 def lineup_coverage():
-    coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
+    coverage_df = filter_to_game_date(read_csv(LATEST_FILES["lineup_coverage_csv"]))
 
     if len(coverage_df) == 0:
         return {
@@ -3355,7 +3397,7 @@ def lineup_coverage():
 
 @app.get("/api/lineup-watch")
 def lineup_watch():
-    coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
+    coverage_df = filter_to_game_date(read_csv(LATEST_FILES["lineup_coverage_csv"]))
     rows = build_lineup_watch_rows(coverage_df)
     open_rows = [row for row in rows if not row["both_lineups_posted"]]
     high_priority_rows = [row for row in rows if row["priority"] in {"High", "Medium", "Review"}]
@@ -3438,9 +3480,9 @@ def mark_alerts_read(payload: AlertReadPayload | None = None):
 
 
 def build_automation_timeline(run_log_df: pd.DataFrame, scheduler_state: dict[str, Any]) -> list[dict[str, Any]]:
-    coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
-    edge_df = read_csv(LATEST_FILES["edge_report_csv"])
-    picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
+    coverage_df = filter_to_game_date(read_csv(LATEST_FILES["lineup_coverage_csv"]))
+    edge_df = filter_to_game_date(read_csv(LATEST_FILES["edge_report_csv"]))
+    picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))
 
     coverage_status = get_file_status(LATEST_FILES["lineup_coverage_csv"])
     edge_status = get_file_status(LATEST_FILES["edge_report_csv"])
@@ -3552,7 +3594,7 @@ def minutes_since_utc(value: Any) -> int | None:
 
 
 def build_automation_health(run_log_df: pd.DataFrame, scheduler_state: dict[str, Any]) -> dict[str, Any]:
-    coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
+    coverage_df = filter_to_game_date(read_csv(LATEST_FILES["lineup_coverage_csv"]))
     watch_rows = build_lineup_watch_rows(coverage_df)
     active_watch_rows = [
         row
@@ -4102,14 +4144,14 @@ def overview(request: Request = None):
     username = current_username(request)
     settings = read_bankroll_settings(username)
     preferences = read_dashboard_preferences(username)
-    edge_df = read_csv(LATEST_FILES["edge_report_csv"])
+    edge_df = filter_to_game_date(read_csv(LATEST_FILES["edge_report_csv"]))
     picks_df = build_strategy_recommendation_rows(edge_df, preferences)
     if len(picks_df) == 0 and len(edge_df) == 0:
-        picks_df = read_csv(LATEST_FILES["recommended_picks_csv"])
+        picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))
     picks_df = ensure_pick_strategy_mode(picks_df, preferences)
     picks_df = add_bet_sizing(picks_df, settings)
     calibration_df = read_csv(LATEST_FILES["calibration_history_csv"])
-    coverage_df = read_csv(LATEST_FILES["lineup_coverage_csv"])
+    coverage_df = filter_to_game_date(read_csv(LATEST_FILES["lineup_coverage_csv"]))
     predictions_df = read_prediction_rows_for_coverage_dates(coverage_df)
     bet_log_df = read_bet_log(username)
 

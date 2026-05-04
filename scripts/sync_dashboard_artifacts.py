@@ -7,6 +7,7 @@ project_root = Path(__file__).resolve().parents[1]
 sys.path.append(str(project_root))
 
 from backend.dashboard_store import upsert_artifact_file
+from backend.model_artifacts import PRODUCTION_MODEL_PATH, persist_production_model_artifact
 from backend.project_paths import CONFIG_PATH, DATA_PATH, LOGS_PATH, REPORTS_PATH
 
 
@@ -86,6 +87,17 @@ def sync_dashboard_artifacts(include_user_state=False):
         else:
             missing_count += 1
             print(f"Missing {artifact_key}: {path}")
+
+    if PRODUCTION_MODEL_PATH.exists():
+        artifact_result = persist_production_model_artifact(PRODUCTION_MODEL_PATH)
+        saved_count += 1
+        print(
+            "Saved production_model_joblib: "
+            f"{PRODUCTION_MODEL_PATH} ({artifact_result['size_bytes']} bytes)"
+        )
+    else:
+        missing_count += 1
+        print(f"Missing production_model_joblib: {PRODUCTION_MODEL_PATH}")
 
     print(f"Dashboard artifact sync complete. Saved: {saved_count}. Missing: {missing_count}.")
 

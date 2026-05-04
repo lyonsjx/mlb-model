@@ -59,6 +59,18 @@ CREATE INDEX IF NOT EXISTS idx_dashboard_alerts_is_read
 ON dashboard_alerts (is_read);
 """
 
+CREATE_BINARY_ARTIFACTS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS dashboard_binary_artifacts (
+    artifact_key TEXT PRIMARY KEY,
+    artifact_type TEXT NOT NULL,
+    source_path TEXT,
+    content_bytes BYTEA NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    size_bytes INTEGER NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+"""
+
 
 def ensure_dashboard_artifacts_table():
     """
@@ -82,6 +94,14 @@ def ensure_dashboard_alerts_table():
     """
     with engine.begin() as conn:
         conn.execute(text(CREATE_DASHBOARD_ALERTS_TABLE_SQL))
+
+
+def ensure_binary_artifacts_table():
+    """
+    Creates the binary artifact store used for durable model files.
+    """
+    with engine.begin() as conn:
+        conn.execute(text(CREATE_BINARY_ARTIFACTS_TABLE_SQL))
 
 
 def upsert_artifact_text(artifact_key, artifact_type, content_text, source_path=None):
@@ -145,6 +165,95 @@ def upsert_artifact_file(artifact_key, artifact_type, path):
         source_path=path,
     )
     return True
+
+
+def upsert_binary_artifact(artifact_key, artifact_type, content_bytes, source_path=None, metadata=None):
+    """
+    Saves a binary artifact, such as a trained joblib model, to Postgres.
+    """
+    ensure_binary_artifacts_table()
+    metadata = metadata or {}
+
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO dashboard_binary_artifacts (
+                    artifact_key,
+                    artifact_type,
+                    source_path,
+                    content_bytes,
+                    metadata_json,
+                    size_bytes,
+                    updated_at
+                )
+                VALUES (
+                    :artifact_key,
+                    :artifact_type,
+                    :source_path,
+                    :content_bytes,
+                    :metadata_json,
+                    :size_bytes,
+                    NOW()
+                )
+                ON CONFLICT (artifact_key)
+                DO UPDATE SET
+                    artifact_type = EXCLUDED.artifact_type,
+                    source_path = EXCLUDED.source_path,
+                    content_bytes = EXCLUDED.content_bytes,
+                    metadata_json = EXCLUDED.metadata_json,
+                    size_bytes = EXCLUDED.size_bytes,
+                    updated_at = NOW();
+                """
+            ),
+            {
+                "artifact_key": artifact_key,
+                "artifact_type": artifact_type,
+                "source_path": str(source_path) if source_path else None,
+                "content_bytes": content_bytes,
+                "metadata_json": json.dumps(metadata),
+                "size_bytes": len(content_bytes),
+            },
+        )
+
+
+def read_binary_artifact(artifact_key):
+    """
+    Reads one binary artifact from Postgres.
+    """
+    ensure_binary_artifacts_table()
+
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT
+                    artifact_key,
+                    artifact_type,
+                    source_path,
+                    content_bytes,
+                    metadata_json,
+                    size_bytes,
+                    updated_at
+                FROM dashboard_binary_artifacts
+                WHERE artifact_key = :artifact_key;
+                """
+            ),
+            {"artifact_key": artifact_key},
+        ).mappings().first()
+
+    if row is None:
+        return None
+
+    return {
+        "artifact_key": row["artifact_key"],
+        "artifact_type": row["artifact_type"],
+        "source_path": row["source_path"],
+        "content_bytes": bytes(row["content_bytes"]),
+        "metadata": json.loads(row["metadata_json"] or "{}"),
+        "size_bytes": int(row["size_bytes"]) if row["size_bytes"] is not None else None,
+        "updated_at": row["updated_at"],
+    }
 
 
 def read_artifact_text(artifact_key):

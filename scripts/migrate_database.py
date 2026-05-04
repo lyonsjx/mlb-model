@@ -8,6 +8,7 @@ project_root = Path(__file__).resolve().parents[1]
 sys.path.append(str(project_root))
 
 from backend.dashboard_store import (
+    ensure_binary_artifacts_table,
     ensure_dashboard_alerts_table,
     ensure_dashboard_artifacts_table,
     ensure_pipeline_jobs_table,
@@ -201,6 +202,23 @@ MIGRATIONS = [
         ON game_batting_orders (player_id);
         """,
     ),
+    (
+        "20260504_001_dashboard_binary_artifacts",
+        """
+        CREATE TABLE IF NOT EXISTS dashboard_binary_artifacts (
+            artifact_key TEXT PRIMARY KEY,
+            artifact_type TEXT NOT NULL,
+            source_path TEXT,
+            content_bytes BYTEA NOT NULL,
+            metadata_json TEXT NOT NULL DEFAULT '{}',
+            size_bytes INTEGER NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_dashboard_binary_artifacts_updated_at
+        ON dashboard_binary_artifacts (updated_at DESC);
+        """,
+    ),
 ]
 
 
@@ -240,6 +258,7 @@ def record_migration(conn, migration_id):
 
 def migrate_database():
     ensure_dashboard_artifacts_table()
+    ensure_binary_artifacts_table()
     ensure_pipeline_jobs_table()
     ensure_dashboard_alerts_table()
     ensure_schema_migrations_table()

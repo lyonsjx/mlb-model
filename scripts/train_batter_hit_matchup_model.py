@@ -19,6 +19,7 @@ project_root = Path(__file__).resolve().parents[1]
 sys.path.append(str(project_root))
 
 from backend.db import engine
+from backend.model_artifacts import persist_production_model_artifact
 
 
 parser = argparse.ArgumentParser()
@@ -34,6 +35,11 @@ parser.add_argument(
     "--model-path",
     default=None,
     help="Optional output path for the trained model bundle. Defaults to the production model path.",
+)
+parser.add_argument(
+    "--skip-artifact-persist",
+    action="store_true",
+    help="Do not persist the trained model to the durable hosted artifact store.",
 )
 args = parser.parse_args()
 
@@ -617,6 +623,7 @@ print()
 
 output_path = Path(args.model_path) if args.model_path else models_dir / "batter_hit_combined_matchup_logistic_regression.joblib"
 output_path.parent.mkdir(parents=True, exist_ok=True)
+default_output_path = models_dir / "batter_hit_combined_matchup_logistic_regression.joblib"
 
 metadata = {
     "trained_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -651,3 +658,20 @@ joblib.dump(
 )
 
 print(f"Saved model to: {output_path}")
+
+should_persist_artifact = (
+    not args.skip_artifact_persist
+    and output_path.resolve() == default_output_path.resolve()
+)
+
+if should_persist_artifact:
+    try:
+        artifact_result = persist_production_model_artifact(output_path)
+        print(
+            "Persisted production model artifact: "
+            f"{artifact_result['artifact_key']} ({artifact_result['size_bytes']} bytes)"
+        )
+    except Exception as error:
+        print(f"Production model artifact persistence skipped: {error}")
+else:
+    print("Production model artifact persistence skipped for non-production output path.")
