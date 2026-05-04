@@ -6,6 +6,7 @@ from webapp.backend.main import (
     BET_LOG_COLUMNS,
     build_recommendation_candidate_df,
     build_strategy_recommendation_rows,
+    build_watchlist_candidate_df,
     normalize_bet_log_df,
     strategy_thresholds,
 )
@@ -86,6 +87,42 @@ class StrategyModeTest(unittest.TestCase):
         rows = build_strategy_recommendation_rows(source_df, {"strategy_mode": "selective"})
 
         self.assertEqual(rows["strategy_mode"].tolist(), ["selective"])
+
+    def test_watchlist_uses_softer_edge_gate_than_recommendations(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "batter_name": "Near Miss",
+                    "model_edge_pct": 1.5,
+                    "blended_hit_probability_pct": 60.0,
+                    "sportsbook_implied_probability_pct": 66.0,
+                    "sportsbook": "betmgm",
+                    "american_odds": -150,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "batter_name": "Too Thin",
+                    "model_edge_pct": 0.5,
+                    "blended_hit_probability_pct": 64.0,
+                    "sportsbook_implied_probability_pct": 63.5,
+                    "sportsbook": "betmgm",
+                    "american_odds": -175,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        recommended_df = build_recommendation_candidate_df(source_df, {"strategy_mode": "balanced"})
+        watchlist_df = build_watchlist_candidate_df(source_df, {"strategy_mode": "balanced"})
+
+        self.assertEqual(recommended_df["batter_name"].tolist(), [])
+        self.assertEqual(watchlist_df["batter_name"].tolist(), ["Near Miss"])
 
     def test_existing_bet_logs_get_untracked_strategy(self):
         bet_log_df = pd.DataFrame(

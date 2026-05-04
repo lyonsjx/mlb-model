@@ -541,6 +541,7 @@ function App() {
           <RecommendedPicksPage
             picks={recommendedPicks}
             watchlistPicks={watchlistPicks}
+            radarBetPicks={radarBetPicks}
             pickRadarRows={pickRadarRows}
             preferences={preferences?.preferences}
             onRefresh={() => loadDashboard({ showFullScreen: false })}

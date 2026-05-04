@@ -224,6 +224,8 @@ LINEUP_SLOT_7_MIN_EDGE = 4.0
 LINEUP_SLOT_7_MIN_PROBABILITY = 58.0
 LINEUP_SLOT_8_9_MIN_EDGE = 4.5
 LINEUP_SLOT_8_9_MIN_PROBABILITY = 58.0
+WATCHLIST_EDGE_RELAXATION_PCT = 2.0
+WATCHLIST_MIN_EDGE_FLOOR_PCT = 1.0
 
 
 app = FastAPI(title="MLB Model API")
@@ -802,6 +804,22 @@ def strategy_thresholds(preferences: dict[str, Any] | None = None) -> dict[str, 
         "min_edge_pct": float(normalized.get("min_edge_pct") or 0),
         "min_probability_pct": float(normalized.get("min_probability_pct") or 0),
         "max_implied_probability_pct": clean_value(normalized.get("max_implied_probability_pct")),
+    }
+
+
+def watchlist_thresholds(preferences: dict[str, Any] | None = None) -> dict[str, Any]:
+    """
+    Watchlist is intentionally softer than official recommendation rules.
+    It should surface credible near-misses for review without promoting them as picks.
+    """
+    thresholds = strategy_thresholds(preferences)
+    return {
+        **thresholds,
+        "min_edge_pct": max(
+            WATCHLIST_MIN_EDGE_FLOOR_PCT,
+            float(thresholds["min_edge_pct"]) - WATCHLIST_EDGE_RELAXATION_PCT,
+        ),
+        "max_implied_probability_pct": None,
     }
 
 
@@ -3350,7 +3368,7 @@ def build_watchlist_candidate_df(edge_df: pd.DataFrame, preferences: dict[str, A
     if not {"model_edge_pct", "sportsbook", "american_odds"}.issubset(edge_df.columns):
         return edge_df.iloc[0:0].copy()
 
-    thresholds = strategy_thresholds(preferences)
+    thresholds = watchlist_thresholds(preferences)
     watch_df = edge_df.copy()
     for column in [
         "model_edge_pct",
@@ -3370,12 +3388,6 @@ def build_watchlist_candidate_df(edge_df: pd.DataFrame, preferences: dict[str, A
     if probability_column in watch_df.columns:
         watch_df = watch_df[
             watch_df[probability_column] >= thresholds["min_probability_pct"]
-        ].copy()
-
-    max_implied_probability = thresholds.get("max_implied_probability_pct")
-    if max_implied_probability is not None and "sportsbook_implied_probability_pct" in watch_df.columns:
-        watch_df = watch_df[
-            watch_df["sportsbook_implied_probability_pct"] <= float(max_implied_probability)
         ].copy()
 
     if "event_matchup_matches_prediction" in watch_df.columns:

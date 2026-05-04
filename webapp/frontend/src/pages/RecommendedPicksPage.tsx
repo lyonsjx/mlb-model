@@ -1,7 +1,7 @@
 
 
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, BarChart3, CalendarDays, RotateCcw, Save, ShieldCheck, Sparkles, Table2, Target, Trophy } from 'lucide-react'
+import { Activity, BarChart3, RotateCcw, Save, ShieldCheck, Sparkles, Table2, Target, Trophy } from 'lucide-react'
 import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
 import PickCard from '../components/PickCard'
@@ -35,31 +35,31 @@ function playerCardKey(pick: PickRow) {
 export default function RecommendedPicksPage({
   picks,
   watchlistPicks,
+  radarBetPicks,
   pickRadarRows,
   preferences,
   onRefresh,
 }: {
   picks: PickRow[]
   watchlistPicks: PickRow[]
+  radarBetPicks: PickRow[]
   pickRadarRows: PickRadarRow[]
   preferences?: DashboardPreferences | null
   onRefresh: () => Promise<void>
 }) {
   const [selectedTeam, setSelectedTeam] = useState('All')
   const [selectedSportsbook, setSelectedSportsbook] = useState('All')
-  const [minEdge, setMinEdge] = useState(preferences?.min_edge_pct ?? 0)
-  const [minProbability, setMinProbability] = useState(preferences?.min_probability_pct ?? 0)
-  const [maxImpliedProbability, setMaxImpliedProbability] = useState<number | null>(
-    preferences?.max_implied_probability_pct ?? null,
-  )
+  const [minEdge, setMinEdge] = useState(0)
+  const [minProbability, setMinProbability] = useState(0)
+  const [maxImpliedProbability, setMaxImpliedProbability] = useState<number | null>(null)
   const [showRawTable, setShowRawTable] = useState(false)
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [savingPickKey, setSavingPickKey] = useState<string | null>(null)
-  const [activePickTab, setActivePickTab] = useState<'recommended' | 'watchlist'>('recommended')
+  const [activePickTab, setActivePickTab] = useState<'recommended' | 'watchlist' | 'radar'>('recommended')
   const [toast, setToast] = useState<ToastMessage | null>(null)
 
-  const allPickRows = [...picks, ...watchlistPicks]
+  const allPickRows = [...picks, ...watchlistPicks, ...radarBetPicks]
   const teamOptions = Array.from(new Set(allPickRows.map((pick) => pick.team).filter(Boolean))).sort()
   const sportsbookOptions = Array.from(new Set(allPickRows.map((pick) => pick.sportsbook).filter(Boolean))).sort()
 
@@ -91,6 +91,20 @@ export default function RecommendedPicksPage({
     .filter((pick) => maxImpliedProbability === null || (pick.sportsbook_implied_probability_pct ?? 999) <= maxImpliedProbability)
     .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
 
+  const filteredRadarBets = radarBetPicks
+    .filter((pick) => selectedTeam === 'All' || pick.team === selectedTeam)
+    .filter((pick) => selectedSportsbook === 'All' || pick.sportsbook === selectedSportsbook)
+    .filter(
+      (pick) =>
+        !preferences?.hide_unpreferred_books ||
+        !preferences.preferred_sportsbooks.length ||
+        preferences.preferred_sportsbooks.includes(pick.sportsbook ?? ''),
+    )
+    .filter((pick) => (pick.model_edge_pct ?? -999) >= minEdge)
+    .filter((pick) => (pickProbability(pick) ?? -999) >= minProbability)
+    .filter((pick) => maxImpliedProbability === null || (pick.sportsbook_implied_probability_pct ?? 999) <= maxImpliedProbability)
+    .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
+
   const avgEdge = filteredPicks.length
     ? filteredPicks.reduce((total, pick) => total + (pick.model_edge_pct ?? 0), 0) / filteredPicks.length
     : null
@@ -99,18 +113,18 @@ export default function RecommendedPicksPage({
     ? Math.max(...filteredPicks.map((pick) => pick.model_edge_pct ?? -999))
     : null
 
-  const totalSuggestedStake = filteredPicks.reduce(
-    (total, pick) => total + (pick.suggested_stake_dollars ?? 0),
-    0,
-  )
-  const spotlightPick = filteredPicks[0] ?? filteredWatchlist[0] ?? null
+  const spotlightPick = filteredPicks[0] ?? filteredWatchlist[0] ?? filteredRadarBets[0] ?? null
   const spotlightIsWatchlist = spotlightPick?.recommendation_tier === 'Watchlist'
+  const spotlightIsRadar = Boolean(spotlightPick && filteredRadarBets.includes(spotlightPick))
   const recommendedEmptyBody = picks.length
     ? 'Your filters are hiding the current recommendations. Lower the edge/probability settings or reset team and sportsbook filters.'
     : "No current bets passed the recommendation rules. Check Today's Games to see what is missing, then regenerate picks after lineups and odds refresh."
   const watchlistEmptyBody = watchlistPicks.length
     ? 'Your filters are hiding the current watchlist. Reset filters to review the high-edge candidates that need manual review.'
     : 'There are no watchlist candidates in the current report. The latest odds and model run did not find partial-data opportunities worth flagging.'
+  const radarEmptyBody = radarBetPicks.length
+    ? 'Your filters are hiding the current radar candidates. Reset filters to review the best near-misses from the board.'
+    : 'Radar candidates appear when odds and model rows exist but no players clear the official recommendation thresholds.'
   const topRadarRows = pickRadarRows.slice(0, 8)
   const playerCards = useMemo(() => {
     const bestByPlayer = new Map<string, PickRow>()
@@ -132,9 +146,9 @@ export default function RecommendedPicksPage({
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMinEdge(preferences?.min_edge_pct ?? 0)
-    setMinProbability(preferences?.min_probability_pct ?? 0)
-    setMaxImpliedProbability(preferences?.max_implied_probability_pct ?? null)
+    setMinEdge(0)
+    setMinProbability(0)
+    setMaxImpliedProbability(null)
   }, [preferences])
 
   const strategyLabel = preferences?.strategy_mode
@@ -178,21 +192,16 @@ export default function RecommendedPicksPage({
   return (
     <>
       <section className="metric-grid">
-        <MetricCard label="Visible Picks" value={filteredPicks.length} icon={<Activity size={22} />} tone="green" />
+        <MetricCard label="Recommended" value={filteredPicks.length} icon={<Activity size={22} />} tone="green" />
         <MetricCard label="Watchlist" value={filteredWatchlist.length} icon={<ShieldCheck size={22} />} tone="amber" />
+        <MetricCard label="Radar" value={filteredRadarBets.length} icon={<Target size={22} />} tone="neutral" />
         <MetricCard label="Max Blend Edge" value={formatPercent(maxEdge)} icon={<ShieldCheck size={22} />} tone="green" />
         <MetricCard label="Avg Blend Edge" value={formatPercent(avgEdge)} icon={<BarChart3 size={22} />} tone="neutral" />
-        <MetricCard
-          label="Suggested Stake"
-          value={formatCurrency(totalSuggestedStake)}
-          icon={<CalendarDays size={22} />}
-          tone="amber"
-        />
       </section>
       <ToastStack toast={toast} onDismiss={() => setToast(null)} />
 
       {spotlightPick ? (
-        <section className={spotlightIsWatchlist ? 'spotlight-panel is-watchlist' : 'spotlight-panel'}>
+        <section className={spotlightIsWatchlist || spotlightIsRadar ? 'spotlight-panel is-watchlist' : 'spotlight-panel'}>
           <div className="spotlight-player-block">
             <div className="spotlight-headshot-shell">
               <PlayerHeadshot playerId={spotlightPick.batter_id} name={spotlightPick.batter_name} size="lg" />
@@ -200,7 +209,7 @@ export default function RecommendedPicksPage({
             <div>
               <div className="spotlight-kicker">
                 <Sparkles size={15} />
-                {spotlightIsWatchlist ? 'Best Watchlist Candidate' : 'Best Bet Spotlight'}
+                {spotlightIsRadar ? 'Best Radar Candidate' : spotlightIsWatchlist ? 'Best Watchlist Candidate' : 'Best Bet Spotlight'}
               </div>
               <h2>{spotlightPick.batter_name ?? 'Unknown player'}</h2>
               <div className="spotlight-matchup">
@@ -212,6 +221,8 @@ export default function RecommendedPicksPage({
               <p>
                 {spotlightIsWatchlist
                   ? spotlightPick.watchlist_reason ?? 'High-upside candidate that needs one more manual check.'
+                  : spotlightIsRadar
+                    ? spotlightPick.radar_reason ?? spotlightPick.watchlist_reason ?? 'Near-miss candidate worth tracking for price movement.'
                   : `Best current blend of edge, price, and probability from the recommendation set.`}
               </p>
             </div>
@@ -239,8 +250,8 @@ export default function RecommendedPicksPage({
           </div>
 
           <div className="spotlight-actions">
-            <span className={spotlightIsWatchlist ? 'status-badge warn' : 'status-badge ok'}>
-              <Trophy size={14} /> {spotlightIsWatchlist ? 'Review before logging' : 'Ready to review'}
+            <span className={spotlightIsWatchlist || spotlightIsRadar ? 'status-badge warn' : 'status-badge ok'}>
+              <Trophy size={14} /> {spotlightIsWatchlist || spotlightIsRadar ? 'Review before logging' : 'Ready to review'}
             </span>
             <button className="primary-button" onClick={() => setSelectedPick(spotlightPick)} type="button">
               <Target size={16} />
@@ -373,9 +384,9 @@ export default function RecommendedPicksPage({
             onClick={() => {
               setSelectedTeam('All')
               setSelectedSportsbook('All')
-              setMinEdge(preferences?.min_edge_pct ?? 0)
-              setMinProbability(preferences?.min_probability_pct ?? 0)
-              setMaxImpliedProbability(preferences?.max_implied_probability_pct ?? null)
+              setMinEdge(0)
+              setMinProbability(0)
+              setMaxImpliedProbability(null)
             }}
           >
             <RotateCcw size={16} />
@@ -450,7 +461,7 @@ export default function RecommendedPicksPage({
           </label>
         </div>
         <p className="muted">
-          Strategy: {strategyLabel}. Showing picks with blended edge {minEdge.toFixed(1)}%+, blended probability {minProbability.toFixed(0)}%+
+          Strategy: {strategyLabel}. Page filters are showing rows with blended edge {minEdge.toFixed(1)}%+, blended probability {minProbability.toFixed(0)}%+
           {maxImpliedProbability === null ? ', with no implied-probability cap.' : `, and implied probability ${maxImpliedProbability.toFixed(0)}% or lower.`}
         </p>
       </section>
@@ -458,11 +469,19 @@ export default function RecommendedPicksPage({
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>{activePickTab === 'recommended' ? 'Recommended Picks' : 'Watchlist'}</h2>
+            <h2>
+              {activePickTab === 'recommended'
+                ? 'Recommended Picks'
+                : activePickTab === 'watchlist'
+                  ? 'Watchlist'
+                  : 'Radar Review'}
+            </h2>
             <p>
               {activePickTab === 'recommended'
                 ? `Showing ${filteredPicks.length} of ${picks.length} recommendations.`
-                : `Showing ${filteredWatchlist.length} of ${watchlistPicks.length} watchlist candidates.`}
+                : activePickTab === 'watchlist'
+                  ? `Showing ${filteredWatchlist.length} of ${watchlistPicks.length} watchlist candidates.`
+                  : `Showing ${filteredRadarBets.length} of ${radarBetPicks.length} radar candidates.`}
             </p>
           </div>
           <div className="button-row header-actions">
@@ -484,6 +503,15 @@ export default function RecommendedPicksPage({
                 type="button"
               >
                 Watchlist <span>{filteredWatchlist.length}</span>
+              </button>
+              <button
+                className={activePickTab === 'radar' ? 'segmented-button is-active' : 'segmented-button'}
+                onClick={() => setActivePickTab('radar')}
+                role="tab"
+                aria-selected={activePickTab === 'radar'}
+                type="button"
+              >
+                Radar <span>{filteredRadarBets.length}</span>
               </button>
             </div>
             {activePickTab === 'recommended' ? (
@@ -559,9 +587,32 @@ export default function RecommendedPicksPage({
           />
         ) : null}
 
-        {activePickTab === 'watchlist' ? (
+        {activePickTab === 'radar' && filteredRadarBets.length ? (
+          <div className="pick-grid">
+            {filteredRadarBets.map((pick, index) => (
+              <div className="pick-workflow-card watchlist-card" key={`${pick.batter_name}-${pick.team}-${pick.sportsbook}-radar-${index}`}>
+                <PickCard pick={pick} onOpenDetails={setSelectedPick} />
+                <div className="pick-workflow-row">
+                  <span className={radarStatusClass(pick.radar_status)}>{pick.radar_status ?? 'Radar'}</span>
+                  <span className="pick-reason-text">
+                    {pick.price_target ?? pick.watchlist_reason ?? pick.radar_reason ?? 'Track price movement'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : activePickTab === 'radar' ? (
+          <EmptyState
+            title={radarBetPicks.length ? 'No radar candidates match these filters' : 'No radar candidates'}
+            body={radarEmptyBody}
+          />
+        ) : null}
+
+        {activePickTab === 'watchlist' || activePickTab === 'radar' ? (
           <p className="watchlist-helper-text">
-            Watchlist candidates can be added from Bet Tracking after you review them.
+            {activePickTab === 'watchlist'
+              ? 'Watchlist candidates can be added from Bet Tracking after you review them.'
+              : 'Radar candidates are not official recommendations, but you can still log them from Bet Tracking after review.'}
           </p>
         ) : null}
 
