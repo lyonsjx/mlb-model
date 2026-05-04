@@ -21,6 +21,38 @@ DEFAULT_USER_AGENT = "mlb-model/1.0 requests"
 DEFAULT_RATE_LIMIT_RETRIES = int(os.getenv("SGO_RATE_LIMIT_RETRIES", "1"))
 DEFAULT_RATE_LIMIT_SLEEP_SECONDS = float(os.getenv("SGO_RATE_LIMIT_SLEEP_SECONDS", "65"))
 
+OUTPUT_COLUMNS = [
+    "game_date",
+    "batter_name",
+    "sgo_player_id",
+    "team",
+    "market",
+    "line",
+    "american_odds",
+    "sportsbook",
+    "home_team",
+    "away_team",
+    "event_id",
+    "commence_time",
+    "last_update",
+    "is_pregame_odds",
+    "event_started",
+    "event_ended",
+    "side",
+    "sportsbook_implied_probability_pct",
+]
+
+ODDS_DEDUPE_COLUMNS = [
+    "game_date",
+    "event_id",
+    "batter_name",
+    "team",
+    "market",
+    "line",
+    "sportsbook",
+    "side",
+]
+
 TEAM_NAME_TO_ABBR = {
     "Arizona Diamondbacks": "ARI",
     "Athletics": "ATH",
@@ -62,6 +94,136 @@ def one_day_window(game_date: str) -> tuple[str, str]:
     start = datetime.strptime(str(game_date), "%Y-%m-%d").date()
     end = start + timedelta(days=1)
     return start.isoformat(), end.isoformat()
+
+
+def parse_bool_series(series):
+    return series.astype(str).str.strip().str.lower().isin(["true", "1", "yes", "y"])
+
+
+def utc_timestamp(value=None):
+    if value is None:
+        return pd.Timestamp.now(tz="UTC")
+
+    timestamp = pd.Timestamp(value)
+    if timestamp.tzinfo is None:
+        return timestamp.tz_localize("UTC")
+    return timestamp.tz_convert("UTC")
+
+
+def align_odds_output_columns(df):
+    output_df = df.copy()
+    for column in OUTPUT_COLUMNS:
+        if column not in output_df.columns:
+            output_df[column] = pd.NA
+    return output_df[OUTPUT_COLUMNS].copy()
+
+
+def odds_row_key(df):
+    available_columns = [column for column in ODDS_DEDUPE_COLUMNS if column in df.columns]
+    if not available_columns:
+        return pd.Series([""] * len(df), index=df.index)
+
+    return (
+        df[available_columns]
+        .astype("string")
+        .fillna("__missing__")
+        .agg("|".join, axis=1)
+    )
+
+
+def still_pregame_mask(df, now_utc=None):
+    if len(df) == 0:
+        return pd.Series([], dtype=bool, index=df.index)
+
+    output_df = align_odds_output_columns(df)
+    now = utc_timestamp(now_utc)
+    commence_time = pd.to_datetime(output_df["commence_time"], errors="coerce", utc=True)
+    last_update = pd.to_datetime(output_df["last_update"], errors="coerce", utc=True)
+
+    if "is_pregame_odds" in output_df.columns:
+        is_pregame = parse_bool_series(output_df["is_pregame_odds"])
+    else:
+        is_pregame = last_update.lt(commence_time)
+
+    event_started = parse_bool_series(output_df["event_started"])
+    return commence_time.gt(now) & is_pregame & ~event_started
+
+
+def load_cached_odds_frames(output_path, prediction_date):
+    frames = []
+    candidate_paths = []
+
+    if output_path.exists():
+        candidate_paths.append(output_path)
+
+    snapshot_dir = project_root / "data" / "odds_snapshots"
+    if snapshot_dir.exists():
+        candidate_paths.extend(
+            sorted(snapshot_dir.glob(f"batter_hit_odds_sgo_{prediction_date}_*.csv"))
+        )
+
+    for candidate_path in candidate_paths:
+        try:
+            cached_df = pd.read_csv(candidate_path)
+        except Exception as error:
+            print(f"Cached odds read skipped for {candidate_path}: {error}")
+            continue
+
+        if len(cached_df) == 0:
+            continue
+
+        frames.append(align_odds_output_columns(cached_df))
+
+    return frames
+
+
+def merge_with_cached_pregame_odds(fresh_odds_df, output_path, prediction_date, now_utc=None):
+    """
+    Keeps still-pregame odds rows from earlier same-day imports when a later
+    SportsGameOdds response is thinner. Fresh rows always win for the same
+    player/book/market key, so line movement is still reflected when available.
+    """
+    fresh_df = align_odds_output_columns(fresh_odds_df)
+    cached_frames = load_cached_odds_frames(Path(output_path), prediction_date)
+
+    if not cached_frames:
+        return fresh_df
+
+    cached_df = pd.concat(cached_frames, ignore_index=True)
+    cached_df = cached_df[still_pregame_mask(cached_df, now_utc=now_utc)].copy()
+
+    if len(cached_df) == 0:
+        return fresh_df
+
+    cached_df["_odds_row_key"] = odds_row_key(cached_df)
+    cached_df["_last_update_sort"] = pd.to_datetime(
+        cached_df["last_update"],
+        errors="coerce",
+        utc=True,
+    )
+    cached_df = (
+        cached_df.sort_values("_last_update_sort")
+        .drop_duplicates(subset=["_odds_row_key"], keep="last")
+        .drop(columns=["_last_update_sort"])
+    )
+
+    fresh_keys = set(odds_row_key(fresh_df)) if len(fresh_df) else set()
+    carry_forward_df = cached_df[~cached_df["_odds_row_key"].isin(fresh_keys)].copy()
+    carry_forward_df = carry_forward_df.drop(columns=["_odds_row_key"], errors="ignore")
+
+    if len(carry_forward_df) == 0:
+        return fresh_df
+
+    merged_df = pd.concat([fresh_df, carry_forward_df], ignore_index=True)
+    merged_df = merged_df[OUTPUT_COLUMNS].sort_values(
+        ["game_date", "event_id", "batter_name", "sportsbook"],
+        na_position="last",
+    )
+    print(
+        "Carried forward still-pregame odds rows from earlier same-day imports: "
+        f"{len(carry_forward_df)}"
+    )
+    return merged_df.reset_index(drop=True)
 
 
 def load_env_value(key):
@@ -737,63 +899,30 @@ def import_batter_hit_odds_sgo(
     )
 
     if not rows:
-        empty_columns = [
-            "game_date",
-            "batter_name",
-            "sgo_player_id",
-            "team",
-            "market",
-            "line",
-            "american_odds",
-            "sportsbook",
-            "home_team",
-            "away_team",
-            "event_id",
-            "commence_time",
-            "last_update",
-            "is_pregame_odds",
-            "event_started",
-            "event_ended",
-            "side",
-            "sportsbook_implied_probability_pct",
-        ]
-        empty_df = pd.DataFrame(columns=empty_columns)
-        empty_df.to_csv(output_path, index=False)
+        empty_df = pd.DataFrame(columns=OUTPUT_COLUMNS)
+        odds_df = merge_with_cached_pregame_odds(empty_df, output_path, prediction_date)
+        odds_df.to_csv(output_path, index=False)
         if write_snapshot:
-            write_odds_snapshot(empty_df, prediction_date)
+            write_odds_snapshot(odds_df, prediction_date)
         create_odds_quality_report(
-            odds_df=empty_df,
+            odds_df=odds_df,
             prediction_date=prediction_date,
             output_path=output_path,
             notices=notices,
         )
-        print(f"No SportsGameOdds batter hit odds rows found. Empty file saved to {output_path}")
+        if len(odds_df) > 0:
+            print(
+                "No fresh SportsGameOdds batter hit odds rows found. "
+                f"Preserved {len(odds_df)} still-pregame cached rows in {output_path}"
+            )
+        else:
+            print(f"No SportsGameOdds batter hit odds rows found. Empty file saved to {output_path}")
         return
 
     odds_df = pd.DataFrame(rows)
-
-    output_columns = [
-        "game_date",
-        "batter_name",
-        "sgo_player_id",
-        "team",
-        "market",
-        "line",
-        "american_odds",
-        "sportsbook",
-        "home_team",
-        "away_team",
-        "event_id",
-        "commence_time",
-        "last_update",
-        "is_pregame_odds",
-        "event_started",
-        "event_ended",
-        "side",
-        "sportsbook_implied_probability_pct",
-    ]
-
-    odds_df = odds_df[output_columns].sort_values(
+    odds_df = align_odds_output_columns(odds_df)
+    odds_df = merge_with_cached_pregame_odds(odds_df, output_path, prediction_date)
+    odds_df = odds_df.sort_values(
         ["game_date", "event_id", "batter_name", "sportsbook"]
     )
 

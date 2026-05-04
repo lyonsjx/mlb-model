@@ -102,6 +102,129 @@ class HistoricalSgoBackfillTest(unittest.TestCase):
         self.assertEqual(captured_kwargs["starts_after"], "2026-05-04")
         self.assertEqual(captured_kwargs["starts_before"], "2026-05-05")
 
+    def test_live_import_carries_forward_still_pregame_cached_odds(self):
+        with TemporaryDirectory() as temp_dir:
+            original_project_root = live_sgo_import.project_root
+            try:
+                live_sgo_import.project_root = Path(temp_dir)
+                output_path = Path(temp_dir) / "data" / "test_sgo.csv"
+                output_path.parent.mkdir(parents=True)
+                cached_row = {
+                    "game_date": "2026-05-04",
+                    "batter_name": "Mets Hitter",
+                    "sgo_player_id": "player-1",
+                    "team": "NYM",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "american_odds": -120,
+                    "sportsbook": "betmgm",
+                    "home_team": "NYM",
+                    "away_team": "COL",
+                    "event_id": "mets-rockies",
+                    "commence_time": "2026-05-04T23:10:00Z",
+                    "last_update": "2026-05-04T18:00:00Z",
+                    "is_pregame_odds": True,
+                    "event_started": False,
+                    "event_ended": False,
+                    "side": "over",
+                    "sportsbook_implied_probability_pct": 54.5,
+                }
+                pd.DataFrame([cached_row]).to_csv(output_path, index=False)
+
+                merged_df = live_sgo_import.merge_with_cached_pregame_odds(
+                    pd.DataFrame(columns=live_sgo_import.OUTPUT_COLUMNS),
+                    output_path,
+                    "2026-05-04",
+                    now_utc="2026-05-04T20:00:00Z",
+                )
+            finally:
+                live_sgo_import.project_root = original_project_root
+
+        self.assertEqual(len(merged_df), 1)
+        self.assertEqual(merged_df.iloc[0]["batter_name"], "Mets Hitter")
+
+    def test_live_import_fresh_odds_replace_cached_odds_for_same_key(self):
+        with TemporaryDirectory() as temp_dir:
+            original_project_root = live_sgo_import.project_root
+            try:
+                live_sgo_import.project_root = Path(temp_dir)
+                output_path = Path(temp_dir) / "data" / "test_sgo.csv"
+                output_path.parent.mkdir(parents=True)
+                cached_row = {
+                    "game_date": "2026-05-04",
+                    "batter_name": "Mets Hitter",
+                    "sgo_player_id": "player-1",
+                    "team": "NYM",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "american_odds": -120,
+                    "sportsbook": "betmgm",
+                    "home_team": "NYM",
+                    "away_team": "COL",
+                    "event_id": "mets-rockies",
+                    "commence_time": "2026-05-04T23:10:00Z",
+                    "last_update": "2026-05-04T18:00:00Z",
+                    "is_pregame_odds": True,
+                    "event_started": False,
+                    "event_ended": False,
+                    "side": "over",
+                    "sportsbook_implied_probability_pct": 54.5,
+                }
+                fresh_row = {**cached_row, "american_odds": 100, "last_update": "2026-05-04T20:00:00Z"}
+                pd.DataFrame([cached_row]).to_csv(output_path, index=False)
+
+                merged_df = live_sgo_import.merge_with_cached_pregame_odds(
+                    pd.DataFrame([fresh_row]),
+                    output_path,
+                    "2026-05-04",
+                    now_utc="2026-05-04T20:30:00Z",
+                )
+            finally:
+                live_sgo_import.project_root = original_project_root
+
+        self.assertEqual(len(merged_df), 1)
+        self.assertEqual(int(merged_df.iloc[0]["american_odds"]), 100)
+
+    def test_live_import_does_not_carry_started_cached_odds(self):
+        with TemporaryDirectory() as temp_dir:
+            original_project_root = live_sgo_import.project_root
+            try:
+                live_sgo_import.project_root = Path(temp_dir)
+                output_path = Path(temp_dir) / "data" / "test_sgo.csv"
+                output_path.parent.mkdir(parents=True)
+                cached_row = {
+                    "game_date": "2026-05-04",
+                    "batter_name": "Started Hitter",
+                    "sgo_player_id": "player-1",
+                    "team": "NYM",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "american_odds": -120,
+                    "sportsbook": "betmgm",
+                    "home_team": "NYM",
+                    "away_team": "COL",
+                    "event_id": "mets-rockies",
+                    "commence_time": "2026-05-04T18:10:00Z",
+                    "last_update": "2026-05-04T17:00:00Z",
+                    "is_pregame_odds": True,
+                    "event_started": False,
+                    "event_ended": False,
+                    "side": "over",
+                    "sportsbook_implied_probability_pct": 54.5,
+                }
+                pd.DataFrame([cached_row]).to_csv(output_path, index=False)
+
+                merged_df = live_sgo_import.merge_with_cached_pregame_odds(
+                    pd.DataFrame(columns=live_sgo_import.OUTPUT_COLUMNS),
+                    output_path,
+                    "2026-05-04",
+                    now_utc="2026-05-04T20:00:00Z",
+                )
+            finally:
+                live_sgo_import.project_root = original_project_root
+
+        self.assertEqual(len(merged_df), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
