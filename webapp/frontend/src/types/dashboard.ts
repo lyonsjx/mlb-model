@@ -177,6 +177,7 @@ export type BatterGameStoryPayload = {
   game_pk?: string
   ambiguous_game?: boolean
   candidate_game_pks?: string[]
+  model_context?: Partial<PerformanceBetDetail> | null
 }
 
 export type PlayerOption = {

@@ -49,6 +49,16 @@ function queryValue(value?: string | number | null) {
   return value === null || value === undefined ? '' : String(value)
 }
 
+function hasMetricValue(value?: number | null) {
+  return value !== null && value !== undefined && !Number.isNaN(Number(value))
+}
+
+function signedPercent(value?: number | null) {
+  if (!hasMetricValue(value)) return 'N/A'
+  const numericValue = Number(value)
+  return `${numericValue > 0 ? '+' : ''}${numericValue.toFixed(1)}%`
+}
+
 function sprayPosition(point: BatterGameStorySprayPoint) {
   const x = Math.min(176, Math.max(24, 100 + ((Number(point.hc_x) || 125) - 125) * 0.62))
   const y = Math.min(156, Math.max(24, 162 - (205 - (Number(point.hc_y) || 205)) * 0.7))
@@ -113,6 +123,7 @@ export default function BetDetailDrawer({
       game_pk: queryValue(bet.game_pk),
       team: queryValue(bet.team),
       opponent: queryValue(bet.opponent),
+      sportsbook: queryValue(bet.sportsbook),
       result: queryValue(bet.result),
     })
 
@@ -143,6 +154,16 @@ export default function BetDetailDrawer({
   }, [bet])
 
   const modelBet = bet as Partial<PerformanceBetDetail> | null
+  const enrichedModel = story?.model_context ?? modelBet
+  const blendedProbability = enrichedModel?.blended_hit_probability_pct ?? enrichedModel?.calibrated_hit_probability_pct
+  const modelProbability = enrichedModel?.calibrated_hit_probability_pct
+  const marketProbability = enrichedModel?.sportsbook_implied_probability_pct
+  const modelEdge = enrichedModel?.model_edge_pct
+  const hasUsefulModelMetrics =
+    hasMetricValue(blendedProbability) ||
+    hasMetricValue(modelProbability) ||
+    hasMetricValue(marketProbability) ||
+    hasMetricValue(modelEdge)
   const storyText = useMemo(() => {
     if (isStoryLoading) return 'Loading Statcast plate appearances...'
     if (story?.summary) return story.summary
@@ -154,10 +175,9 @@ export default function BetDetailDrawer({
   if (!bet) return null
 
   const hasModelAudit =
-    modelBet?.blended_hit_probability_pct !== undefined ||
-    modelBet?.calibrated_hit_probability_pct !== undefined ||
-    modelBet?.model_edge_pct !== undefined ||
-    modelBet?.actual_hits !== undefined
+    hasUsefulModelMetrics ||
+    modelBet?.actual_hits !== undefined ||
+    story?.model_context?.actual_hits !== undefined
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
@@ -184,7 +204,9 @@ export default function BetDetailDrawer({
               <span>{story?.headline || 'Game Story'}</span>
               <h3>{story?.available ? `${story.totals.hits}-for-${story.totals.at_bats}` : bet.status === 'Settled' ? 'Result attached' : 'Waiting for game'}</h3>
             </div>
-            {story?.available ? <CheckCircle2 size={20} /> : <Clock3 size={20} />}
+            <div className="story-result-orb">
+              {story?.available ? <CheckCircle2 size={18} /> : <Clock3 size={18} />}
+            </div>
           </div>
           <p>{storyText}</p>
           <div className="game-story-chips">
@@ -198,12 +220,21 @@ export default function BetDetailDrawer({
           ) : null}
         </section>
 
-        <div className="drawer-stat-grid bet-story-metrics">
-          <div><span>Blended Prob</span><strong>{formatPercent(modelBet?.blended_hit_probability_pct ?? modelBet?.calibrated_hit_probability_pct)}</strong></div>
-          <div><span>Model Prob</span><strong>{formatPercent(modelBet?.calibrated_hit_probability_pct)}</strong></div>
-          <div><span>Market</span><strong>{formatPercent(modelBet?.sportsbook_implied_probability_pct)}</strong></div>
-          <div><span>Edge</span><strong>{formatPercent(modelBet?.model_edge_pct)}</strong></div>
-        </div>
+        {hasUsefulModelMetrics ? (
+          <div className="bet-story-scoreboard">
+            <div><span>Blend</span><strong>{formatPercent(blendedProbability)}</strong></div>
+            <div><span>Model</span><strong>{formatPercent(modelProbability)}</strong></div>
+            <div><span>Market</span><strong>{formatPercent(marketProbability)}</strong></div>
+            <div><span>Edge</span><strong>{signedPercent(modelEdge)}</strong></div>
+          </div>
+        ) : (
+          <div className="bet-story-scoreboard wager-scoreboard">
+            <div><span>Odds</span><strong>{formatOdds(Number(bet.american_odds))}</strong></div>
+            <div><span>Stake</span><strong>{formatCurrency(Number(bet.stake_dollars))}</strong></div>
+            <div><span>Units</span><strong>{Number(bet.stake_units || 0).toFixed(2)}</strong></div>
+            <div><span>P/L</span><strong>{formatCurrency(Number(bet.profit_loss_dollars || 0))}</strong></div>
+          </div>
+        )}
 
         <section className="drawer-section plate-appearance-section">
           <div className="section-title-row">
@@ -259,7 +290,7 @@ export default function BetDetailDrawer({
             <div><span>Stake</span><strong>{formatCurrency(Number(bet.stake_dollars))}</strong><small>Amount risked</small></div>
             <div><span>Market</span><strong>{bet.market || 'over_hits'} {Number(bet.line ?? 0.5)}</strong><small>Tracked prop</small></div>
             <div><span>Game Date</span><strong>{bet.game_date || 'Unknown'}</strong><small>{bet.game_pk ? `Game ID ${bet.game_pk}` : 'Matched by date'}</small></div>
-            <div><span>Data Status</span><strong>{formatDetailValue(modelBet?.data_quality_flag)}</strong><small>Model input completeness</small></div>
+            <div><span>Data Status</span><strong>{formatDetailValue(enrichedModel?.data_quality_flag)}</strong><small>Model input completeness</small></div>
           </div>
         </section>
 
@@ -270,8 +301,8 @@ export default function BetDetailDrawer({
               <span>{modelBet?.clv_status ?? 'Latest price check'}</span>
             </div>
             <div className="drawer-list compact-context-list">
-              <div><span>Raw Edge</span><strong>{formatPercent(modelBet?.raw_model_edge_pct)}</strong><small>Before market blend</small></div>
-              <div><span>Actual Hits</span><strong>{modelBet?.actual_hits ?? story?.totals.hits ?? 'Unknown'}</strong><small>Settlement source</small></div>
+              <div><span>Raw Edge</span><strong>{signedPercent(enrichedModel?.raw_model_edge_pct)}</strong><small>Before market blend</small></div>
+              <div><span>Actual Hits</span><strong>{enrichedModel?.actual_hits ?? story?.totals.hits ?? 'Unknown'}</strong><small>Settlement source</small></div>
               <div><span>Taken Odds</span><strong>{formatOdds(Number(bet.american_odds))}</strong><small>Your logged price</small></div>
               <div><span>Latest Odds</span><strong>{formatOdds(modelBet?.latest_american_odds)}</strong><small>Most recent matched price</small></div>
             </div>

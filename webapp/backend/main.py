@@ -2423,6 +2423,68 @@ def load_batter_statcast_rows(
     return rows, resolved_game_pk
 
 
+def find_bet_model_context(
+    game_date: str,
+    batter_id: str,
+    team: str | None = None,
+    opponent: str | None = None,
+    sportsbook: str | None = None,
+) -> dict[str, Any] | None:
+    source_frames = [
+        read_csv(LATEST_FILES["evaluation_results_csv"]),
+        read_csv(LATEST_FILES["edge_report_csv"]),
+    ]
+
+    for source_df in source_frames:
+        if len(source_df) == 0 or not {"game_date", "batter_id"}.issubset(source_df.columns):
+            continue
+
+        working_df = source_df.copy()
+        mask = (
+            working_df["game_date"].astype(str).eq(str(game_date))
+            & working_df["batter_id"].astype(str).eq(str(batter_id))
+        )
+        if team and "team" in working_df.columns:
+            mask &= working_df["team"].astype(str).str.upper().eq(str(team).upper())
+        if opponent and "opponent" in working_df.columns:
+            mask &= working_df["opponent"].astype(str).str.upper().eq(str(opponent).upper())
+
+        matched_df = working_df[mask].copy()
+        if len(matched_df) == 0:
+            continue
+
+        if sportsbook and "sportsbook" in matched_df.columns:
+            book_df = matched_df[
+                matched_df["sportsbook"].astype(str).str.lower().eq(str(sportsbook).lower())
+            ].copy()
+            if len(book_df) > 0:
+                matched_df = book_df
+
+        sort_column = "model_edge_pct" if "model_edge_pct" in matched_df.columns else None
+        if sort_column:
+            matched_df[sort_column] = pd.to_numeric(matched_df[sort_column], errors="coerce")
+            matched_df = matched_df.sort_values(sort_column, ascending=False)
+
+        row = matched_df.iloc[0]
+        fields = [
+            "calibrated_hit_probability_pct",
+            "blended_hit_probability_pct",
+            "sportsbook_implied_probability_pct",
+            "model_edge_pct",
+            "raw_model_edge_pct",
+            "data_quality_flag",
+            "batting_order",
+            "opposing_starting_pitcher_name",
+            "sportsbook",
+            "american_odds",
+            "actual_hits",
+            "actual_hit",
+        ]
+        return sanitize_for_json({field: clean_value(row.get(field)) for field in fields if field in matched_df.columns})
+
+    return None
+
+
 def pick_identity_key(row: pd.Series | dict[str, Any]) -> str:
     getter = row.get if isinstance(row, dict) else row.get
     return "|".join(
@@ -4141,6 +4203,7 @@ def batter_game_story(
     game_pk: str = "",
     team: str = "",
     opponent: str = "",
+    sportsbook: str = "",
     result: str = "",
 ):
     normalized_date = normalize_date_string(game_date)
@@ -4160,7 +4223,15 @@ def batter_game_story(
             statcast_df,
             bet_result=result,
             game_pk=resolved_game_pk or game_pk,
-        )
+        ) | {
+            "model_context": find_bet_model_context(
+                normalized_date,
+                normalized_batter_id,
+                team=team,
+                opponent=opponent,
+                sportsbook=sportsbook,
+            )
+        }
     except Exception as exc:
         return {
             "available": False,
@@ -4173,6 +4244,7 @@ def batter_game_story(
             "totals": {"plate_appearances": 0, "at_bats": 0, "hits": 0, "total_bases": 0},
             "game_pk": game_pk or "",
             "ambiguous_game": False,
+            "model_context": None,
         }
 
 
