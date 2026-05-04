@@ -31,6 +31,59 @@ export type PickRow = {
   suggested_stake_dollars?: number
   batting_order?: number | string
   opposing_starting_pitcher_name?: string
+  batter_stand?: string
+  matchup_batter_stand?: string
+  opposing_starting_pitcher_throws?: string
+  batter_season_batting_avg_before?: number | null
+  batter_season_woba_before?: number | null
+  batter_last_7_games_hit_rate?: number | null
+  batter_last_14_games_hit_rate?: number | null
+  batter_season_xba_before?: number | null
+  batter_last_7_games_xba?: number | null
+  batter_season_xslg_before?: number | null
+  batter_last_7_games_xslg?: number | null
+  batter_season_xwoba_before?: number | null
+  batter_last_7_games_xwoba?: number | null
+  batter_season_hard_hit_rate_before?: number | null
+  batter_last_7_games_hard_hit_rate?: number | null
+  batter_season_barrel_rate_before?: number | null
+  batter_last_7_games_barrel_rate?: number | null
+  batter_season_avg_exit_velocity_before?: number | null
+  batter_last_7_games_avg_exit_velocity?: number | null
+  batter_season_avg_launch_angle_before?: number | null
+  batter_last_7_games_avg_launch_angle?: number | null
+  opp_pitcher_season_k_rate_before?: number | null
+  opp_pitcher_season_walk_rate_before?: number | null
+  opp_pitcher_season_batting_avg_allowed_before?: number | null
+  opp_pitcher_season_woba_allowed_before?: number | null
+  opp_pitcher_season_xba_allowed_before?: number | null
+  opp_pitcher_last_3_games_xba_allowed?: number | null
+  opp_pitcher_season_xslg_allowed_before?: number | null
+  opp_pitcher_last_3_games_xslg_allowed?: number | null
+  opp_pitcher_season_xwoba_allowed_before?: number | null
+  opp_pitcher_last_3_games_xwoba_allowed?: number | null
+  opp_pitcher_season_hard_hit_rate_allowed_before?: number | null
+  opp_pitcher_last_3_games_hard_hit_rate_allowed?: number | null
+  opp_pitcher_season_barrel_rate_allowed_before?: number | null
+  opp_pitcher_last_3_games_barrel_rate_allowed?: number | null
+  opp_pitcher_season_avg_exit_velocity_allowed_before?: number | null
+  opp_pitcher_last_3_games_avg_exit_velocity_allowed?: number | null
+  opp_pitcher_season_avg_launch_angle_allowed_before?: number | null
+  opp_pitcher_last_3_games_avg_launch_angle_allowed?: number | null
+  batter_split_xba_before?: number | null
+  batter_split_xslg_before?: number | null
+  batter_split_xwoba_before?: number | null
+  batter_split_hard_hit_rate_before?: number | null
+  batter_split_barrel_rate_before?: number | null
+  batter_split_avg_exit_velocity_before?: number | null
+  batter_split_avg_launch_angle_before?: number | null
+  pitcher_split_xba_allowed_before?: number | null
+  pitcher_split_xslg_allowed_before?: number | null
+  pitcher_split_xwoba_allowed_before?: number | null
+  pitcher_split_hard_hit_rate_allowed_before?: number | null
+  pitcher_split_barrel_rate_allowed_before?: number | null
+  pitcher_split_avg_exit_velocity_allowed_before?: number | null
+  pitcher_split_avg_launch_angle_allowed_before?: number | null
 }
 
 export type PickRadarRow = {

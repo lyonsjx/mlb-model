@@ -1714,6 +1714,299 @@ h3 {
   margin-top: 7px;
 }
 
+.pick-evidence-drawer {
+  width: min(100%, 520px);
+}
+
+.pick-evidence-header .player-headshot-lg {
+  height: 88px;
+  width: 88px;
+}
+
+.pick-verdict-card {
+  background:
+    linear-gradient(135deg, #ffffff, #f1f7ff 52%, #fff8ed),
+    #ffffff;
+  border: 1px solid #bdd7ff;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  margin: 18px 0 12px;
+  padding: 16px;
+}
+
+.pick-evidence-kicker {
+  color: var(--text-muted);
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 850;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+}
+
+.pick-verdict-card h3 {
+  color: var(--text-strong);
+  font-size: 1.35rem;
+  margin: 0 0 8px;
+}
+
+.pick-verdict-card p {
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.pick-evidence-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.pick-evidence-chip-row span {
+  background: #f8fafc;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  color: #475467;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 8px 11px;
+}
+
+.pick-evidence-grid {
+  display: grid;
+  gap: 9px;
+}
+
+.pick-evidence-grid-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 14px;
+}
+
+.pick-evidence-grid-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pick-evidence-metric {
+  background:
+    linear-gradient(180deg, #ffffff, #f8fbff),
+    #ffffff;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  min-width: 0;
+  min-height: 76px;
+  padding: 12px;
+}
+
+.pick-evidence-metric span {
+  color: var(--text-muted);
+  display: block;
+  font-size: 0.66rem;
+  font-weight: 850;
+  line-height: 1.25;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+}
+
+.pick-evidence-metric strong {
+  color: var(--text-strong);
+  display: block;
+  font-size: 1.1rem;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.pick-evidence-metric small {
+  color: var(--text-muted);
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.25;
+  margin-top: 5px;
+}
+
+.pick-evidence-section {
+  border-top: 1px solid var(--border-soft);
+  padding: 16px 0;
+}
+
+.pick-evidence-section h3 {
+  color: var(--text-strong);
+  font-size: 0.98rem;
+  margin: 0 0 12px;
+}
+
+.pick-evidence-section-title {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.pick-evidence-section-title h3 {
+  margin: 0;
+}
+
+.pick-pitcher-table {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.pick-pitcher-table-row {
+  align-items: center;
+  background: #ffffff;
+  display: grid;
+  gap: 7px;
+  grid-template-columns: minmax(0, 1.18fr) repeat(3, minmax(0, 0.7fr));
+  min-height: 43px;
+  padding: 0 12px;
+}
+
+.pick-pitcher-table-row:not(:last-child) {
+  border-bottom: 1px solid #e5edf6;
+}
+
+.pick-pitcher-table-row.is-header {
+  background: #f8fafc;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 850;
+  text-transform: uppercase;
+}
+
+.pick-pitcher-table-row strong,
+.pick-pitcher-table-row span {
+  color: #344054;
+  font-size: 0.82rem;
+  font-weight: 760;
+  min-width: 0;
+}
+
+.pick-pitcher-table-row strong {
+  color: var(--text-strong);
+}
+
+.pick-evidence-bar-row {
+  align-items: center;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 112px minmax(0, 1fr) 52px;
+  margin: 12px 0;
+}
+
+.pick-evidence-bar-row span {
+  color: #344054;
+  font-size: 0.8rem;
+  font-weight: 820;
+}
+
+.pick-evidence-bar-row strong {
+  color: var(--text-strong);
+  font-size: 0.82rem;
+  text-align: right;
+}
+
+.pick-evidence-bar {
+  background: #e8eef5;
+  border-radius: 999px;
+  height: 10px;
+  overflow: hidden;
+}
+
+.pick-evidence-bar i {
+  background: linear-gradient(90deg, var(--accent), var(--green));
+  border-radius: inherit;
+  display: block;
+  height: 100%;
+}
+
+.pick-evidence-bar.is-warn i {
+  background: linear-gradient(90deg, #fdb022, #f97066);
+}
+
+.pick-flag-list {
+  display: grid;
+  gap: 9px;
+}
+
+.pick-flag {
+  align-items: center;
+  background: #f8fafc;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+}
+
+.pick-flag b {
+  align-items: center;
+  border-radius: 999px;
+  display: grid;
+  flex: 0 0 auto;
+  font-size: 0.78rem;
+  height: 22px;
+  place-items: center;
+  width: 22px;
+}
+
+.pick-flag.ok b {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.pick-flag.warn b {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.pick-flag.bad b {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.pick-flag span {
+  color: #344054;
+  font-size: 0.8rem;
+  font-weight: 740;
+  line-height: 1.3;
+}
+
+.pick-context-grid {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pick-context-grid div {
+  background:
+    linear-gradient(180deg, #ffffff, #f8fafc),
+    #ffffff;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  min-width: 0;
+  padding: 11px;
+}
+
+.pick-context-grid span {
+  color: var(--text-muted);
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 850;
+  margin-bottom: 7px;
+  text-transform: uppercase;
+}
+
+.pick-context-grid strong {
+  color: var(--text-strong);
+  display: block;
+  font-size: 0.9rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
 .bet-story-drawer {
   background:
     linear-gradient(180deg, #ffffff 0%, #fbfdff 100%),
@@ -4173,6 +4466,26 @@ input[type='range']::-moz-range-thumb {
 
   .drawer-stat-grid {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .pick-evidence-grid-four,
+  .pick-evidence-grid-three,
+  .pick-context-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pick-pitcher-table-row {
+    grid-template-columns: minmax(0, 1.15fr) repeat(3, minmax(0, 0.72fr));
+    padding: 0 9px;
+  }
+
+  .pick-evidence-bar-row {
+    grid-template-columns: 96px minmax(0, 1fr) 46px;
+  }
+
+  .pick-evidence-header .player-headshot-lg {
+    height: 72px;
+    width: 72px;
   }
 
   .drawer-list {

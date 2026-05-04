@@ -13,7 +13,9 @@ function formatContextValue(value?: string | number | null) {
     missing_pitcher_history: 'Pitcher history missing',
     missing_pitcher_history_and_split: 'Pitcher history + split data missing',
     missing_batter_history_and_split: 'Batter history + split data missing',
+    missing_pitcher_split: 'Pitcher split data missing',
     complete: 'Complete',
+    complete_matchup: 'Complete matchup',
   }
   if (knownLabels[text]) return knownLabels[text]
   return text
@@ -22,11 +24,152 @@ function formatContextValue(value?: string | number | null) {
     .replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
+function numericValue(value?: number | string | null) {
+  if (value === null || value === undefined || value === '') return null
+  const numeric = Number(value)
+  return Number.isFinite(numeric) ? numeric : null
+}
+
+function hasValue(value?: number | string | null) {
+  return numericValue(value) !== null
+}
+
+function formatDecimal(value?: number | string | null) {
+  const numeric = numericValue(value)
+  if (numeric === null) return 'N/A'
+  const formatted = numeric.toFixed(3)
+  return formatted.startsWith('0') ? formatted.slice(1) : formatted
+}
+
+function formatSignedDecimal(value?: number | string | null) {
+  const numeric = numericValue(value)
+  if (numeric === null) return 'N/A'
+  const formatted = Math.abs(numeric).toFixed(3).replace(/^0/, '')
+  return `${numeric > 0 ? '+' : numeric < 0 ? '-' : ''}${formatted}`
+}
+
+function formatRate(value?: number | string | null) {
+  const numeric = numericValue(value)
+  if (numeric === null) return 'N/A'
+  const pct = Math.abs(numeric) <= 1 ? numeric * 100 : numeric
+  return `${pct.toFixed(1)}%`
+}
+
+function formatMph(value?: number | string | null) {
+  const numeric = numericValue(value)
+  if (numeric === null) return 'N/A'
+  return `${numeric.toFixed(1)} mph`
+}
+
+function formatDegrees(value?: number | string | null) {
+  const numeric = numericValue(value)
+  if (numeric === null) return 'N/A'
+  return `${numeric.toFixed(1)}°`
+}
+
 function lineupContext(order?: number | null) {
   if (!order) return 'Lineup spot unavailable'
   if (order <= 3) return 'Top of order'
   if (order <= 6) return 'Middle of order'
   return 'Lower order'
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value))
+}
+
+function evidenceWidth(value: number | null, fallback = 45) {
+  if (value === null || Number.isNaN(value)) return fallback
+  return clamp(value, 8, 92)
+}
+
+function pitcherDataScore(dataQualityFlag?: string | null) {
+  const quality = String(dataQualityFlag ?? '')
+  if (quality === 'complete_matchup' || quality === 'complete') return 82
+  if (quality === 'missing_pitcher_split') return 56
+  if (quality.includes('pitcher')) return 30
+  return 46
+}
+
+function pickVerdict(pick: PickRow, confidence: ReturnType<typeof getPickConfidence>) {
+  if (pick.recommendation_tier === 'Watchlist') return 'Watchlist, not auto-pick'
+  if ((pick.model_edge_pct ?? 0) >= 5) return 'Recommended pick'
+  return confidence.label
+}
+
+function pickThesis(pick: PickRow, confidence: ReturnType<typeof getPickConfidence>) {
+  if (pick.recommendation_tier === 'Watchlist') {
+    return 'The model found a hitter profile worth monitoring, but one or more matchup, price, or data checks needs manual review.'
+  }
+  if ((pick.model_edge_pct ?? 0) > 0) {
+    return 'The model surfaced this because the blended hit probability is above the sportsbook implied probability at the current price.'
+  }
+  return confidence.description
+}
+
+function MetricTile({
+  label,
+  value,
+  detail,
+  tone,
+}: {
+  label: string
+  value: string
+  detail?: string
+  tone?: 'positive' | 'negative'
+}) {
+  return (
+    <div className="pick-evidence-metric">
+      <span>{label}</span>
+      <strong className={tone === 'positive' ? 'positive-text' : tone === 'negative' ? 'negative-text' : undefined}>{value}</strong>
+      {detail ? <small>{detail}</small> : null}
+    </div>
+  )
+}
+
+function EvidenceBar({
+  label,
+  value,
+  width,
+  tone = 'good',
+}: {
+  label: string
+  value: string
+  width: number
+  tone?: 'good' | 'warn'
+}) {
+  return (
+    <div className="pick-evidence-bar-row">
+      <span>{label}</span>
+      <div className={tone === 'warn' ? 'pick-evidence-bar is-warn' : 'pick-evidence-bar'}>
+        <i style={{ width: `${width}%` }} />
+      </div>
+      <strong>{value}</strong>
+    </div>
+  )
+}
+
+function PitcherRow({
+  label,
+  season,
+  recent,
+  split,
+  formatter = formatDecimal,
+}: {
+  label: string
+  season?: number | string | null
+  recent?: number | string | null
+  split?: number | string | null
+  formatter?: (value?: number | string | null) => string
+}) {
+  return (
+    <div className="pick-pitcher-table-row">
+      <strong>{label}</strong>
+      <span>{formatter(season)}</span>
+      <span>{formatter(recent)}</span>
+      <span>{formatter(split)}</span>
+    </div>
+  )
 }
 
 export default function PickDetailDrawer({
@@ -44,11 +187,24 @@ export default function PickDetailDrawer({
   const isWatchlist = pick.recommendation_tier === 'Watchlist'
   const battingOrder = Number(pick.batting_order)
   const battingOrderValue = Number.isFinite(battingOrder) && battingOrder > 0 ? battingOrder : null
+  const blendedProbability = pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct
+  const wobaGap =
+    hasValue(pick.batter_season_xwoba_before) && hasValue(pick.batter_season_woba_before)
+      ? Number(pick.batter_season_xwoba_before) - Number(pick.batter_season_woba_before)
+      : null
+  const hitterFormScore = evidenceWidth(numericValue(pick.batter_last_7_games_hit_rate) !== null ? Number(pick.batter_last_7_games_hit_rate) * 100 : null)
+  const contactScore = evidenceWidth(numericValue(pick.batter_last_7_games_hard_hit_rate) !== null ? Number(pick.batter_last_7_games_hard_hit_rate) * 100 : null)
+  const pitcherScore = pitcherDataScore(pick.data_quality_flag)
+  const priceScore = evidenceWidth((pick.model_edge_pct ?? 0) > 0 ? 45 + (pick.model_edge_pct ?? 0) * 4 : 18, 18)
+  const matchupText = [
+    pick.matchup_batter_stand ? `${pick.matchup_batter_stand}HB` : null,
+    pick.opposing_starting_pitcher_throws ? `vs ${pick.opposing_starting_pitcher_throws}HP` : null,
+  ].filter(Boolean).join(' ')
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
-      <aside className="detail-drawer" role="dialog" aria-modal="true" aria-label="Pick details" onClick={(event) => event.stopPropagation()}>
-        <div className="drawer-header drawer-hero">
+      <aside className="detail-drawer pick-evidence-drawer" role="dialog" aria-modal="true" aria-label="Pick details" onClick={(event) => event.stopPropagation()}>
+        <div className="drawer-header drawer-hero pick-evidence-header">
           <div className="drawer-player">
             <PlayerHeadshot playerId={pick.batter_id} name={pick.batter_name} size="lg" />
             <div className="drawer-title-block">
@@ -66,84 +222,175 @@ export default function PickDetailDrawer({
           </button>
         </div>
 
-        <div className="drawer-stat-grid">
-          <div>
-            <span>Blended Prob</span>
-            <strong>{formatPercent(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct)}</strong>
-          </div>
-          <div>
-            <span>Model Prob</span>
-            <strong>{formatPercent(pick.calibrated_hit_probability_pct)}</strong>
-          </div>
-          <div>
-            <span>Book Implied</span>
-            <strong>{formatPercent(pick.sportsbook_implied_probability_pct)}</strong>
-          </div>
-          <div>
-            <span>Blend Edge</span>
-            <strong>{formatPercent(pick.model_edge_pct)}</strong>
-          </div>
-          <div>
-            <span>Raw Edge</span>
-            <strong>{formatPercent(pick.raw_model_edge_pct)}</strong>
-          </div>
-          <div>
-            <span>Odds</span>
-            <strong>{formatOdds(pick.american_odds)}</strong>
-          </div>
-        </div>
-
-        <div className="drawer-section drawer-summary-card">
-          <h3>Pick Summary</h3>
-          {isWatchlist ? (
-            <span className="status-badge warn">Watchlist · {formatContextValue(pick.watchlist_reason ?? 'Manual review')}</span>
-          ) : null}
-          <p>{confidence.description}</p>
-          <div className="mini-metric-row">
-            <span>{pick.sportsbook ?? 'Sportsbook unavailable'}</span>
+        <section className="pick-verdict-card">
+          <span className="pick-evidence-kicker">Pick Verdict</span>
+          <h3>{pickVerdict(pick, confidence)}</h3>
+          <p>{pickThesis(pick, confidence)}</p>
+          <div className="pick-evidence-chip-row">
+            <span>{pick.sportsbook ?? 'Book TBD'}</span>
+            <span>{formatOdds(pick.american_odds)}</span>
             <span>{pick.suggested_units?.toFixed(2) ?? '0.00'} units</span>
             <span>{formatCurrency(pick.suggested_stake_dollars)}</span>
           </div>
-        </div>
+        </section>
 
-        <div className="drawer-section">
-          <h3>Context</h3>
-          <div className="drawer-list">
-            <div>
-              <span>Lineup Slot</span>
-              <strong>{battingOrderValue ? `Batting ${battingOrderValue}` : 'Unknown'}</strong>
-              <small>{lineupContext(battingOrderValue)}</small>
+        <section className="pick-evidence-grid pick-evidence-grid-four">
+          <MetricTile label="Model" value={formatPercent(pick.calibrated_hit_probability_pct)} detail="hit probability" />
+          <MetricTile label="Market" value={formatPercent(pick.sportsbook_implied_probability_pct)} detail="implied" />
+          <MetricTile
+            label="Blend Edge"
+            value={formatPercent(pick.model_edge_pct)}
+            tone={(pick.model_edge_pct ?? 0) >= 0 ? 'positive' : 'negative'}
+          />
+          <MetricTile label="Lineup" value={battingOrderValue ? `${battingOrderValue}` : 'N/A'} detail={lineupContext(battingOrderValue)} />
+        </section>
+
+        <section className="pick-evidence-section">
+          <div className="pick-evidence-section-title">
+            <h3>Offensive Quality</h3>
+            <span className="status-badge ok">Model evidence</span>
+          </div>
+          <div className="pick-evidence-grid pick-evidence-grid-three">
+            <MetricTile label="Last 7" value={formatRate(pick.batter_last_7_games_hit_rate)} detail="hit games" />
+            <MetricTile label="Last 14" value={formatRate(pick.batter_last_14_games_hit_rate)} detail="hit games" />
+            <MetricTile label="Season AVG" value={formatDecimal(pick.batter_season_batting_avg_before)} />
+            <MetricTile label="wOBA" value={formatDecimal(pick.batter_season_woba_before)} detail="actual" />
+            <MetricTile label="xwOBA" value={formatDecimal(pick.batter_season_xwoba_before)} detail="expected" />
+            <MetricTile
+              label="xwOBA Gap"
+              value={formatSignedDecimal(wobaGap)}
+              detail={wobaGap === null ? 'pending' : wobaGap >= 0 ? 'positive' : 'negative'}
+              tone={wobaGap === null ? undefined : wobaGap >= 0 ? 'positive' : 'negative'}
+            />
+          </div>
+        </section>
+
+        <section className="pick-evidence-section">
+          <div className="pick-evidence-section-title">
+            <h3>Contact Profile</h3>
+            <span className="status-badge">Statcast signals</span>
+          </div>
+          <div className="pick-evidence-grid pick-evidence-grid-three">
+            <MetricTile label="xBA" value={formatDecimal(pick.batter_season_xba_before)} detail="season" />
+            <MetricTile label="xSLG" value={formatDecimal(pick.batter_season_xslg_before)} detail="season" />
+            <MetricTile label="Avg EV" value={formatMph(pick.batter_last_7_games_avg_exit_velocity ?? pick.batter_season_avg_exit_velocity_before)} />
+            <MetricTile label="Hard hit" value={formatRate(pick.batter_last_7_games_hard_hit_rate ?? pick.batter_season_hard_hit_rate_before)} />
+            <MetricTile label="Barrel" value={formatRate(pick.batter_last_7_games_barrel_rate ?? pick.batter_season_barrel_rate_before)} />
+            <MetricTile label="Launch angle" value={formatDegrees(pick.batter_last_7_games_avg_launch_angle ?? pick.batter_season_avg_launch_angle_before)} />
+          </div>
+        </section>
+
+        <section className="pick-evidence-section">
+          <div className="pick-evidence-section-title">
+            <h3>Pitcher Vulnerability</h3>
+            <span className={String(pick.data_quality_flag ?? '').includes('pitcher') ? 'status-badge warn' : 'status-badge ok'}>
+              {formatContextValue(pick.data_quality_flag)}
+            </span>
+          </div>
+          <div className="pick-pitcher-table">
+            <div className="pick-pitcher-table-row is-header">
+              <span>Metric</span>
+              <span>Season</span>
+              <span>Recent</span>
+              <span>Split</span>
             </div>
-            <div>
-              <span>Opposing Starter</span>
-              <strong>{pick.opposing_starting_pitcher_name ?? 'Unknown'}</strong>
-              <small>Projected matchup input</small>
+            <PitcherRow
+              label="xBA allowed"
+              season={pick.opp_pitcher_season_xba_allowed_before}
+              recent={pick.opp_pitcher_last_3_games_xba_allowed}
+              split={pick.pitcher_split_xba_allowed_before}
+            />
+            <PitcherRow
+              label="xwOBA allowed"
+              season={pick.opp_pitcher_season_xwoba_allowed_before}
+              recent={pick.opp_pitcher_last_3_games_xwoba_allowed}
+              split={pick.pitcher_split_xwoba_allowed_before}
+            />
+            <PitcherRow
+              label="xSLG allowed"
+              season={pick.opp_pitcher_season_xslg_allowed_before}
+              recent={pick.opp_pitcher_last_3_games_xslg_allowed}
+              split={pick.pitcher_split_xslg_allowed_before}
+            />
+            <PitcherRow
+              label="Hard-hit allowed"
+              season={pick.opp_pitcher_season_hard_hit_rate_allowed_before}
+              recent={pick.opp_pitcher_last_3_games_hard_hit_rate_allowed}
+              split={pick.pitcher_split_hard_hit_rate_allowed_before}
+              formatter={formatRate}
+            />
+            <PitcherRow
+              label="Barrel allowed"
+              season={pick.opp_pitcher_season_barrel_rate_allowed_before}
+              recent={pick.opp_pitcher_last_3_games_barrel_rate_allowed}
+              split={pick.pitcher_split_barrel_rate_allowed_before}
+              formatter={formatRate}
+            />
+          </div>
+        </section>
+
+        <section className="pick-evidence-section">
+          <div className="pick-evidence-section-title">
+            <h3>Model Evidence</h3>
+            <span className="status-badge">{matchupText || 'Matchup context'}</span>
+          </div>
+          <EvidenceBar label="Hitter form" value={formatRate(pick.batter_last_7_games_hit_rate)} width={hitterFormScore} />
+          <EvidenceBar label="Contact quality" value={formatRate(pick.batter_last_7_games_hard_hit_rate ?? pick.batter_season_hard_hit_rate_before)} width={contactScore} />
+          <EvidenceBar label="Pitcher data" value={String(pick.data_quality_flag ?? '').includes('missing') ? 'Thin' : 'Ready'} width={pitcherScore} tone={pitcherScore < 60 ? 'warn' : 'good'} />
+          <EvidenceBar label="Price value" value={formatPercent(pick.model_edge_pct)} width={priceScore} tone={(pick.model_edge_pct ?? 0) < 3 ? 'warn' : 'good'} />
+        </section>
+
+        <section className="pick-evidence-section">
+          <h3>Qualification Flags</h3>
+          <div className="pick-flag-list">
+            <div className={(pick.model_edge_pct ?? 0) > 0 ? 'pick-flag ok' : 'pick-flag bad'}>
+              <b>{(pick.model_edge_pct ?? 0) > 0 ? '✓' : '!'}</b>
+              <span>{(pick.model_edge_pct ?? 0) > 0 ? 'Blended model probability beats the current market price.' : 'Current odds do not clear the blended edge threshold.'}</span>
             </div>
-            <div>
-              <span>Data Status</span>
-              <strong>{formatContextValue(pick.data_quality_flag)}</strong>
-              <small>{pick.data_quality_flag === 'complete' ? 'Full matchup profile available' : 'Needs extra review before betting'}</small>
+            <div className={String(pick.data_quality_flag ?? '').includes('missing') ? 'pick-flag warn' : 'pick-flag ok'}>
+              <b>{String(pick.data_quality_flag ?? '').includes('missing') ? '!' : '✓'}</b>
+              <span>{String(pick.data_quality_flag ?? '').includes('missing') ? 'Some matchup history is incomplete, so confidence is capped.' : 'Full matchup inputs are available.'}</span>
             </div>
-            {pick.watchlist_reason ? (
-              <div>
-                <span>Review Reason</span>
-                <strong>{formatContextValue(pick.watchlist_reason)}</strong>
-                <small>Why this is not an automatic recommendation</small>
+            <div className={battingOrderValue && battingOrderValue <= 6 ? 'pick-flag ok' : 'pick-flag warn'}>
+              <b>{battingOrderValue && battingOrderValue <= 6 ? '✓' : '!'}</b>
+              <span>{battingOrderValue ? `${lineupContext(battingOrderValue)}: batting ${battingOrderValue}.` : 'Lineup slot is unavailable.'}</span>
+            </div>
+            {isWatchlist && pick.watchlist_reason ? (
+              <div className="pick-flag warn">
+                <b>!</b>
+                <span>{formatContextValue(pick.watchlist_reason)}</span>
               </div>
             ) : null}
+          </div>
+        </section>
+
+        <section className="pick-evidence-section">
+          <h3>Context</h3>
+          <div className="pick-context-grid">
             <div>
-              <span>Price Coverage</span>
+              <span>Opposing starter</span>
+              <strong>{pick.opposing_starting_pitcher_name ?? 'Unknown'}</strong>
+            </div>
+            <div>
+              <span>Price coverage</span>
               <strong>{pick.available_books_count ? `${pick.available_books_count} books` : 'Unknown'}</strong>
-              <small>Sportsbooks found for this prop</small>
+            </div>
+            <div>
+              <span>Blend probability</span>
+              <strong>{formatPercent(blendedProbability)}</strong>
+            </div>
+            <div>
+              <span>Raw model edge</span>
+              <strong>{formatPercent(pick.raw_model_edge_pct)}</strong>
             </div>
           </div>
-        </div>
+        </section>
 
         {pick.other_books ? (
-          <div className="drawer-section">
+          <section className="pick-evidence-section">
             <h3>Other Prices</h3>
-            <p>{pick.other_books}</p>
-          </div>
+            <p className="drawer-footnote">{pick.other_books}</p>
+          </section>
         ) : null}
       </aside>
     </div>
