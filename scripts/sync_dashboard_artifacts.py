@@ -1,12 +1,14 @@
 from pathlib import Path
 import argparse
+import csv
+from io import StringIO
 import sys
 
 
 project_root = Path(__file__).resolve().parents[1]
 sys.path.append(str(project_root))
 
-from backend.dashboard_store import upsert_artifact_file
+from backend.dashboard_store import read_artifact_text, upsert_artifact_file
 from backend.model_artifacts import PRODUCTION_MODEL_PATH, persist_production_model_artifact
 from backend.project_paths import CONFIG_PATH, DATA_PATH, LOGS_PATH, REPORTS_PATH
 
@@ -71,9 +73,51 @@ MUTABLE_USER_STATE_ARTIFACTS = [
     ("bankroll_settings_json", "json", CONFIG_PATH / "bankroll_settings.json"),
 ]
 
+RECOMMENDED_PICK_ARTIFACT_KEYS = {"recommended_picks_csv", "recommended_picks_md"}
+RECOMMENDED_PICK_CSV_ARTIFACT_KEY = "recommended_picks_csv"
+RECOMMENDED_PICK_CSV_PATH = REPORTS_PATH / "latest_recommended_batter_hit_picks.csv"
+
 
 def is_required_artifact(artifact_key):
     return artifact_key in REQUIRED_ARTIFACT_KEYS
+
+
+def csv_data_row_count(content_text):
+    if not content_text:
+        return 0
+
+    reader = csv.reader(StringIO(content_text))
+    try:
+        next(reader)
+    except StopIteration:
+        return 0
+
+    return sum(1 for row in reader if any(str(cell).strip() for cell in row))
+
+
+def local_csv_data_row_count(path):
+    path = Path(path)
+    if not path.exists():
+        return 0
+    return csv_data_row_count(path.read_text(encoding="utf-8"))
+
+
+def stored_csv_data_row_count(artifact_key):
+    try:
+        return csv_data_row_count(read_artifact_text(artifact_key))
+    except Exception:
+        return 0
+
+
+def should_preserve_existing_recommended_artifact(artifact_key):
+    if artifact_key not in RECOMMENDED_PICK_ARTIFACT_KEYS:
+        return False
+
+    local_rows = local_csv_data_row_count(RECOMMENDED_PICK_CSV_PATH)
+    if local_rows > 0:
+        return False
+
+    return stored_csv_data_row_count(RECOMMENDED_PICK_CSV_ARTIFACT_KEY) > 0
 
 
 def format_optional_artifact_summary(artifact_keys):
@@ -98,6 +142,7 @@ def sync_dashboard_artifacts(include_user_state=False):
     overwrite artifact-backed user data with stale local files.
     """
     saved_count = 0
+    preserved_count = 0
     required_missing = []
     optional_unavailable = []
     artifacts = [*ARTIFACTS]
@@ -109,6 +154,14 @@ def sync_dashboard_artifacts(include_user_state=False):
         print(f"Skipped mutable user state artifacts: {skipped_keys}")
 
     for artifact_key, artifact_type, path in artifacts:
+        if should_preserve_existing_recommended_artifact(artifact_key):
+            preserved_count += 1
+            print(
+                "Preserved existing recommended-picks artifact. "
+                f"Local latest recommended CSV has no data rows: {artifact_key}"
+            )
+            continue
+
         if upsert_artifact_file(artifact_key, artifact_type, path):
             saved_count += 1
             print(f"Saved {artifact_key}: {path}")
@@ -136,6 +189,7 @@ def sync_dashboard_artifacts(include_user_state=False):
     print(
         "Dashboard artifact sync complete. "
         f"Saved: {saved_count}. "
+        f"Preserved: {preserved_count}. "
         f"Required missing: {len(required_missing)}. "
         f"Optional unavailable: {len(optional_unavailable)}."
     )

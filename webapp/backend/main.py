@@ -3807,8 +3807,10 @@ def recommended_picks(request: Request = None):
     bet_log_df = read_bet_log(username)
     edge_df = filter_to_game_date(read_csv(LATEST_FILES["edge_report_csv"]))
     picks_df = build_strategy_recommendation_rows(edge_df, preferences)
-    if len(picks_df) == 0 and len(edge_df) == 0:
-        picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))
+    if len(picks_df) == 0:
+        fallback_picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))
+        if len(fallback_picks_df) > 0:
+            picks_df = fallback_picks_df
     picks_df = ensure_pick_strategy_mode(picks_df, preferences)
     picks_df = add_bet_sizing(picks_df, settings)
     picks_df = add_pick_workflow_status(

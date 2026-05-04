@@ -165,6 +165,11 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertIn("run_if_ready_log_csv", summary)
         self.assertNotIn("Missing", summary)
 
+    def test_dashboard_artifact_sync_counts_csv_data_rows(self):
+        self.assertEqual(sync_dashboard_artifacts.csv_data_row_count("a,b\n"), 0)
+        self.assertEqual(sync_dashboard_artifacts.csv_data_row_count("a,b\n,\n"), 0)
+        self.assertEqual(sync_dashboard_artifacts.csv_data_row_count("a,b\n1,2\n"), 1)
+
     def test_weekly_model_retrain_scheduler_due_window(self):
         monday_after_schedule = datetime(2026, 5, 4, 9, 16, tzinfo=ZoneInfo("America/Toronto"))
         monday_before_schedule = datetime(2026, 5, 4, 9, 14, tzinfo=ZoneInfo("America/Toronto"))
