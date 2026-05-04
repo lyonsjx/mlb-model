@@ -240,6 +240,7 @@ def load_training_rows(feature_columns: Iterable[str] | None = None, start_date:
         m.batter_name,
         m.team,
         m.opponent,
+        gbo.batting_order,
         m.opposing_starting_pitcher_id,
         m.opposing_starting_pitcher_name,
         m.batter_stand,
@@ -256,6 +257,11 @@ def load_training_rows(feature_columns: Iterable[str] | None = None, start_date:
     LEFT JOIN batter_game_view bg
         ON m.game_pk = bg.game_pk
         AND m.batter_id = bg.player_id
+    LEFT JOIN game_batting_orders gbo
+        ON m.game_pk = gbo.game_pk
+        AND m.batter_id = gbo.player_id
+        AND m.team = gbo.team
+        AND gbo.is_starting_lineup = TRUE
     WHERE {" AND ".join(filters)};
     """
 

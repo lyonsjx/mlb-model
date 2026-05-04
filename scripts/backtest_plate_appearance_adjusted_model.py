@@ -7,7 +7,7 @@ import sys
 import joblib
 import pandas as pd
 from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error
@@ -51,11 +51,41 @@ def fit_logistic_model(train_df: pd.DataFrame, feature_columns: list[str]) -> Ca
     return model
 
 
+def fit_hist_gradient_boosting(train_df: pd.DataFrame, feature_columns: list[str]) -> Pipeline:
+    model = Pipeline(
+        steps=[
+            ("imputer", SimpleImputer(strategy="median")),
+            (
+                "classifier",
+                HistGradientBoostingClassifier(
+                    max_iter=150,
+                    learning_rate=0.04,
+                    random_state=42,
+                ),
+            ),
+        ]
+    )
+    model.fit(train_df[feature_columns], train_df["target_had_hit"])
+    return model
+
+
+def probability_summary_row(model_name: str, scored_df: pd.DataFrame, probability_column: str, feature_note: str) -> dict:
+    return {
+        "model": model_name,
+        "feature_note": feature_note,
+        **probability_metrics(scored_df, probability_column, actual_column="target_had_hit"),
+    }
+
+
 def build_pa_adjusted_backtest(feature_columns: list[str], holdout_start: str | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     df = load_training_rows(feature_columns)
     df["plate_appearances"] = pd.to_numeric(df["plate_appearances"], errors="coerce")
     df = df.dropna(subset=["plate_appearances"]).copy()
+    df["batting_order"] = pd.to_numeric(df["batting_order"], errors="coerce")
+    df = df.dropna(subset=["batting_order"]).copy()
     train_df, test_df = time_split(df, holdout_start)
+
+    lineup_feature_columns = feature_columns + ["batting_order"]
 
     pa_model = Pipeline(
         steps=[
@@ -63,33 +93,72 @@ def build_pa_adjusted_backtest(feature_columns: list[str], holdout_start: str | 
             ("regressor", HistGradientBoostingRegressor(max_iter=200, random_state=42)),
         ]
     )
-    pa_model.fit(train_df[feature_columns], train_df["plate_appearances"])
+    pa_model.fit(train_df[lineup_feature_columns], train_df["plate_appearances"])
 
-    train_df["expected_plate_appearances"] = pa_model.predict(train_df[feature_columns]).clip(1, 6)
-    test_df["expected_plate_appearances"] = pa_model.predict(test_df[feature_columns]).clip(1, 6)
+    train_df["expected_plate_appearances"] = pa_model.predict(train_df[lineup_feature_columns]).clip(1, 6)
+    test_df["expected_plate_appearances"] = pa_model.predict(test_df[lineup_feature_columns]).clip(1, 6)
 
-    baseline_model = fit_logistic_model(train_df, feature_columns)
+    baseline_hgb_model = fit_hist_gradient_boosting(train_df, feature_columns)
+    lineup_hgb_model = fit_hist_gradient_boosting(train_df, lineup_feature_columns)
     pa_feature_columns = feature_columns + ["expected_plate_appearances"]
-    pa_adjusted_model = fit_logistic_model(train_df, pa_feature_columns)
+    lineup_pa_feature_columns = lineup_feature_columns + ["expected_plate_appearances"]
+    pa_hgb_model = fit_hist_gradient_boosting(train_df, pa_feature_columns)
+    lineup_pa_hgb_model = fit_hist_gradient_boosting(train_df, lineup_pa_feature_columns)
 
-    test_df["baseline_probability"] = baseline_model.predict_proba(test_df[feature_columns])[:, 1]
-    test_df["pa_adjusted_probability"] = pa_adjusted_model.predict_proba(test_df[pa_feature_columns])[:, 1]
+    baseline_logistic_model = fit_logistic_model(train_df, feature_columns)
+    pa_logistic_model = fit_logistic_model(train_df, pa_feature_columns)
+
+    test_df["baseline_hgb_probability"] = baseline_hgb_model.predict_proba(test_df[feature_columns])[:, 1]
+    test_df["lineup_hgb_probability"] = lineup_hgb_model.predict_proba(test_df[lineup_feature_columns])[:, 1]
+    test_df["pa_hgb_probability"] = pa_hgb_model.predict_proba(test_df[pa_feature_columns])[:, 1]
+    test_df["lineup_pa_hgb_probability"] = lineup_pa_hgb_model.predict_proba(test_df[lineup_pa_feature_columns])[:, 1]
+    test_df["baseline_logistic_probability"] = baseline_logistic_model.predict_proba(test_df[feature_columns])[:, 1]
+    test_df["pa_logistic_probability"] = pa_logistic_model.predict_proba(test_df[pa_feature_columns])[:, 1]
 
     pa_rmse = mean_squared_error(test_df["plate_appearances"], test_df["expected_plate_appearances"]) ** 0.5
     pa_mae = mean_absolute_error(test_df["plate_appearances"], test_df["expected_plate_appearances"])
 
     summary_df = pd.DataFrame(
         [
-            {
-                "model": "baseline_matchup_logistic",
-                **probability_metrics(test_df, "baseline_probability", actual_column="target_had_hit"),
-            },
-            {
-                "model": "pa_adjusted_logistic",
-                **probability_metrics(test_df, "pa_adjusted_probability", actual_column="target_had_hit"),
-            },
+            probability_summary_row(
+                "baseline_hist_gradient_boosting",
+                test_df,
+                "baseline_hgb_probability",
+                "Current production feature set.",
+            ),
+            probability_summary_row(
+                "lineup_slot_hist_gradient_boosting",
+                test_df,
+                "lineup_hgb_probability",
+                "Production features plus actual historical starter batting order.",
+            ),
+            probability_summary_row(
+                "expected_pa_hist_gradient_boosting",
+                test_df,
+                "pa_hgb_probability",
+                "Production features plus expected plate appearances.",
+            ),
+            probability_summary_row(
+                "lineup_slot_expected_pa_hist_gradient_boosting",
+                test_df,
+                "lineup_pa_hgb_probability",
+                "Production features plus actual starter batting order and expected plate appearances.",
+            ),
+            probability_summary_row(
+                "baseline_matchup_logistic",
+                test_df,
+                "baseline_logistic_probability",
+                "Legacy comparison only.",
+            ),
+            probability_summary_row(
+                "pa_adjusted_logistic",
+                test_df,
+                "pa_logistic_probability",
+                "Legacy comparison only.",
+            ),
             {
                 "model": "expected_plate_appearances_regression",
+                "feature_note": "Predicts PA from production features plus batting order.",
                 "rows": len(test_df),
                 "actual_hit_rate_pct": None,
                 "avg_probability_pct": round(test_df["expected_plate_appearances"].mean(), 2),
@@ -101,9 +170,30 @@ def build_pa_adjusted_backtest(feature_columns: list[str], holdout_start: str | 
                 "pa_rmse": round(pa_rmse, 3),
             },
         ]
-    )
+    ).sort_values("brier_score", na_position="last")
 
     return summary_df, test_df
+
+
+def lineup_slot_summary(test_df: pd.DataFrame) -> pd.DataFrame:
+    rows = test_df.copy()
+    rows["batting_order"] = pd.to_numeric(rows["batting_order"], errors="coerce")
+    summary = (
+        rows.dropna(subset=["batting_order"])
+        .assign(batting_order=lambda df: df["batting_order"].astype(int))
+        .groupby("batting_order")
+        .agg(
+            rows=("target_had_hit", "size"),
+            actual_hit_rate_pct=("target_had_hit", lambda value: round(value.mean() * 100, 1)),
+            avg_plate_appearances=("plate_appearances", lambda value: round(value.mean(), 2)),
+            avg_expected_plate_appearances=("expected_plate_appearances", lambda value: round(value.mean(), 2)),
+            avg_baseline_probability_pct=("baseline_hgb_probability", lambda value: round(value.mean() * 100, 1)),
+            avg_lineup_pa_probability_pct=("lineup_pa_hgb_probability", lambda value: round(value.mean() * 100, 1)),
+        )
+        .reset_index()
+        .sort_values("batting_order")
+    )
+    return summary
 
 
 def build_report(summary_df: pd.DataFrame, test_df: pd.DataFrame, csv_path) -> str:
@@ -114,6 +204,18 @@ def build_report(summary_df: pd.DataFrame, test_df: pd.DataFrame, csv_path) -> s
         if len(best)
         else "- No probability model rows were scored."
     )
+    baseline = summary_df[summary_df["model"] == "baseline_hist_gradient_boosting"]
+    best_probability = summary_df[summary_df["brier_score"].notna()].sort_values("brier_score").head(1)
+    lift_text = ""
+    if len(baseline) and len(best_probability):
+        baseline_brier = float(baseline.iloc[0]["brier_score"])
+        best_brier = float(best_probability.iloc[0]["brier_score"])
+        baseline_loss = float(baseline.iloc[0]["log_loss"])
+        best_loss = float(best_probability.iloc[0]["log_loss"])
+        lift_text = (
+            f"- Best model improves Brier by **{baseline_brier - best_brier:.4f}** "
+            f"and log loss by **{baseline_loss - best_loss:.4f}** versus the production-style baseline."
+        )
     pa_rows = (
         test_df[["batter_name", "team", "opponent", "plate_appearances", "expected_plate_appearances"]]
         .assign(pa_error=lambda df: df["plate_appearances"] - df["expected_plate_appearances"])
@@ -129,6 +231,7 @@ def build_report(summary_df: pd.DataFrame, test_df: pd.DataFrame, csv_path) -> s
             "## Executive Read",
             "",
             best_text,
+            lift_text,
             "- This is an experiment. It does not replace the production model unless it beats the baseline on holdout data.",
             "",
             "## Data Scanned",
@@ -141,6 +244,10 @@ def build_report(summary_df: pd.DataFrame, test_df: pd.DataFrame, csv_path) -> s
             "## Model Comparison",
             "",
             markdown_table(summary_df),
+            "",
+            "## Lineup Slot Check",
+            "",
+            markdown_table(lineup_slot_summary(test_df)),
             "",
             "## Largest Expected PA Errors",
             "",

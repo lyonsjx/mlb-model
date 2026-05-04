@@ -86,6 +86,7 @@ SELECT
     b.full_name AS batter_name,
     b.team,
     b.opponent,
+    gbo.batting_order,
     gc.away_team,
     gc.home_team,
     CASE
@@ -199,6 +200,11 @@ SELECT
 
     b.target_had_hit
 FROM batter_rolling_features b
+LEFT JOIN game_batting_orders gbo
+    ON b.game_pk = gbo.game_pk
+    AND b.player_id = gbo.player_id
+    AND b.team = gbo.team
+    AND gbo.is_starting_lineup = TRUE
 LEFT JOIN game_context_features gc
     ON b.game_pk = gc.game_pk
 LEFT JOIN starting_pitchers sp

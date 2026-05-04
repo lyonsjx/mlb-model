@@ -50,6 +50,7 @@ if __name__ == "__main__":
     scripts_to_run = [
         "scripts/import_daily_lineups.py",
         "scripts/import_game_context.py",
+        "scripts/import_game_batting_orders.py",
         "scripts/predict_batter_hit_probs.py",
     ]
 

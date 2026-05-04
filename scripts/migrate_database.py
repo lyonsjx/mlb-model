@@ -172,6 +172,35 @@ MIGRATIONS = [
         ON game_context_features (home_team);
         """,
     ),
+    (
+        "20260503_002_game_batting_orders",
+        """
+        CREATE TABLE IF NOT EXISTS game_batting_orders (
+            game_pk BIGINT NOT NULL,
+            game_date DATE,
+            side TEXT NOT NULL,
+            team TEXT,
+            opponent TEXT,
+            player_id BIGINT NOT NULL,
+            batter_name TEXT,
+            batting_order_raw TEXT,
+            batting_order INTEGER,
+            lineup_sequence INTEGER,
+            is_starting_lineup BOOLEAN,
+            imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (game_pk, team, player_id, batting_order_raw)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_game_batting_orders_date
+        ON game_batting_orders (game_date);
+
+        CREATE INDEX IF NOT EXISTS idx_game_batting_orders_game
+        ON game_batting_orders (game_pk);
+
+        CREATE INDEX IF NOT EXISTS idx_game_batting_orders_player
+        ON game_batting_orders (player_id);
+        """,
+    ),
 ]
 
 
