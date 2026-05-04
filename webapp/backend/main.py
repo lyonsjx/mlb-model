@@ -2212,6 +2212,27 @@ def inning_label(inning: Any, top_bottom: Any) -> str:
     return f"{prefix} {inning_number}".strip() if inning_number else "Inning"
 
 
+def ordinal_inning_text(value: Any) -> str:
+    try:
+        inning_number = int(float(value))
+    except (TypeError, ValueError):
+        return "the game"
+
+    suffix = "th"
+    if inning_number % 100 not in {11, 12, 13}:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(inning_number % 10, "th")
+    return f"the {inning_number}{suffix}"
+
+
+def hit_event_verb(event: str) -> str:
+    return {
+        "single": "singled",
+        "double": "doubled",
+        "triple": "tripled",
+        "home_run": "homered",
+    }.get(event, humanize_statcast_event(event).lower())
+
+
 def build_batter_game_story_payload(
     statcast_df: pd.DataFrame,
     bet_result: str | None = None,
@@ -2307,7 +2328,7 @@ def build_batter_game_story_payload(
     settled_text = f"Settled: {bet_result}." if bet_result and bet_result != "Pending" else ""
     if first_hit:
         summary = (
-            f"{settled_text} {first_hit['result']} in the {first_hit['inning_label'].lower()} "
+            f"{settled_text} {hit_event_verb(first_hit['event']).capitalize()} in {ordinal_inning_text(first_hit['inning'])} "
             f"and finished {hits}-for-{at_bats}."
         ).strip()
     elif at_bats > 0:

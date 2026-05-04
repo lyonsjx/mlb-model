@@ -484,6 +484,8 @@ export type PerformanceBetDetail = BetLogRow & {
   clv_implied_probability_pct?: number | null
   clv_status?: string | null
   clv_matched?: boolean | null
+  batting_order?: number | string | null
+  opposing_starting_pitcher_name?: string | null
 }
 
 export type PerformancePayload = {

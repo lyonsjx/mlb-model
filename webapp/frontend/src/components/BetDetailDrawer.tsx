@@ -1,19 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Clock3, X } from 'lucide-react'
+import { ChevronUp, Info, UserRound, X } from 'lucide-react'
 import PlayerHeadshot from './PlayerHeadshot'
 import TeamBadge from './TeamBadge'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import type { BatterGameStoryPayload, BatterGameStorySprayPoint, BetLogRow, PerformanceBetDetail } from '../types/dashboard'
-
-function strategyLabel(value?: string | null) {
-  if (!value) return 'Untracked'
-  return value
-    .split(/[_\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ')
-}
 
 function formatDetailValue(value?: string | number | null) {
   if (value === null || value === undefined || value === '') return 'Unknown'
@@ -39,12 +30,6 @@ function resultBadgeClass(result?: string | null) {
   return 'status-badge warn'
 }
 
-function sourceLabel(bet: BetLogRow | PerformanceBetDetail) {
-  if (bet.strategy_mode) return strategyLabel(bet.strategy_mode)
-  if (bet.notes?.toLowerCase().includes('watchlist')) return 'Watchlist'
-  return bet.notes?.trim() ? 'Logged bet' : 'Manual'
-}
-
 function queryValue(value?: string | number | null) {
   return value === null || value === undefined ? '' : String(value)
 }
@@ -64,51 +49,106 @@ function formatStat(value?: number | null, suffix = '', decimals = 1) {
   return `${Number(value).toFixed(decimals)}${suffix}`
 }
 
+function ordinalInning(value?: string | number | null) {
+  const inning = Number(value)
+  if (!Number.isFinite(inning) || inning <= 0) return 'Inning'
+  const suffix = inning % 10 === 1 && inning % 100 !== 11
+    ? 'st'
+    : inning % 10 === 2 && inning % 100 !== 12
+      ? 'nd'
+      : inning % 10 === 3 && inning % 100 !== 13
+        ? 'rd'
+        : 'th'
+  return `${inning}${suffix} Inning`
+}
+
+function compactInning(value?: string | number | null) {
+  const inning = Number(value)
+  if (!Number.isFinite(inning) || inning <= 0) return 'Inning'
+  return ordinalInning(inning).replace(' Inning', '')
+}
+
 function sprayPosition(point: BatterGameStorySprayPoint) {
-  const x = Math.min(284, Math.max(36, 160 + ((Number(point.hc_x) || 125) - 125) * 1.05))
-  const y = Math.min(224, Math.max(26, 226 - (205 - (Number(point.hc_y) || 205)) * 1.2))
+  const x = Math.min(332, Math.max(48, 190 + ((Number(point.hc_x) || 125) - 125) * 1.15))
+  const y = Math.min(264, Math.max(34, 266 - (205 - (Number(point.hc_y) || 205)) * 1.24))
   return { x, y }
 }
 
-function SprayChart({ points }: { points: BatterGameStorySprayPoint[] }) {
+function average(values: Array<number | null | undefined>) {
+  const cleanValues = values.filter((value) => hasMetricValue(value)).map(Number)
+  if (!cleanValues.length) return null
+  return cleanValues.reduce((sum, value) => sum + value, 0) / cleanValues.length
+}
+
+function SprayChart({
+  story,
+}: {
+  story: BatterGameStoryPayload | null
+}) {
+  const points = story?.spray_points ?? []
+  const plateAppearances = story?.plate_appearances ?? []
+  const battedBalls = plateAppearances.filter((pa) => hasMetricValue(pa.launch_speed) || hasMetricValue(pa.launch_angle))
+  const hitCount = story?.totals.hits ?? 0
+  const outCount = plateAppearances.filter((pa) => pa.is_at_bat && !pa.is_hit).length
+  const otherCount = Math.max(0, plateAppearances.length - hitCount - outCount)
+  const avgExitVelocity = average(battedBalls.map((pa) => pa.launch_speed))
+  const avgLaunchAngle = average(battedBalls.map((pa) => pa.launch_angle))
+  const hardHitCount = battedBalls.filter((pa) => Number(pa.launch_speed) >= 95).length
+  const hardHitRate = battedBalls.length ? (hardHitCount / battedBalls.length) * 100 : null
+
   return (
-    <div className="spray-chart-card" aria-label="Batted ball spray chart">
-      <div className="spray-chart-heading">
-        <span>Spray Chart</span>
-        <strong>{points.length} batted ball{points.length === 1 ? '' : 's'}</strong>
+    <div className="spray-analysis-card" aria-label="Batted ball spray chart">
+      <div className="spray-field-panel">
+        <svg className="spray-chart" viewBox="0 0 380 300" role="img">
+          <path d="M190 266 L42 74 Q190 14 338 74 Z" className="spray-outfield" />
+          <path d="M190 266 L120 196 L190 126 L260 196 Z" className="spray-infield-dirt" />
+          <path d="M190 266 L42 74 M190 266 L338 74" className="spray-foul-lines" />
+          <path d="M190 266 L120 196 M190 266 L260 196 M120 196 L190 126 M260 196 L190 126" className="spray-base-paths" />
+          <path d="M86 96 Q190 52 294 96" className="spray-grass-arc" />
+          <path d="M112 134 Q190 104 268 134" className="spray-grass-arc inner" />
+          <circle cx="190" cy="266" r="5" className="spray-base home" />
+          <circle cx="120" cy="196" r="5" className="spray-base" />
+          <circle cx="190" cy="126" r="5" className="spray-base" />
+          <circle cx="260" cy="196" r="5" className="spray-base" />
+          {points.length ? (
+            points.map((point) => {
+              const { x, y } = sprayPosition(point)
+              return (
+                <g key={`${point.index}-${point.hc_x}-${point.hc_y}`}>
+                  <circle cx={x} cy={y} r={point.is_hit ? 8 : 6} className={point.is_hit ? 'spray-point hit' : 'spray-point out'} />
+                  <text x={x} y={y + 3.5} textAnchor="middle" className="spray-point-label">
+                    {point.index}
+                  </text>
+                </g>
+              )
+            })
+          ) : (
+            <text x="190" y="150" textAnchor="middle" className="spray-empty">
+              No batted-ball location
+            </text>
+          )}
+        </svg>
+        <div className="spray-chart-legend">
+          <span><i className="legend-dot hit" /> Hit</span>
+          <span><i className="legend-dot out" /> Out</span>
+          <span><i className="legend-dot other" /> Other</span>
+        </div>
       </div>
-      <svg className="spray-chart" viewBox="0 0 320 250" role="img">
-        <path d="M160 226 L30 54 Q160 7 290 54 Z" className="spray-outfield" />
-        <path d="M160 226 L98 164 L160 103 L222 164 Z" className="spray-infield" />
-        <path d="M160 226 L30 54 M160 226 L290 54" className="spray-foul-lines" />
-        <path d="M160 226 L98 164 M160 226 L222 164 M98 164 L160 103 M222 164 L160 103" className="spray-lines" />
-        <path d="M72 74 Q160 38 248 74" className="spray-grass-arc" />
-        <path d="M102 116 Q160 92 218 116" className="spray-grass-arc inner" />
-        <circle cx="160" cy="226" r="5" className="spray-base home" />
-        <circle cx="98" cy="164" r="4" className="spray-base" />
-        <circle cx="160" cy="103" r="4" className="spray-base" />
-        <circle cx="222" cy="164" r="4" className="spray-base" />
-        {points.length ? (
-          points.map((point) => {
-            const { x, y } = sprayPosition(point)
-            return (
-              <g key={`${point.index}-${point.hc_x}-${point.hc_y}`}>
-                <circle cx={x} cy={y} r={point.is_hit ? 8 : 6} className={point.is_hit ? 'spray-point hit' : 'spray-point out'} />
-                <text x={x} y={y + 3.5} textAnchor="middle" className="spray-point-label">
-                  {point.index}
-                </text>
-              </g>
-            )
-          })
-        ) : (
-          <text x="160" y="126" textAnchor="middle" className="spray-empty">
-            No batted-ball location
-          </text>
-        )}
-      </svg>
-      <div className="spray-chart-legend">
-        <span><i className="legend-dot hit" /> Hit</span>
-        <span><i className="legend-dot out" /> Out</span>
+      <div className="spray-stats-panel">
+        <div className="spray-stats-title">
+          <h4>Spray Chart</h4>
+          <Info size={16} />
+        </div>
+        <div className="spray-outcome-stack">
+          <span><strong>{hitCount}</strong> Hit {plateAppearances.length ? `(${Math.round((hitCount / plateAppearances.length) * 100)}%)` : ''}</span>
+          <span><strong>{outCount}</strong> Outs {plateAppearances.length ? `(${Math.round((outCount / plateAppearances.length) * 100)}%)` : ''}</span>
+          <span><strong>{otherCount}</strong> Other</span>
+        </div>
+        <div className="spray-stat-lines">
+          <div><span>Avg Exit Velocity</span><strong>{formatStat(avgExitVelocity, ' mph', 1)}</strong></div>
+          <div><span>Avg Launch Angle</span><strong>{formatStat(avgLaunchAngle, '°', 1)}</strong></div>
+          <div><span>Hard Hit Rate</span><strong>{formatStat(hardHitRate, '%', 1)}</strong></div>
+        </div>
       </div>
     </div>
   )
@@ -189,11 +229,6 @@ export default function BetDetailDrawer({
 
   if (!bet) return null
 
-  const hasModelAudit =
-    hasUsefulModelMetrics ||
-    modelBet?.actual_hits !== undefined ||
-    story?.model_context?.actual_hits !== undefined
-
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
       <aside className="detail-drawer bet-story-drawer" role="dialog" aria-modal="true" aria-label="Bet details" onClick={(event) => event.stopPropagation()}>
@@ -213,22 +248,18 @@ export default function BetDetailDrawer({
           </button>
         </div>
 
-        <section className="game-story-card">
+        <section className="drawer-card game-story-card">
           <div className="game-story-title">
             <div>
-              <span>{story?.headline || 'Game Story'}</span>
-              <h3>{story?.available ? `${story.totals.hits}-for-${story.totals.at_bats}` : bet.status === 'Settled' ? 'Result attached' : 'Waiting for game'}</h3>
-            </div>
-            <div className="story-result-orb">
-              {story?.available ? <CheckCircle2 size={18} /> : <Clock3 size={18} />}
+              <h3>Game Story</h3>
+              <p>{storyText}</p>
             </div>
           </div>
-          <p>{storyText}</p>
           <div className="game-story-chips">
             <span>{bet.sportsbook || 'Book unknown'}</span>
             <span>{formatOdds(Number(bet.american_odds))}</span>
             <span>{Number(bet.stake_units || 0).toFixed(2)} units</span>
-            <span>{formatCurrency(Number(bet.profit_loss_dollars || 0))}</span>
+            <span className={Number(bet.profit_loss_dollars || 0) >= 0 ? 'positive-chip' : 'negative-chip'}>{formatCurrency(Number(bet.profit_loss_dollars || 0))}</span>
           </div>
           {story?.ambiguous_game ? (
             <small className="drawer-note">Multiple games matched this batter/date. New bets will use game ID when available.</small>
@@ -237,31 +268,32 @@ export default function BetDetailDrawer({
 
         {hasUsefulModelMetrics ? (
           <div className="bet-story-scoreboard">
-            <div><span>Blend</span><strong>{formatPercent(blendedProbability)}</strong></div>
-            <div><span>Model</span><strong>{formatPercent(modelProbability)}</strong></div>
-            <div><span>Market</span><strong>{formatPercent(marketProbability)}</strong></div>
-            <div><span>Edge</span><strong>{signedPercent(modelEdge)}</strong></div>
+            <div><span>Model</span><strong>{formatPercent(modelProbability)}</strong><small>Hit Probability</small></div>
+            <div><span>Market</span><strong>{formatPercent(marketProbability)}</strong><small>Implied Probability</small></div>
+            <div><span>Edge</span><strong className={Number(modelEdge) >= 0 ? 'positive-text' : 'negative-text'}>{signedPercent(modelEdge)}</strong><small>Model vs Market</small></div>
+            <div><span>Result</span><strong><span className={resultBadgeClass(bet.result)}>{bet.result || bet.status}</span></strong></div>
           </div>
         ) : (
           <div className="bet-story-scoreboard wager-scoreboard">
-            <div><span>Odds</span><strong>{formatOdds(Number(bet.american_odds))}</strong></div>
-            <div><span>Stake</span><strong>{formatCurrency(Number(bet.stake_dollars))}</strong></div>
-            <div><span>Units</span><strong>{Number(bet.stake_units || 0).toFixed(2)}</strong></div>
-            <div><span>P/L</span><strong>{formatCurrency(Number(bet.profit_loss_dollars || 0))}</strong></div>
+            <div><span>Odds</span><strong>{formatOdds(Number(bet.american_odds))}</strong><small>Taken price</small></div>
+            <div><span>Stake</span><strong>{formatCurrency(Number(bet.stake_dollars))}</strong><small>Amount risked</small></div>
+            <div><span>Units</span><strong>{Number(bet.stake_units || 0).toFixed(2)}</strong><small>Logged stake</small></div>
+            <div><span>Result</span><strong><span className={resultBadgeClass(bet.result)}>{bet.result || bet.status}</span></strong></div>
           </div>
         )}
 
-        <section className="drawer-section plate-appearance-section">
+        <section className="drawer-card plate-appearance-section">
           <div className="section-title-row">
             <h3>Plate Appearances</h3>
-            <span>{story?.totals.plate_appearances ?? 0} PA</span>
+            <span>{story?.available ? `${story.totals.hits}-for-${story.totals.at_bats}` : `${story?.totals.plate_appearances ?? 0} PA`}</span>
           </div>
-          <div className="pa-timeline">
+          <div className="pa-flow-timeline">
             {story?.plate_appearances.length ? (
               story.plate_appearances.map((pa) => (
-                <div className={pa.is_hit ? 'pa-timeline-item hit' : 'pa-timeline-item'} key={`${pa.index}-${pa.at_bat_number}`}>
-                  <span>{pa.inning_label}</span>
+                <div className={pa.is_hit ? 'pa-flow-item hit' : 'pa-flow-item'} key={`${pa.index}-${pa.at_bat_number}`}>
+                  <span>{ordinalInning(pa.inning)}</span>
                   <strong>{pa.abbreviation}</strong>
+                  <small>{pa.result}</small>
                 </div>
               ))
             ) : (
@@ -269,27 +301,26 @@ export default function BetDetailDrawer({
             )}
           </div>
 
-          <SprayChart points={story?.spray_points ?? []} />
+          <SprayChart story={story} />
 
+          <h3 className="at-bat-log-title">At-Bat Log</h3>
           <div className="at-bat-log">
             {story?.plate_appearances.length ? (
               story.plate_appearances.map((pa) => (
                 <div className={pa.is_hit ? 'at-bat-row hit' : 'at-bat-row'} key={`${pa.index}-${pa.event}`}>
+                  <strong className="at-bat-inning">{compactInning(pa.inning)}</strong>
+                  <span className={pa.is_hit ? 'at-bat-result-code hit' : 'at-bat-result-code'}>{pa.abbreviation}</span>
                   <div>
-                    <span>PA {pa.index} · {pa.inning_label}</span>
+                    <span>{pa.description || pa.result}</span>
                     <strong>{pa.result}</strong>
                   </div>
-                  <div>
-                    <span>Exit Velo</span>
+                  <div className="at-bat-number-stat">
                     <strong>{formatStat(pa.launch_speed, ' mph', 1)}</strong>
+                    <span>EV</span>
                   </div>
-                  <div>
-                    <span>Launch Angle</span>
+                  <div className="at-bat-number-stat">
                     <strong>{formatStat(pa.launch_angle, '°', 0)}</strong>
-                  </div>
-                  <div>
-                    <span>Distance</span>
-                    <strong>{hasMetricValue(pa.hit_distance) ? `${Math.round(Number(pa.hit_distance))} ft` : 'N/A'}</strong>
+                    <span>LA</span>
                   </div>
                 </div>
               ))
@@ -297,39 +328,21 @@ export default function BetDetailDrawer({
           </div>
         </section>
 
-        <section className="drawer-section">
+        <section className="drawer-card model-context-card">
           <div className="section-title-row">
-            <h3>Bet Context</h3>
-            <span>{sourceLabel(bet)}</span>
+            <h3>Model Context</h3>
+            <ChevronUp size={18} />
           </div>
-          <div className="drawer-list compact-context-list">
-            <div><span>Stake</span><strong>{formatCurrency(Number(bet.stake_dollars))}</strong><small>Amount risked</small></div>
-            <div><span>Market</span><strong>{bet.market || 'over_hits'} {Number(bet.line ?? 0.5)}</strong><small>Tracked prop</small></div>
-            <div><span>Game Date</span><strong>{bet.game_date || 'Unknown'}</strong><small>{bet.game_pk ? `Game ID ${bet.game_pk}` : 'Matched by date'}</small></div>
-            <div><span>Data Status</span><strong>{formatDetailValue(enrichedModel?.data_quality_flag)}</strong><small>Model input completeness</small></div>
+          <div className="model-context-grid">
+            <div><span><UserRound size={16} /> Batting order</span><strong>{enrichedModel?.batting_order ?? 'Unknown'}</strong></div>
+            <div><span><UserRound size={16} /> Batter recent form</span><strong>{formatDetailValue(enrichedModel?.data_quality_flag) === 'Complete Matchup' ? 'Ready' : 'Limited'}</strong></div>
+            <div><span><UserRound size={16} /> Opposing starter</span><strong>{enrichedModel?.opposing_starting_pitcher_name ?? 'Unknown'}</strong></div>
+            <div><span><UserRound size={16} /> Pitcher matchup</span><strong>{formatDetailValue(enrichedModel?.data_quality_flag)}</strong></div>
           </div>
         </section>
 
-        {hasModelAudit || modelBet?.clv_status ? (
-          <section className="drawer-section model-context-panel">
-            <div className="section-title-row">
-              <h3>Model and Market Context</h3>
-              <span>{modelBet?.clv_status ?? 'Latest price check'}</span>
-            </div>
-            <div className="drawer-list compact-context-list">
-              <div><span>Raw Edge</span><strong>{signedPercent(enrichedModel?.raw_model_edge_pct)}</strong><small>Before market blend</small></div>
-              <div><span>Actual Hits</span><strong>{enrichedModel?.actual_hits ?? story?.totals.hits ?? 'Unknown'}</strong><small>Settlement source</small></div>
-              <div><span>Taken Odds</span><strong>{formatOdds(Number(bet.american_odds))}</strong><small>Your logged price</small></div>
-              <div><span>Latest Odds</span><strong>{formatOdds(modelBet?.latest_american_odds)}</strong><small>Most recent matched price</small></div>
-            </div>
-          </section>
-        ) : null}
-
         {bet.notes ? (
-          <section className="drawer-section">
-            <h3>Notes</h3>
-            <p>{bet.notes}</p>
-          </section>
+          <p className="drawer-footnote">{bet.notes}</p>
         ) : null}
       </aside>
     </div>
