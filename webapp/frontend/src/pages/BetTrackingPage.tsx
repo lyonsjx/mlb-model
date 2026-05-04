@@ -4,7 +4,10 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   Activity,
   Check,
+  ChevronLeft,
+  ChevronRight,
   CircleDollarSign,
+  MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
@@ -315,6 +318,7 @@ export default function BetTrackingPage({
   const selectedUnitsTotal = selectedPickItems.reduce((total, item) => total + (item.pick.suggested_units ?? 0), 0)
   const betLogDates = useMemo(() => Array.from(new Set(editableBetRows.map(betLogRowDate))), [editableBetRows])
   const selectedBetLogDateIndex = betLogDates.indexOf(selectedBetLogDate)
+  const selectedBetLogDateInputValue = selectedBetLogDate === 'Undated' ? '' : selectedBetLogDate
   const displayedBetItems = useMemo(
     () =>
       editableBetRows
@@ -1353,41 +1357,58 @@ export default function BetTrackingPage({
               </div>
               <div className="bet-log-date-controls">
                 <button
-                  className="secondary-button compact-button"
+                  aria-label="Show older bet date"
+                  className="secondary-button compact-button icon-button date-nav-button"
                   disabled={selectedBetLogDateIndex >= betLogDates.length - 1 || selectedBetLogDateIndex === -1}
                   onClick={() => setSelectedBetLogDate(betLogDates[selectedBetLogDateIndex + 1])}
+                  title="Older"
                   type="button"
                 >
-                  Older
+                  <ChevronLeft size={16} />
                 </button>
-                <select
+                <input
                   aria-label="Bet log date"
-                  value={selectedBetLogDate}
+                  className="bet-log-date-input"
+                  max={betLogDates[0] === 'Undated' ? undefined : betLogDates[0]}
+                  min={betLogDates.at(-1) === 'Undated' ? undefined : betLogDates.at(-1)}
                   onChange={(event) => setSelectedBetLogDate(event.target.value)}
-                >
-                  {betLogDates.map((date) => (
-                    <option key={date} value={date}>
-                      {formatBetLogDate(date)}
-                    </option>
-                  ))}
-                </select>
+                  type="date"
+                  value={selectedBetLogDateInputValue}
+                />
                 <button
-                  className="secondary-button compact-button"
+                  aria-label="Show newer bet date"
+                  className="secondary-button compact-button icon-button date-nav-button"
                   disabled={selectedBetLogDateIndex <= 0}
                   onClick={() => setSelectedBetLogDate(betLogDates[selectedBetLogDateIndex - 1])}
+                  title="Newer"
                   type="button"
                 >
-                  Newer
+                  <ChevronRight size={16} />
                 </button>
               </div>
             </div>
 
-            <div className="table-card raw-table-card">
+            <div className={`table-card raw-table-card bet-log-table-card ${isEditMode ? '' : 'is-compact-log'}`}>
               <table>
+                {!isEditMode ? (
+                  <colgroup>
+                    <col className="bet-log-col-batter" />
+                    <col className="bet-log-col-team" />
+                    <col className="bet-log-col-strategy" />
+                    <col className="bet-log-col-book" />
+                    <col className="bet-log-col-odds" />
+                    <col className="bet-log-col-units" />
+                    <col className="bet-log-col-stake" />
+                    <col className="bet-log-col-status" />
+                    <col className="bet-log-col-result" />
+                    <col className="bet-log-col-pl" />
+                    <col className="bet-log-col-action" />
+                  </colgroup>
+                ) : null}
                 <thead>
                   <tr>
                     {isEditMode ? <th>Delete</th> : null}
-                    <th>Bet Date</th>
+                    {isEditMode ? <th>Bet Date</th> : null}
                     <th>Batter</th>
                     <th>Team</th>
                     <th>Strategy</th>
@@ -1398,7 +1419,7 @@ export default function BetTrackingPage({
                     <th>Status</th>
                     <th>Result</th>
                     <th>P/L</th>
-                    {!isEditMode ? <th>Details</th> : null}
+                    {!isEditMode ? <th aria-label="Actions" className="row-action-column" /> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -1413,17 +1434,15 @@ export default function BetTrackingPage({
                           />
                         </td>
                       ) : null}
-                      <td data-label="Bet Date">
-                        {isEditMode ? (
+                      {isEditMode ? (
+                        <td data-label="Bet Date">
                           <input
                             className="table-input"
                             value={bet.bet_date ?? ''}
                             onChange={(event) => updateBetRow(index, 'bet_date', event.target.value)}
                           />
-                        ) : (
-                          bet.bet_date
-                        )}
-                      </td>
+                        </td>
+                      ) : null}
                       <td data-label="Batter"><PlayerIdentity playerId={bet.batter_id} name={bet.batter_name} /></td>
                       <td data-label="Team"><TeamBadge team={bet.team} /></td>
                       <td data-label="Strategy">
@@ -1518,9 +1537,14 @@ export default function BetTrackingPage({
                       </td>
                       <td data-label="P/L">{formatCurrency(Number(bet.profit_loss_dollars))}</td>
                       {!isEditMode ? (
-                        <td data-label="Details">
-                          <button className="secondary-button compact-button" onClick={() => setSelectedBet(bet)}>
-                            Open
+                        <td className="row-action-cell" data-label="Details">
+                          <button
+                            aria-label={`Open bet details for ${bet.batter_name || 'bet'}`}
+                            className="secondary-button compact-button icon-button row-action-button"
+                            onClick={() => setSelectedBet(bet)}
+                            title="Details"
+                          >
+                            <MoreHorizontal size={17} />
                           </button>
                         </td>
                       ) : null}

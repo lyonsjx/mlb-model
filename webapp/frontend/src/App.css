@@ -1203,8 +1203,56 @@ h3 {
   gap: 8px;
 }
 
-.bet-log-date-controls select {
-  min-width: 150px;
+.bet-log-date-input {
+  min-width: 160px;
+}
+
+.date-nav-button,
+.row-action-button {
+  width: 38px;
+  min-width: 38px;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.bet-log-table-card.is-compact-log table {
+  table-layout: fixed;
+}
+
+.bet-log-col-batter { width: 22%; }
+.bet-log-col-team { width: 8%; }
+.bet-log-col-strategy { width: 10%; }
+.bet-log-col-book { width: 9%; }
+.bet-log-col-odds { width: 7%; }
+.bet-log-col-units { width: 7%; }
+.bet-log-col-stake { width: 9%; }
+.bet-log-col-status { width: 9%; }
+.bet-log-col-result { width: 8%; }
+.bet-log-col-pl { width: 7%; }
+.bet-log-col-action { width: 4%; }
+
+.bet-log-table-card th,
+.bet-log-table-card td {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.bet-log-table-card .player-identity {
+  min-width: 0;
+}
+
+.bet-log-table-card .status-badge {
+  max-width: 100%;
+}
+
+.row-action-column,
+.row-action-cell {
+  width: 48px;
+  text-align: center;
+}
+
+.row-action-cell .row-action-button {
+  margin: 0 auto;
 }
 
 .pick-card {
@@ -3418,7 +3466,7 @@ input[type='range']::-moz-range-thumb {
     flex-direction: column;
   }
 
-  .bet-log-date-controls select {
+  .bet-log-date-input {
     width: 100%;
   }
 
