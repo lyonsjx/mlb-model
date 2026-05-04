@@ -66,6 +66,20 @@ function dedupePickRows(rows: PickRow[]) {
   })
 }
 
+function hasAnyPickPayload(payload: {
+  rows?: PickRow[]
+  watchlist_rows?: PickRow[]
+  radar_bet_rows?: PickRow[]
+  radar_rows?: PickRadarRow[]
+}) {
+  return Boolean(
+    payload.rows?.length ||
+      payload.watchlist_rows?.length ||
+      payload.radar_bet_rows?.length ||
+      payload.radar_rows?.length,
+  )
+}
+
 function pipelineStatusLabel(status: PipelineJob['status']) {
   if (status === 'running') return 'Running'
   if (status === 'complete') return 'Complete'
@@ -173,8 +187,9 @@ function App() {
     return payload as AuthStatus
   }
 
-  async function loadDashboard(options: { showFullScreen?: boolean } = {}) {
+  async function loadDashboard(options: { showFullScreen?: boolean; preservePicksOnEmpty?: boolean } = {}) {
     const showFullScreen = options.showFullScreen ?? !overview
+    const preservePicksOnEmpty = options.preservePicksOnEmpty ?? false
     if (showFullScreen) {
       setIsLoading(true)
     } else {
@@ -281,10 +296,14 @@ function App() {
       setPipelineStatus(await statusResponse.json())
 
       const recommendedPicksPayload = await recommendedPicksResponse.json()
-      setRecommendedPicks(recommendedPicksPayload.rows ?? [])
-      setWatchlistPicks(recommendedPicksPayload.watchlist_rows ?? [])
-      setRadarBetPicks(recommendedPicksPayload.radar_bet_rows ?? [])
-      setPickRadarRows(recommendedPicksPayload.radar_rows ?? [])
+      const preserveCurrentPicks =
+        preservePicksOnEmpty && !hasAnyPickPayload(recommendedPicksPayload)
+      if (!preserveCurrentPicks) {
+        setRecommendedPicks(recommendedPicksPayload.rows ?? [])
+        setWatchlistPicks(recommendedPicksPayload.watchlist_rows ?? [])
+        setRadarBetPicks(recommendedPicksPayload.radar_bet_rows ?? [])
+        setPickRadarRows(recommendedPicksPayload.radar_rows ?? [])
+      }
 
       const betLogPayload = await betLogResponse.json()
       setBetRows(betLogPayload.rows ?? [])
@@ -404,7 +423,7 @@ function App() {
       if (guard.isLoading || guard.isRefreshing || guard.isRunningPipeline) return
       if (focusedElementIsEditable()) return
       if (['bet-tracking', 'bankroll', 'settings'].includes(guard.activePage)) return
-      void loadDashboard({ showFullScreen: false })
+      void loadDashboard({ showFullScreen: false, preservePicksOnEmpty: true })
     }
 
     const refreshWhenVisible = () => {
