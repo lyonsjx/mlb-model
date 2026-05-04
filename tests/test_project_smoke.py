@@ -150,6 +150,18 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertIn("bet_log_csv", mutable_keys)
         self.assertIn("bankroll_settings_json", mutable_keys)
 
+    def test_dashboard_artifact_sync_treats_run_log_as_optional(self):
+        self.assertFalse(sync_dashboard_artifacts.is_required_artifact("run_if_ready_log_csv"))
+        self.assertTrue(sync_dashboard_artifacts.is_required_artifact("recommended_picks_csv"))
+
+        summary = sync_dashboard_artifacts.format_optional_artifact_summary(
+            ["run_if_ready_log_csv"]
+        )
+
+        self.assertIn("Optional artifacts unavailable", summary)
+        self.assertIn("run_if_ready_log_csv", summary)
+        self.assertNotIn("Missing", summary)
+
     def test_weekly_model_retrain_scheduler_due_window(self):
         monday_after_schedule = datetime(2026, 5, 4, 9, 16, tzinfo=ZoneInfo("America/Toronto"))
         monday_before_schedule = datetime(2026, 5, 4, 9, 14, tzinfo=ZoneInfo("America/Toronto"))

@@ -56,10 +56,37 @@ ARTIFACTS = [
     ("run_if_ready_log_csv", "csv", LOGS_PATH / "run_if_ready_log.csv"),
 ]
 
+REQUIRED_ARTIFACT_KEYS = {
+    "recommended_picks_csv",
+    "recommended_picks_md",
+    "daily_card_md",
+    "sgo_quality_md",
+    "edge_report_csv",
+    "lineup_coverage_csv",
+    "lineup_coverage_md",
+}
+
 MUTABLE_USER_STATE_ARTIFACTS = [
     ("bet_log_csv", "csv", DATA_PATH / "bet_log.csv"),
     ("bankroll_settings_json", "json", CONFIG_PATH / "bankroll_settings.json"),
 ]
+
+
+def is_required_artifact(artifact_key):
+    return artifact_key in REQUIRED_ARTIFACT_KEYS
+
+
+def format_optional_artifact_summary(artifact_keys):
+    if not artifact_keys:
+        return ""
+
+    preview_limit = 8
+    preview = ", ".join(artifact_keys[:preview_limit])
+    remaining_count = len(artifact_keys) - preview_limit
+    if remaining_count > 0:
+        preview = f"{preview}, and {remaining_count} more"
+
+    return f"Optional artifacts unavailable for this run: {len(artifact_keys)} ({preview})."
 
 
 def sync_dashboard_artifacts(include_user_state=False):
@@ -71,7 +98,8 @@ def sync_dashboard_artifacts(include_user_state=False):
     overwrite artifact-backed user data with stale local files.
     """
     saved_count = 0
-    missing_count = 0
+    required_missing = []
+    optional_unavailable = []
     artifacts = [*ARTIFACTS]
 
     if include_user_state:
@@ -84,9 +112,11 @@ def sync_dashboard_artifacts(include_user_state=False):
         if upsert_artifact_file(artifact_key, artifact_type, path):
             saved_count += 1
             print(f"Saved {artifact_key}: {path}")
+        elif is_required_artifact(artifact_key):
+            required_missing.append(artifact_key)
+            print(f"Missing required {artifact_key}: {path}")
         else:
-            missing_count += 1
-            print(f"Missing {artifact_key}: {path}")
+            optional_unavailable.append(artifact_key)
 
     if PRODUCTION_MODEL_PATH.exists():
         artifact_result = persist_production_model_artifact(PRODUCTION_MODEL_PATH)
@@ -96,10 +126,19 @@ def sync_dashboard_artifacts(include_user_state=False):
             f"{PRODUCTION_MODEL_PATH} ({artifact_result['size_bytes']} bytes)"
         )
     else:
-        missing_count += 1
+        required_missing.append("production_model_joblib")
         print(f"Missing production_model_joblib: {PRODUCTION_MODEL_PATH}")
 
-    print(f"Dashboard artifact sync complete. Saved: {saved_count}. Missing: {missing_count}.")
+    optional_summary = format_optional_artifact_summary(optional_unavailable)
+    if optional_summary:
+        print(optional_summary)
+
+    print(
+        "Dashboard artifact sync complete. "
+        f"Saved: {saved_count}. "
+        f"Required missing: {len(required_missing)}. "
+        f"Optional unavailable: {len(optional_unavailable)}."
+    )
 
 
 if __name__ == "__main__":
