@@ -35,6 +35,14 @@ REPORT_COLUMNS = [
     "batter_name",
     "team",
     "opponent",
+    "is_home_batter",
+    "is_day_game",
+    "venue_elevation_ft",
+    "temperature_f",
+    "wind_speed_mph",
+    "wind_text",
+    "weather_condition",
+    "roof_type",
     "batting_order",
     "opposing_starting_pitcher_name",
     "batter_stand",
@@ -244,6 +252,33 @@ def predict_batter_hit_probabilities(prediction_date):
         d.lineup_status,
         d.team,
         d.opponent,
+        CASE
+            WHEN gc.home_team IS NULL THEN NULL
+            WHEN d.team = gc.home_team THEN 1
+            ELSE 0
+        END AS is_home_batter,
+        gc.is_day_game,
+        gc.is_night_game,
+        gc.venue_elevation_ft,
+        gc.venue_azimuth_angle,
+        gc.roof_is_open,
+        gc.roof_is_dome,
+        gc.roof_is_retractable,
+        gc.turf_is_grass,
+        gc.turf_is_artificial,
+        gc.left_line_ft,
+        gc.left_center_ft,
+        gc.center_ft,
+        gc.right_center_ft,
+        gc.right_line_ft,
+        gc.temperature_f,
+        gc.wind_speed_mph,
+        gc.wind_out_to_field,
+        gc.wind_in_from_field,
+        gc.wind_crossfield,
+        gc.wind_text,
+        gc.weather_condition,
+        gc.roof_type,
         d.batter_id,
         d.batter_name,
         d.batting_order,
@@ -420,6 +455,8 @@ def predict_batter_hit_probabilities(prediction_date):
         ps.pitcher_split_avg_exit_velocity_allowed_before,
         ps.pitcher_split_avg_launch_angle_allowed_before
     FROM daily_lineups d
+    LEFT JOIN game_context_features gc
+        ON d.game_pk = gc.game_pk
     LEFT JOIN latest_batter_features b
         ON d.batter_id = b.player_id
     LEFT JOIN latest_pitcher_features p

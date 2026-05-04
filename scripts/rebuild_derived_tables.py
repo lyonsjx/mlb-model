@@ -37,6 +37,7 @@ scripts_to_run = [
     "scripts/create_pitcher_results_table.py",
     "scripts/create_pitcher_results_view.py",
     "scripts/create_pitcher_rolling_features.py",
+    "scripts/import_game_context.py",
     "scripts/create_batter_hit_matchup_training.py",
     "scripts/create_batter_pitcher_split_features.py",
     "scripts/check_database_status.py",

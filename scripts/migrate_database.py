@@ -123,6 +123,55 @@ MIGRATIONS = [
         ON dashboard_alerts (is_read);
         """,
     ),
+    (
+        "20260503_001_game_context_features",
+        """
+        CREATE TABLE IF NOT EXISTS game_context_features (
+            game_pk BIGINT PRIMARY KEY,
+            game_date DATE,
+            game_datetime_utc TEXT,
+            day_night TEXT,
+            is_day_game INTEGER,
+            is_night_game INTEGER,
+            away_team TEXT,
+            home_team TEXT,
+            venue_id BIGINT,
+            venue_name TEXT,
+            venue_city TEXT,
+            venue_state TEXT,
+            venue_latitude DOUBLE PRECISION,
+            venue_longitude DOUBLE PRECISION,
+            venue_elevation_ft DOUBLE PRECISION,
+            venue_azimuth_angle DOUBLE PRECISION,
+            roof_type TEXT,
+            roof_is_open INTEGER,
+            roof_is_dome INTEGER,
+            roof_is_retractable INTEGER,
+            turf_type TEXT,
+            turf_is_grass INTEGER,
+            turf_is_artificial INTEGER,
+            left_line_ft DOUBLE PRECISION,
+            left_center_ft DOUBLE PRECISION,
+            center_ft DOUBLE PRECISION,
+            right_center_ft DOUBLE PRECISION,
+            right_line_ft DOUBLE PRECISION,
+            weather_condition TEXT,
+            temperature_f DOUBLE PRECISION,
+            wind_text TEXT,
+            wind_speed_mph DOUBLE PRECISION,
+            wind_out_to_field INTEGER,
+            wind_in_from_field INTEGER,
+            wind_crossfield INTEGER,
+            imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_game_context_features_date
+        ON game_context_features (game_date);
+
+        CREATE INDEX IF NOT EXISTS idx_game_context_features_home_team
+        ON game_context_features (home_team);
+        """,
+    ),
 ]
 
 

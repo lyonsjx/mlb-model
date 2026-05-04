@@ -77,7 +77,17 @@ def run_daily_predictions_with_sgo_odds(prediction_date, include_live_odds, min_
     )
 
     run_step(
-        "2. Generate calibrated batter hit predictions",
+        "2. Import today's park and weather context",
+        [
+            python_executable,
+            "scripts/import_game_context.py",
+            "--date",
+            prediction_date,
+        ],
+    )
+
+    run_step(
+        "3. Generate calibrated batter hit predictions",
         [
             python_executable,
             "scripts/predict_batter_hit_probs.py",
@@ -101,12 +111,12 @@ def run_daily_predictions_with_sgo_odds(prediction_date, include_live_odds, min_
     import_odds_command.append("--write-snapshot")
 
     run_step(
-        "3. Import SportsGameOdds batter hit odds",
+        "4. Import SportsGameOdds batter hit odds",
         import_odds_command,
     )
 
     run_step(
-        "4. Join predictions to over 0.5 hit odds and calculate edge",
+        "5. Join predictions to over 0.5 hit odds and calculate edge",
         [
             python_executable,
             "scripts/add_odds_to_batter_hit_predictions.py",
@@ -118,7 +128,7 @@ def run_daily_predictions_with_sgo_odds(prediction_date, include_live_odds, min_
     )
 
     run_step(
-        "5. Create daily batter hit card",
+        "6. Create daily batter hit card",
         [
             python_executable,
             "scripts/create_daily_batter_hit_card.py",
@@ -129,7 +139,7 @@ def run_daily_predictions_with_sgo_odds(prediction_date, include_live_odds, min_
         ],
     )
     run_step(
-        "6. Create recommended batter hit picks",
+        "7. Create recommended batter hit picks",
         [
             python_executable,
             "scripts/create_recommended_batter_hit_picks.py",
@@ -148,7 +158,7 @@ def run_daily_predictions_with_sgo_odds(prediction_date, include_live_odds, min_
 
     print()
     print("=" * 100)
-    print("7. Update latest report shortcuts")
+    print("8. Update latest report shortcuts")
     print("=" * 100)
 
     copy_latest_report(

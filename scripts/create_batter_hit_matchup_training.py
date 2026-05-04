@@ -86,6 +86,32 @@ SELECT
     b.full_name AS batter_name,
     b.team,
     b.opponent,
+    gc.away_team,
+    gc.home_team,
+    CASE
+        WHEN gc.home_team IS NULL THEN NULL
+        WHEN b.team = gc.home_team THEN 1
+        ELSE 0
+    END AS is_home_batter,
+    gc.is_day_game,
+    gc.is_night_game,
+    gc.venue_elevation_ft,
+    gc.venue_azimuth_angle,
+    gc.roof_is_open,
+    gc.roof_is_dome,
+    gc.roof_is_retractable,
+    gc.turf_is_grass,
+    gc.turf_is_artificial,
+    gc.left_line_ft,
+    gc.left_center_ft,
+    gc.center_ft,
+    gc.right_center_ft,
+    gc.right_line_ft,
+    gc.temperature_f,
+    gc.wind_speed_mph,
+    gc.wind_out_to_field,
+    gc.wind_in_from_field,
+    gc.wind_crossfield,
 
     sp.starting_pitcher_id AS opposing_starting_pitcher_id,
     sp.starting_pitcher_name AS opposing_starting_pitcher_name,
@@ -173,6 +199,8 @@ SELECT
 
     b.target_had_hit
 FROM batter_rolling_features b
+LEFT JOIN game_context_features gc
+    ON b.game_pk = gc.game_pk
 LEFT JOIN starting_pitchers sp
     ON b.game_pk = sp.game_pk
     AND b.opponent = sp.pitcher_team
