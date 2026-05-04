@@ -145,6 +145,13 @@ The full daily path is:
 
 The latest dashboard files are written under `reports/latest_*`.
 
+## Model Goals
+
+The current model-quality targets are tracked in
+[`docs/model_performance_targets.md`](docs/model_performance_targets.md). The
+near-term broad-model goal is roughly 63% holdout accuracy with Brier score below
+0.230, while keeping calibration and betting-filter quality healthy.
+
 ## Scheduled Automation
 
 Two `launchd` jobs are the canonical automation path:
