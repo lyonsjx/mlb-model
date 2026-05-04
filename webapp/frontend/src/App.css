@@ -2254,6 +2254,10 @@ h3 {
   z-index: 1;
 }
 
+.pa-flow-item:hover {
+  cursor: default;
+}
+
 .pa-flow-item strong {
   align-items: center;
   background: #f3f7fb;
@@ -2264,6 +2268,7 @@ h3 {
   font-size: 1.18rem;
   height: 66px;
   justify-content: center;
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
   width: 66px;
 }
 
@@ -2288,6 +2293,17 @@ h3 {
 .pa-flow-item.hit small {
   color: var(--green);
   font-weight: 800;
+}
+
+.pa-flow-item.active strong {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.13);
+  transform: translateY(-2px);
+}
+
+.pa-flow-item.active.hit strong {
+  border-color: var(--green);
+  box-shadow: 0 0 0 5px rgba(18, 183, 106, 0.16);
 }
 
 .pa-empty-state {
@@ -2459,31 +2475,56 @@ h3 {
 
 .spray-dimension-label {
   fill: #ffffff;
-  font-size: 5.8px;
+  font-size: 5.4px;
   font-weight: 800;
   paint-order: stroke;
-  stroke: #0b7046;
+  stroke: rgba(5, 83, 54, 0.82);
   stroke-linejoin: round;
-  stroke-width: 1.5px;
+  stroke-width: 1px;
+}
+
+.spray-point-halo {
+  fill: rgba(255, 255, 255, 0.94);
+  stroke: rgba(15, 23, 42, 0.16);
+  stroke-width: 0.5;
+}
+
+.spray-point-group {
+  cursor: pointer;
+  outline: none;
 }
 
 .spray-point {
-  stroke-width: 0.9;
+  stroke-width: 1.1;
+  transition: r 140ms ease, stroke-width 140ms ease;
 }
 
 .spray-point.hit {
-  fill: #087f4d;
+  fill: #00a65a;
   stroke: #ffffff;
 }
 
 .spray-point.out {
-  fill: #cbd5e1;
-  stroke: #667085;
+  fill: #475467;
+  stroke: #ffffff;
 }
 
 .spray-point-label {
-  font-size: 3px;
+  font-size: 4px;
   font-weight: 900;
+  pointer-events: none;
+}
+
+.spray-point-group.active .spray-point-halo,
+.spray-point-group:focus .spray-point-halo {
+  fill: rgba(255, 255, 255, 1);
+  stroke: rgba(37, 99, 235, 0.55);
+  stroke-width: 1;
+}
+
+.spray-point-group.active .spray-point,
+.spray-point-group:focus .spray-point {
+  stroke-width: 1.5;
 }
 
 .spray-point-label.hit {
@@ -2491,7 +2532,7 @@ h3 {
 }
 
 .spray-point-label.out {
-  fill: #344054;
+  fill: #ffffff;
 }
 
 .spray-empty {
@@ -2584,6 +2625,7 @@ h3 {
   grid-template-columns: 52px 54px minmax(0, 1fr) 100px 80px;
   min-height: 72px;
   padding: 14px 18px;
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .at-bat-row:first-child {
@@ -2603,6 +2645,18 @@ h3 {
 
 .at-bat-row.hit:last-child {
   border-bottom: 1px solid #abefc6;
+}
+
+.at-bat-row.active {
+  background: linear-gradient(90deg, rgba(239, 246, 255, 0.96), #ffffff);
+  border-color: #93c5fd;
+  box-shadow: inset 4px 0 0 #2563eb;
+}
+
+.at-bat-row.hit.active {
+  background: linear-gradient(90deg, rgba(236, 253, 243, 0.98), #ffffff);
+  border-color: #75e0a7;
+  box-shadow: inset 4px 0 0 var(--green);
 }
 
 .at-bat-row span {

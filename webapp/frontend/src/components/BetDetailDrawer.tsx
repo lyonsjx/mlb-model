@@ -69,6 +69,14 @@ function compactInning(value?: string | number | null) {
   return ordinalInning(inning).replace(' Inning', '')
 }
 
+function isSamePlateAppearance(
+  left?: string | number | null,
+  right?: string | number | null,
+) {
+  if (left === null || left === undefined || right === null || right === undefined) return false
+  return String(left) === String(right)
+}
+
 const TEAM_STADIUM_KEYS: Record<string, string> = {
   AZ: 'diamondbacks',
   ARI: 'diamondbacks',
@@ -128,11 +136,11 @@ const SAVANT_BASES = [
   },
 ]
 const SPRAY_DIMENSION_LABELS = {
-  leftLine: { x: 34.69, y: 112.69, anchor: 'start' as const },
-  leftCenter: { x: 60.1, y: 45.6, anchor: 'middle' as const },
-  center: { x: 130.7, y: 32.2, anchor: 'middle' as const },
-  rightCenter: { x: 176, y: 52.3, anchor: 'middle' as const },
-  rightLine: { x: 214.75, y: 112.98, anchor: 'end' as const },
+  leftLine: { x: 36, y: 112, anchor: 'middle' as const },
+  leftCenter: { x: 61, y: 45, anchor: 'middle' as const },
+  center: { x: 129, y: 31, anchor: 'middle' as const },
+  rightCenter: { x: 174, y: 52, anchor: 'middle' as const },
+  rightLine: { x: 213, y: 113, anchor: 'middle' as const },
 }
 
 function toDimension(value?: string | number | null, fallback = 0) {
@@ -189,8 +197,12 @@ function average(values: Array<number | null | undefined>) {
 
 function SprayChart({
   story,
+  activePlateAppearanceIndex,
+  onActivePlateAppearanceChange,
 }: {
   story: BatterGameStoryPayload | null
+  activePlateAppearanceIndex?: string | number | null
+  onActivePlateAppearanceChange?: (plateAppearanceIndex: string | number | null) => void
 }) {
   const points = story?.spray_points ?? []
   const plateAppearances = story?.plate_appearances ?? []
@@ -208,6 +220,13 @@ function SprayChart({
     () => `spray-field-${String(story?.game_pk || 'generic').replace(/[^a-zA-Z0-9_-]/g, '')}`,
     [story?.game_pk],
   )
+  const dimensionLabels = [
+    { key: 'leftLine', value: field.dimensions.leftLine },
+    { key: 'leftCenter', value: field.dimensions.leftCenter },
+    { key: 'center', value: field.dimensions.center },
+    { key: 'rightCenter', value: field.dimensions.rightCenter },
+    { key: 'rightLine', value: field.dimensions.rightLine },
+  ] as const
 
   return (
     <div className="spray-analysis-card" aria-label="Batted ball spray chart">
@@ -241,18 +260,39 @@ function SprayChart({
             />
           ))}
           <polygon points={SAVANT_HOME_PLATE_POINTS} className="spray-home-plate" />
-          <text x={SPRAY_DIMENSION_LABELS.leftLine.x} y={SPRAY_DIMENSION_LABELS.leftLine.y} textAnchor={SPRAY_DIMENSION_LABELS.leftLine.anchor} className="spray-dimension-label">{Math.round(field.dimensions.leftLine)}</text>
-          <text x={SPRAY_DIMENSION_LABELS.leftCenter.x} y={SPRAY_DIMENSION_LABELS.leftCenter.y} textAnchor={SPRAY_DIMENSION_LABELS.leftCenter.anchor} className="spray-dimension-label">{Math.round(field.dimensions.leftCenter)}</text>
-          <text x={SPRAY_DIMENSION_LABELS.center.x} y={SPRAY_DIMENSION_LABELS.center.y} textAnchor={SPRAY_DIMENSION_LABELS.center.anchor} className="spray-dimension-label">{Math.round(field.dimensions.center)}</text>
-          <text x={SPRAY_DIMENSION_LABELS.rightCenter.x} y={SPRAY_DIMENSION_LABELS.rightCenter.y} textAnchor={SPRAY_DIMENSION_LABELS.rightCenter.anchor} className="spray-dimension-label">{Math.round(field.dimensions.rightCenter)}</text>
-          <text x={SPRAY_DIMENSION_LABELS.rightLine.x} y={SPRAY_DIMENSION_LABELS.rightLine.y} textAnchor={SPRAY_DIMENSION_LABELS.rightLine.anchor} className="spray-dimension-label">{Math.round(field.dimensions.rightLine)}</text>
+          {dimensionLabels.map(({ key, value }) => {
+            const label = SPRAY_DIMENSION_LABELS[key]
+            return (
+              <text
+                key={key}
+                x={label.x}
+                y={label.y}
+                textAnchor={label.anchor}
+                className="spray-dimension-label"
+              >
+                {Math.round(value)}
+              </text>
+            )
+          })}
           {points.length ? (
             points.map((point) => {
               const { x, y } = sprayPosition(point)
+              const pointClassName = point.is_hit ? 'hit' : 'out'
+              const isActive = isSamePlateAppearance(point.index, activePlateAppearanceIndex)
+              const pointRadius = isActive ? (point.is_hit ? 5 : 4.7) : (point.is_hit ? 4.1 : 3.8)
               return (
-                <g key={`${point.index}-${point.hc_x}-${point.hc_y}`}>
-                  <circle cx={x} cy={y} r={point.is_hit ? 2.7 : 2.3} className={point.is_hit ? 'spray-point hit' : 'spray-point out'} />
-                  <text x={x} y={y + 1.2} textAnchor="middle" className={point.is_hit ? 'spray-point-label hit' : 'spray-point-label out'}>
+                <g
+                  key={`${point.index}-${point.hc_x}-${point.hc_y}`}
+                  className={isActive ? 'spray-point-group active' : 'spray-point-group'}
+                  onMouseEnter={() => onActivePlateAppearanceChange?.(point.index)}
+                  onMouseLeave={() => onActivePlateAppearanceChange?.(null)}
+                  onFocus={() => onActivePlateAppearanceChange?.(point.index)}
+                  onBlur={() => onActivePlateAppearanceChange?.(null)}
+                  tabIndex={0}
+                >
+                  <circle cx={x} cy={y} r="5.5" className="spray-point-halo" />
+                  <circle cx={x} cy={y} r={pointRadius} className={`spray-point ${pointClassName}`} />
+                  <text x={x} y={y + 1.25} textAnchor="middle" className={`spray-point-label ${pointClassName}`}>
                     {point.index}
                   </text>
                 </g>
@@ -300,11 +340,13 @@ export default function BetDetailDrawer({
 }) {
   const [story, setStory] = useState<BatterGameStoryPayload | null>(null)
   const [isStoryLoading, setIsStoryLoading] = useState(false)
+  const [activePlateAppearanceIndex, setActivePlateAppearanceIndex] = useState<string | number | null>(null)
 
   useEffect(() => {
     if (!bet?.game_date || !bet?.batter_id) {
       setStory(null)
       setIsStoryLoading(false)
+      setActivePlateAppearanceIndex(null)
       return
     }
 
@@ -342,7 +384,10 @@ export default function BetDetailDrawer({
         if (!controller.signal.aborted) setIsStoryLoading(false)
       })
 
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      setActivePlateAppearanceIndex(null)
+    }
   }, [bet])
 
   const modelBet = bet as Partial<PerformanceBetDetail> | null
@@ -427,7 +472,16 @@ export default function BetDetailDrawer({
           <div className="pa-flow-timeline">
             {story?.plate_appearances.length ? (
               story.plate_appearances.map((pa) => (
-                <div className={pa.is_hit ? 'pa-flow-item hit' : 'pa-flow-item'} key={`${pa.index}-${pa.at_bat_number}`}>
+                <div
+                  className={[
+                    'pa-flow-item',
+                    pa.is_hit ? 'hit' : '',
+                    isSamePlateAppearance(pa.index, activePlateAppearanceIndex) ? 'active' : '',
+                  ].filter(Boolean).join(' ')}
+                  key={`${pa.index}-${pa.at_bat_number}`}
+                  onMouseEnter={() => setActivePlateAppearanceIndex(pa.index)}
+                  onMouseLeave={() => setActivePlateAppearanceIndex(null)}
+                >
                   <span>{ordinalInning(pa.inning)}</span>
                   <strong>{pa.abbreviation}</strong>
                   <small>{pa.result}</small>
@@ -438,7 +492,11 @@ export default function BetDetailDrawer({
             )}
           </div>
 
-          <SprayChart story={story} />
+          <SprayChart
+            story={story}
+            activePlateAppearanceIndex={activePlateAppearanceIndex}
+            onActivePlateAppearanceChange={setActivePlateAppearanceIndex}
+          />
 
           <h3 className="at-bat-log-title">At-Bat Log</h3>
           <div className="at-bat-log">
@@ -452,7 +510,16 @@ export default function BetDetailDrawer({
                   <span>LA</span>
                 </div>
                 {story.plate_appearances.map((pa) => (
-                  <div className={pa.is_hit ? 'at-bat-row hit' : 'at-bat-row'} key={`${pa.index}-${pa.event}`}>
+                  <div
+                    className={[
+                      'at-bat-row',
+                      pa.is_hit ? 'hit' : '',
+                      isSamePlateAppearance(pa.index, activePlateAppearanceIndex) ? 'active' : '',
+                    ].filter(Boolean).join(' ')}
+                    key={`${pa.index}-${pa.event}`}
+                    onMouseEnter={() => setActivePlateAppearanceIndex(pa.index)}
+                    onMouseLeave={() => setActivePlateAppearanceIndex(null)}
+                  >
                     <strong className="at-bat-inning">{compactInning(pa.inning)}</strong>
                     <span className={pa.is_hit ? 'at-bat-result-code hit' : 'at-bat-result-code'}>{pa.abbreviation}</span>
                     <div>
