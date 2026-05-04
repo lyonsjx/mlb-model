@@ -18,6 +18,8 @@ DEFAULT_LEAGUE = "MLB"
 DEFAULT_ODD_ID = "batting_hits-PLAYER_ID-game-ou-over"
 DEFAULT_MARKET = "over_hits"
 DEFAULT_USER_AGENT = "mlb-model/1.0 requests"
+DEFAULT_RATE_LIMIT_RETRIES = int(os.getenv("SGO_RATE_LIMIT_RETRIES", "1"))
+DEFAULT_RATE_LIMIT_SLEEP_SECONDS = float(os.getenv("SGO_RATE_LIMIT_SLEEP_SECONDS", "65"))
 
 TEAM_NAME_TO_ABBR = {
     "Arizona Diamondbacks": "ARI",
@@ -313,17 +315,36 @@ def get_all_events(
 
     while True:
         page_count += 1
-        payload = fetch_events(
-            api_key=api_key,
-            league=league,
-            odd_id=odd_id,
-            limit=limit,
-            cursor=cursor,
-            finalized=finalized,
-            odds_available=odds_available,
-            starts_after=starts_after,
-            starts_before=starts_before,
-        )
+        rate_limit_attempt = 0
+
+        while True:
+            try:
+                payload = fetch_events(
+                    api_key=api_key,
+                    league=league,
+                    odd_id=odd_id,
+                    limit=limit,
+                    cursor=cursor,
+                    finalized=finalized,
+                    odds_available=odds_available,
+                    starts_after=starts_after,
+                    starts_before=starts_before,
+                )
+                break
+            except RuntimeError as error:
+                error_text = str(error).lower()
+                is_rate_limited = "http 429" in error_text or "rate limit exceeded" in error_text
+
+                if not is_rate_limited or rate_limit_attempt >= DEFAULT_RATE_LIMIT_RETRIES:
+                    raise
+
+                rate_limit_attempt += 1
+                print(
+                    "SportsGameOdds rate limit hit. "
+                    f"Sleeping {DEFAULT_RATE_LIMIT_SLEEP_SECONDS:g} seconds before retry "
+                    f"{rate_limit_attempt}/{DEFAULT_RATE_LIMIT_RETRIES}."
+                )
+                time.sleep(DEFAULT_RATE_LIMIT_SLEEP_SECONDS)
 
         if payload.get("notice"):
             notices.append(payload.get("notice"))

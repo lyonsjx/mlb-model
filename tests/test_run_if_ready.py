@@ -6,6 +6,7 @@ from scripts.run_if_ready import (
     get_late_odds_refresh_games,
     get_lineup_workflow_games,
     get_newly_complete_games,
+    is_sgo_rate_limit_error,
     should_run_full_workflow,
 )
 
@@ -113,6 +114,31 @@ class RunIfReadyStatefulTriggerTest(unittest.TestCase):
 
         self.assertFalse(should_run)
         self.assertEqual(trigger_type, "NOT_READY")
+
+    def test_sgo_rate_limit_cooldown_skips_workflow(self):
+        df = readiness_df(
+            [
+                {
+                    "game_pk": 1,
+                    "away_batting_order_count": 9,
+                    "home_batting_order_count": 9,
+                    "lineups_posted": True,
+                    "recommended_action": "LINEUPS_POSTED",
+                }
+            ]
+        )
+        state = {"games": {}, "sgo_rate_limited_until_utc": "2999-01-01T00:00:00+00:00"}
+
+        should_run, reason, trigger_type, _, _, _ = should_run_full_workflow(df, state=state)
+
+        self.assertFalse(should_run)
+        self.assertEqual(trigger_type, "SGO_RATE_LIMIT_COOLDOWN")
+        self.assertIn("cooldown", reason)
+
+    def test_sgo_rate_limit_detection_handles_child_output(self):
+        self.assertTrue(is_sgo_rate_limit_error('SportsGameOdds request failed with HTTP 429'))
+        self.assertTrue(is_sgo_rate_limit_error('{"error":"Rate limit exceeded"}'))
+        self.assertFalse(is_sgo_rate_limit_error("Prediction report not found"))
 
 
 if __name__ == "__main__":

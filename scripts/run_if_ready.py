@@ -1,8 +1,9 @@
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import argparse
 import json
+import os
 import subprocess
 import sys
 import urllib.parse
@@ -16,6 +17,18 @@ project_root = Path(__file__).resolve().parents[1]
 MLB_API_BASE_URL = "https://statsapi.mlb.com/api/v1"
 LINEUP_STATE_VERSION = 1
 LATE_ODDS_REFRESH_WINDOW_MINUTES = 90
+SGO_RATE_LIMIT_COOLDOWN_MINUTES = int(os.getenv("SGO_RATE_LIMIT_COOLDOWN_MINUTES", "15"))
+
+
+def is_sgo_rate_limit_error(error_text):
+    """
+    Detects SportsGameOdds rate-limit failures from child-process output.
+    """
+    if not error_text:
+        return False
+
+    normalized_error_text = str(error_text).lower()
+    return "http 429" in normalized_error_text or "rate limit exceeded" in normalized_error_text
 
 
 def fetch_json(url):
@@ -34,6 +47,34 @@ def parse_iso_datetime(value):
         return None
 
     return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def get_sgo_rate_limit_cooldown_until(state, now_dt=None):
+    """
+    Returns the active SportsGameOdds cooldown timestamp, if one is still active.
+    """
+    cooldown_until = parse_iso_datetime(state.get("sgo_rate_limited_until_utc"))
+
+    if cooldown_until is None:
+        return None
+
+    now_dt = now_dt or datetime.now(timezone.utc)
+
+    if cooldown_until <= now_dt:
+        return None
+
+    return cooldown_until
+
+
+def apply_sgo_rate_limit_cooldown(state, checked_at_utc):
+    """
+    Records a short odds cooldown so scheduled refreshes stop retrying immediately.
+    """
+    checked_at_dt = parse_iso_datetime(checked_at_utc) or datetime.now(timezone.utc)
+    cooldown_until = checked_at_dt + timedelta(minutes=SGO_RATE_LIMIT_COOLDOWN_MINUTES)
+    state["sgo_rate_limited_at_utc"] = checked_at_utc
+    state["sgo_rate_limited_until_utc"] = cooldown_until.isoformat()
+    return cooldown_until
 
 
 def get_schedule(game_date):
@@ -349,6 +390,18 @@ def should_run_full_workflow(
         return False, "No MLB games found for this date.", "NO_GAMES", [], [], []
 
     state = state or {"games": {}}
+    cooldown_until = get_sgo_rate_limit_cooldown_until(state)
+
+    if cooldown_until is not None:
+        return (
+            False,
+            f"SportsGameOdds rate-limit cooldown is active until {cooldown_until.isoformat()}.",
+            "SGO_RATE_LIMIT_COOLDOWN",
+            [],
+            [],
+            [],
+        )
+
     newly_complete_games = get_newly_complete_games(readiness_df, state)
     lineup_workflow_games = get_lineup_workflow_games(readiness_df, state)
     late_odds_refresh_games = get_late_odds_refresh_games(readiness_df, state)
@@ -431,11 +484,26 @@ def run_script(script_path, prediction_date, extra_args=None):
     print(f"Running {script_path} for {prediction_date}")
     print("=" * 100)
 
-    subprocess.run(
+    result = subprocess.run(
         command,
         cwd=project_root,
-        check=True,
+        text=True,
+        capture_output=True,
     )
+
+    if result.stdout:
+        print(result.stdout, end="")
+
+    if result.stderr:
+        print(result.stderr, end="", file=sys.stderr)
+
+    if result.returncode != 0:
+        raise subprocess.CalledProcessError(
+            result.returncode,
+            command,
+            output=result.stdout,
+            stderr=result.stderr,
+        )
 
     print()
 
@@ -634,7 +702,43 @@ def run_if_ready(game_date, force):
         run_script("scripts/run_daily_predictions_with_sgo_odds.py", game_date, extra_args=["--skip-db-update"])
     except subprocess.CalledProcessError as error:
         workflow_completed_at_utc = datetime.now(timezone.utc).isoformat()
+        error_output = "\n".join(
+            part for part in [str(error), error.output or "", error.stderr or ""] if part
+        )
         error_message = f"{error.cmd} exited with code {error.returncode}"
+
+        if is_sgo_rate_limit_error(error_output):
+            cooldown_until = apply_sgo_rate_limit_cooldown(
+                state=state,
+                checked_at_utc=workflow_completed_at_utc,
+            )
+
+            print("Pick refresh status: DEFERRED")
+            print("SportsGameOdds rate limit hit. The next refresh will wait before trying again.")
+            print(f"Cooldown until: {cooldown_until.isoformat()}")
+            print(error_message)
+
+            append_run_log(
+                game_date=game_date,
+                decision=decision,
+                reason=reason,
+                readiness_df=readiness_df,
+                trigger_type=trigger_type,
+                newly_complete_games=newly_complete_games,
+                lineup_workflow_games=lineup_workflow_games,
+                late_odds_refresh_games=late_odds_refresh_games,
+                workflow_status="rate_limited",
+                workflow_completed_at_utc=workflow_completed_at_utc,
+                workflow_error=f"SportsGameOdds rate limit. Cooldown until {cooldown_until.isoformat()}",
+            )
+            save_lineup_state(
+                game_date=game_date,
+                readiness_df=readiness_df,
+                state=state,
+                checked_at_utc=workflow_completed_at_utc,
+            )
+            sync_dashboard_artifacts()
+            return
 
         print("Pick refresh status: FAILED")
         print(error_message)
