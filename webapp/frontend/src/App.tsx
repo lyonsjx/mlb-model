@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, Database, Download, Play, RefreshCw, UploadCloud } from 'lucide-react'
+import { Activity, Brain, Database, Download, Play, RefreshCw, UploadCloud } from 'lucide-react'
 import Sidebar from './components/Sidebar'
 import PageHeader from './components/PageHeader'
 import DataFreshnessPanel from './components/DataFreshnessPanel'
@@ -565,6 +565,26 @@ function App() {
                     {runningPipelineEndpoint === '/api/pipeline/run-daily-update'
                       ? 'Running results update...'
                       : 'Update results'}
+                  </button>
+
+                  <button
+                    className="secondary-button"
+                    onClick={() =>
+                      runPipelineCommand('/api/pipeline/run-weekly-model-retrain', 'Weekly model retrain complete.')
+                    }
+                    disabled={isRunningPipeline}
+                  >
+                    <Brain
+                      className={
+                        runningPipelineEndpoint === '/api/pipeline/run-weekly-model-retrain'
+                          ? 'spin-icon-small'
+                          : undefined
+                      }
+                      size={16}
+                    />
+                    {runningPipelineEndpoint === '/api/pipeline/run-weekly-model-retrain'
+                      ? 'Retraining model...'
+                      : 'Weekly retrain'}
                   </button>
 
                   <button

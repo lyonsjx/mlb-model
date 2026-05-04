@@ -1,6 +1,7 @@
 from pathlib import Path
 import argparse
 import sys
+from datetime import datetime, timezone
 
 import joblib
 import pandas as pd
@@ -28,6 +29,11 @@ parser.add_argument(
     choices=["hist_gradient_boosting", "logistic_regression"],
     default="hist_gradient_boosting",
     help="Production model family. Defaults to hist_gradient_boosting based on the model-family backtest.",
+)
+parser.add_argument(
+    "--model-path",
+    default=None,
+    help="Optional output path for the trained model bundle. Defaults to the production model path.",
 )
 args = parser.parse_args()
 
@@ -590,14 +596,56 @@ print("Calibrated classification report")
 print("=" * 60)
 print(classification_report(y_test, calibrated_predictions))
 
-output_path = models_dir / "batter_hit_combined_matchup_logistic_regression.joblib"
+print("Training production model on all available completed rows")
+print("=" * 60)
+production_model = build_model(args.model_family)
+production_model.fit(X, y)
+
+if args.model_family == "hist_gradient_boosting":
+    production_calibrated_model = production_model
+else:
+    production_calibrated_model = CalibratedClassifierCV(
+        estimator=build_model(args.model_family),
+        method="sigmoid",
+        cv=5,
+    )
+    production_calibrated_model.fit(X, y)
+
+print(f"Production training rows: {len(df)}")
+print(f"Production training date range: {df['game_date'].min()} to {df['game_date'].max()}")
+print()
+
+output_path = Path(args.model_path) if args.model_path else models_dir / "batter_hit_combined_matchup_logistic_regression.joblib"
+output_path.parent.mkdir(parents=True, exist_ok=True)
+
+metadata = {
+    "trained_at_utc": datetime.now(timezone.utc).isoformat(),
+    "model_family": args.model_family,
+    "training_row_count": int(len(df)),
+    "training_min_game_date": str(df["game_date"].min()),
+    "training_max_game_date": str(df["game_date"].max()),
+    "holdout_row_count": int(len(test_df)),
+    "holdout_min_game_date": str(test_df["game_date"].min()),
+    "holdout_max_game_date": str(test_df["game_date"].max()),
+    "baseline_accuracy": float(baseline_accuracy),
+    "baseline_brier_score": float(baseline_brier),
+    "baseline_log_loss": float(baseline_loss),
+    "holdout_accuracy": float(accuracy),
+    "holdout_brier_score": float(brier),
+    "holdout_log_loss": float(loss),
+    "holdout_calibrated_accuracy": float(calibrated_accuracy),
+    "holdout_calibrated_brier_score": float(calibrated_brier),
+    "holdout_calibrated_log_loss": float(calibrated_loss),
+}
+
 joblib.dump(
     {
-        "model": model,
-        "calibrated_model": calibrated_model,
+        "model": production_model,
+        "calibrated_model": production_calibrated_model,
         "feature_columns": feature_columns,
         "target_column": target_column,
         "model_family": args.model_family,
+        "metadata": metadata,
     },
     output_path,
 )

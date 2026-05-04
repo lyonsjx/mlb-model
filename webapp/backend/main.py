@@ -85,6 +85,8 @@ LATEST_FILES = {
     "recommendation_threshold_tuning_csv": REPORTS_PATH / "recommendation_threshold_tuning.csv",
     "odds_quality_timing_audit_md": REPORTS_PATH / "latest_odds_quality_timing_audit.md",
     "odds_quality_timing_audit_csv": REPORTS_PATH / "odds_quality_timing_audit.csv",
+    "weekly_model_retrain_md": REPORTS_PATH / "latest_weekly_model_retrain.md",
+    "weekly_model_retrain_history_csv": REPORTS_PATH / "weekly_model_retrain_history.csv",
     "pa_adjusted_model_backtest_md": REPORTS_PATH / "latest_plate_appearance_adjusted_model_backtest.md",
     "pa_adjusted_model_backtest_csv": REPORTS_PATH / "plate_appearance_adjusted_model_backtest.csv",
     "model_family_comparison_md": REPORTS_PATH / "latest_batter_hit_model_family_comparison.md",
@@ -3183,6 +3185,8 @@ def file_status(request: Request = None):
         "model_quality_summary_csv": LATEST_FILES["model_quality_summary_csv"],
         "feature_group_backtest_md": LATEST_FILES["feature_group_backtest_md"],
         "feature_group_backtest_csv": LATEST_FILES["feature_group_backtest_csv"],
+        "weekly_model_retrain_md": LATEST_FILES["weekly_model_retrain_md"],
+        "weekly_model_retrain_history_csv": LATEST_FILES["weekly_model_retrain_history_csv"],
         "lineup_coverage_csv": LATEST_FILES["lineup_coverage_csv"],
         "bet_log_csv": user_bet_log_path(username),
         "bankroll_settings_json": user_bankroll_settings_path(username),
@@ -3728,6 +3732,23 @@ def run_daily_update():
     }
 
 
+@app.post("/api/pipeline/run-weekly-model-retrain")
+def run_weekly_model_retrain(force: bool = False):
+    extra_args = ["--force"] if force else []
+    job = start_pipeline_job(
+        "Weekly model retrain",
+        "scripts/run_weekly_model_retrain.py",
+        extra_args,
+        {"force": force},
+    )
+
+    return {
+        "status": "started",
+        "force": force,
+        "job": job,
+    }
+
+
 @app.post("/api/pipeline/run-migrations")
 def run_migrations():
     job = start_pipeline_job(
@@ -3813,6 +3834,7 @@ def report_markdown(report_name: str):
         "high-confidence-calibration": LATEST_FILES["high_confidence_calibration_md"],
         "threshold-tuning": LATEST_FILES["recommendation_threshold_tuning_md"],
         "odds-quality-timing": LATEST_FILES["odds_quality_timing_audit_md"],
+        "weekly-model-retrain": LATEST_FILES["weekly_model_retrain_md"],
         "pa-adjusted-model": LATEST_FILES["pa_adjusted_model_backtest_md"],
         "model-family-comparison": LATEST_FILES["model_family_comparison_md"],
         "feature-audit": LATEST_FILES["feature_audit_md"],
