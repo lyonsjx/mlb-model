@@ -88,7 +88,7 @@ Build the production matchup training table for all available game rows:
 Compare the model against sportsbook implied probability and model/market blends:
 
 ```bash
-.venv/bin/python scripts/backtest_model_market_blends.py
+.venv/bin/python scripts/backtest_model_market_blends.py --include-live-odds
 ```
 
 Backtest the historical SportsGameOdds pull against settled batter outcomes with

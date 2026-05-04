@@ -3,8 +3,10 @@ import unittest
 import pandas as pd
 
 from scripts.backtest_model_market_blends import (
+    build_blend_weight_validation_summary,
     best_edge_rows,
     blend_probability,
+    choose_probability_weight,
     optimize_blend_weight,
     prepare_backtest_rows,
     summarize_betting_strategy,
@@ -39,6 +41,23 @@ class ModelMarketBlendTest(unittest.TestCase):
         self.assertAlmostEqual(rows.iloc[0]["model_probability"], 0.62)
         self.assertAlmostEqual(rows.iloc[0]["market_probability"], 0.55)
 
+    def test_prepare_backtest_rows_accepts_historical_rows(self):
+        df = pd.DataFrame(
+            {
+                "game_date": ["2026-05-01"],
+                "actual_hit": [1],
+                "unit_profit": [1.2],
+                "model_probability": [0.62],
+                "market_probability": [0.55],
+            }
+        )
+
+        rows = prepare_backtest_rows(df)
+
+        self.assertEqual(rows.iloc[0]["evaluation_date"].date().isoformat(), "2026-05-01")
+        self.assertAlmostEqual(rows.iloc[0]["model_probability"], 0.62)
+        self.assertAlmostEqual(rows.iloc[0]["market_probability"], 0.55)
+
     def test_optimize_blend_weight_can_choose_market(self):
         train_df = pd.DataFrame(
             {
@@ -49,6 +68,35 @@ class ModelMarketBlendTest(unittest.TestCase):
         )
 
         self.assertEqual(optimize_blend_weight(train_df, weights=[0.0, 0.5, 1.0]), 0.0)
+
+    def test_validation_summary_can_choose_nonzero_probability_weight(self):
+        df = pd.DataFrame(
+            {
+                "evaluation_date": pd.to_datetime(
+                    ["2026-03-01", "2026-03-02", "2026-04-01", "2026-04-02"]
+                ),
+                "actual_hit": [1, 0, 1, 0],
+                "unit_profit": [1.0, -1.0, 1.0, -1.0],
+                "model_probability": [0.9, 0.1, 0.9, 0.1],
+                "market_probability": [0.6, 0.4, 0.6, 0.4],
+                "game_date": ["2026-03-01", "2026-03-02", "2026-04-01", "2026-04-02"],
+                "game_pk": [1, 2, 3, 4],
+                "join_batter_name": ["a", "b", "c", "d"],
+                "join_team": ["A", "B", "C", "D"],
+                "join_opponent": ["E", "F", "G", "H"],
+                "market": ["over_hits"] * 4,
+                "line": [0.5] * 4,
+            }
+        )
+
+        summary = build_blend_weight_validation_summary(
+            df,
+            validation_start="2026-04-01",
+            weights=[0.0, 0.5, 1.0],
+        )
+        chosen = choose_probability_weight(summary)
+
+        self.assertEqual(chosen["model_weight"], 1.0)
 
     def test_best_edge_rows_keeps_best_book_per_batter(self):
         df = pd.DataFrame(

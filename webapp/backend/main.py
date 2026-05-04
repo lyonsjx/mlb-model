@@ -3814,6 +3814,7 @@ def report_markdown(report_name: str):
         "closing-line-value": LATEST_FILES["closing_line_value_md"],
     }
     report_commands = {
+        "model-market-blend": ".venv/bin/python scripts/backtest_model_market_blends.py --include-live-odds",
         "historical-betting-strategies": ".venv/bin/python scripts/backtest_historical_betting_strategies.py",
         "segment-calibration": ".venv/bin/python scripts/create_historical_segment_calibration_report.py --min-rows 200",
         "high-confidence-calibration": ".venv/bin/python scripts/create_high_confidence_calibration_report.py --include-live-odds",

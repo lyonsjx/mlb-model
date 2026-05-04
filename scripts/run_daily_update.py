@@ -157,6 +157,7 @@ run_optional_step(
     [
         sys.executable,
         str(project_root / "scripts/backtest_model_market_blends.py"),
+        "--include-live-odds",
     ],
 )
 
