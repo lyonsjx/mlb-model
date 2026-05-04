@@ -23,7 +23,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 
 sys.path.append(str(Path(__file__).resolve().parents[2]))
@@ -485,6 +485,33 @@ class BetLogRow(BaseModel):
     profit_loss_dollars: float = 0
     strategy_mode: str = "manual"
     notes: str = ""
+
+    @field_validator(
+        "bet_date",
+        "game_date",
+        "game_pk",
+        "batter_id",
+        "batter_name",
+        "team",
+        "opponent",
+        "sportsbook",
+        "market",
+        "status",
+        "result",
+        "strategy_mode",
+        "notes",
+        mode="before",
+    )
+    @classmethod
+    def normalize_optional_text(cls, value):
+        if value is None:
+            return ""
+        try:
+            if pd.isna(value):
+                return ""
+        except TypeError:
+            pass
+        return str(value)
 
 
 class BetLogUpdate(BaseModel):

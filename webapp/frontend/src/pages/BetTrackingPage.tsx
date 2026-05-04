@@ -62,6 +62,12 @@ function safeNumber(value?: string | number | null, fallback = 0) {
   return Number.isFinite(numericValue) ? numericValue : fallback
 }
 
+function safeText(value?: string | number | null) {
+  if (value === null || value === undefined) return ''
+  const text = String(value)
+  return text === 'NaN' ? '' : text
+}
+
 async function responseErrorMessage(response: Response, fallback: string) {
   try {
     const payload = await response.json()
@@ -160,6 +166,30 @@ function formatBetLogDate(value: string) {
     day: 'numeric',
     year: 'numeric',
   })
+}
+
+function normalizeBetLogRowsForSave(rows: BetLogRow[]) {
+  return rows.map((row) => ({
+    ...row,
+    bet_date: safeText(row.bet_date),
+    game_date: safeText(row.game_date),
+    game_pk: safeText(row.game_pk),
+    batter_id: safeText(row.batter_id),
+    batter_name: safeText(row.batter_name),
+    team: safeText(row.team),
+    opponent: safeText(row.opponent),
+    sportsbook: safeText(row.sportsbook),
+    market: safeText(row.market || 'over_hits'),
+    status: safeText(row.status || 'Pending'),
+    result: safeText(row.result || 'Pending'),
+    strategy_mode: safeText(row.strategy_mode || 'manual'),
+    notes: safeText(row.notes),
+    line: safeNumber(row.line, 0.5),
+    american_odds: safeNumber(row.american_odds, 0),
+    stake_units: safeNumber(row.stake_units, 0),
+    stake_dollars: safeNumber(row.stake_dollars, 0),
+    profit_loss_dollars: safeNumber(row.profit_loss_dollars, 0),
+  }))
 }
 
 export default function BetTrackingPage({
@@ -828,7 +858,7 @@ export default function BetTrackingPage({
       const response = await apiFetch('/api/bet-log', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows: editableBetRows }),
+        body: JSON.stringify({ rows: normalizeBetLogRowsForSave(editableBetRows) }),
       })
 
       if (!response.ok) {
@@ -864,7 +894,9 @@ export default function BetTrackingPage({
         return
       }
 
-      const rowsToKeep = editableBetRows.filter((_, index) => !deleteIndexes.includes(index))
+      const rowsToKeep = normalizeBetLogRowsForSave(
+        editableBetRows.filter((_, index) => !deleteIndexes.includes(index)),
+      )
 
       const response = await apiFetch('/api/bet-log', {
         method: 'PUT',
