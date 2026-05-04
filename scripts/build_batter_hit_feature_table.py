@@ -2,17 +2,26 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import sys
 
 import numpy as np
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.append(str(PROJECT_ROOT))
+
+from scripts.model_feature_engineering import (
+    PARK_WEATHER_CONTEXT_COLUMNS,
+    add_park_weather_interaction_features,
+)
+
 DATA_DIR = PROJECT_ROOT / "data"
 REPORTS_DIR = PROJECT_ROOT / "reports"
 
 DEFAULT_INPUT_PATH = REPORTS_DIR / "latest_batter_hit_prediction_results.csv"
 DEFAULT_INPUT_GLOB = "batter_hit_prediction_results_*.csv"
 DEFAULT_ENRICHED_INPUT_GLOB = "batter_hit_predictions_with_odds_*.csv"
+DEFAULT_PREDICTION_INPUT_GLOB = "batter_hit_predictions_*.csv"
 DEFAULT_OUTPUT_PATH = REPORTS_DIR / "batter_hit_feature_table_latest.csv"
 DEFAULT_MARKDOWN_PATH = REPORTS_DIR / "batter_hit_feature_table_latest.md"
 
@@ -30,6 +39,7 @@ IDENTITY_COLUMNS = [
 ]
 
 SOURCE_FEATURE_COLUMNS = [
+    *PARK_WEATHER_CONTEXT_COLUMNS,
     "batter_season_xwoba_before",
     "batter_last_7_games_xwoba",
     "batter_season_xba_before",
@@ -50,6 +60,16 @@ SOURCE_FEATURE_COLUMNS = [
     "pitcher_split_barrel_rate_allowed_before",
     "opp_pitcher_season_avg_exit_velocity_allowed_before",
     "pitcher_split_avg_exit_velocity_allowed_before",
+]
+
+PREDICTION_MERGE_COLUMNS = [
+    *dict.fromkeys([
+        *PARK_WEATHER_CONTEXT_COLUMNS,
+        "wind_text",
+        "weather_condition",
+        "roof_type",
+        *SOURCE_FEATURE_COLUMNS,
+    ]),
 ]
 
 BASEBALL_ONLY_EXCLUDE_COLUMNS = {
@@ -143,12 +163,58 @@ def merge_actual_hit_into_enriched_frame(
     return working_enriched
 
 
+def merge_prediction_features_into_frame(
+    frame: pd.DataFrame,
+    prediction_df: pd.DataFrame,
+) -> pd.DataFrame:
+    """
+    Backfills context columns from the pre-odds prediction report when the odds report omitted them.
+    """
+    working_frame = frame.copy()
+    working_predictions = prediction_df.copy()
+
+    merge_keys = [
+        "game_date",
+        "batter_id",
+        "team",
+        "opponent",
+        "batting_order",
+        "opposing_starting_pitcher_name",
+    ]
+    available_merge_keys = [
+        column
+        for column in merge_keys
+        if column in working_frame.columns and column in working_predictions.columns
+    ]
+
+    columns_to_merge = [
+        column
+        for column in dict.fromkeys(PREDICTION_MERGE_COLUMNS)
+        if column in working_predictions.columns and column not in working_frame.columns
+    ]
+
+    if not available_merge_keys or not columns_to_merge:
+        return working_frame
+
+    prediction_features = (
+        working_predictions[available_merge_keys + columns_to_merge]
+        .drop_duplicates(subset=available_merge_keys)
+        .copy()
+    )
+    return working_frame.merge(prediction_features, how="left", on=available_merge_keys)
+
+
 def load_input_dataset(input_path: Path, include_history: bool, input_glob: str) -> pd.DataFrame:
     if not include_history:
         return safe_read_csv(input_path)
 
     results_paths = sorted(REPORTS_DIR.glob(input_glob))
     enriched_paths = sorted(REPORTS_DIR.glob(DEFAULT_ENRICHED_INPUT_GLOB))
+    prediction_paths = [
+        path
+        for path in sorted(REPORTS_DIR.glob(DEFAULT_PREDICTION_INPUT_GLOB))
+        if not path.name.startswith("batter_hit_predictions_with_odds_")
+    ]
 
     if not results_paths and not enriched_paths:
         raise FileNotFoundError(
@@ -167,12 +233,19 @@ def load_input_dataset(input_path: Path, include_history: bool, input_glob: str)
         if report_date:
             enriched_by_date[report_date] = path
 
-    all_dates = sorted(set(results_by_date.keys()) | set(enriched_by_date.keys()))
+    predictions_by_date: dict[str, Path] = {}
+    for path in prediction_paths:
+        report_date = extract_report_date(path, "batter_hit_predictions_")
+        if report_date:
+            predictions_by_date[report_date] = path
+
+    all_dates = sorted(set(results_by_date.keys()) | set(enriched_by_date.keys()) | set(predictions_by_date.keys()))
     frames: list[pd.DataFrame] = []
 
     for report_date in all_dates:
         results_path = results_by_date.get(report_date)
         enriched_path = enriched_by_date.get(report_date)
+        prediction_path = predictions_by_date.get(report_date)
 
         if enriched_path is not None:
             enriched_df = safe_read_csv(enriched_path)
@@ -186,17 +259,22 @@ def load_input_dataset(input_path: Path, include_history: bool, input_glob: str)
             else:
                 frame = enriched_df.copy()
                 frame["source_results_file"] = enriched_path.name
+            if prediction_path is not None:
+                frame = merge_prediction_features_into_frame(frame, safe_read_csv(prediction_path))
             frames.append(frame)
             continue
 
         if results_path is not None:
             frame = safe_read_csv(results_path)
             frame["source_results_file"] = results_path.name
+            if prediction_path is not None:
+                frame = merge_prediction_features_into_frame(frame, safe_read_csv(prediction_path))
             frames.append(frame)
 
     if not frames:
         raise FileNotFoundError("No usable historical frames were assembled.")
 
+    frames = [frame.loc[:, ~frame.columns.duplicated()].copy() for frame in frames]
     combined_df = pd.concat(frames, ignore_index=True)
     return combined_df
 
@@ -229,6 +307,7 @@ def normalize_dataset(df: pd.DataFrame) -> pd.DataFrame:
         "line",
         "american_odds",
         "sportsbook_implied_probability_pct",
+        *PARK_WEATHER_CONTEXT_COLUMNS,
         "batter_season_xwoba_before",
         "batter_last_7_games_xwoba",
         "batter_season_xba_before",
@@ -685,6 +764,7 @@ def build_feature_table(input_path: Path, include_history: bool, input_glob: str
     feature_df = add_pitcher_features(feature_df)
     feature_df = add_matchup_interaction_features(feature_df)
     feature_df = add_context_features(feature_df)
+    feature_df = add_park_weather_interaction_features(feature_df)
     feature_df = drop_non_baseball_columns(feature_df)
     feature_df = select_output_columns(feature_df)
 

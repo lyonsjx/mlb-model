@@ -32,6 +32,10 @@ from scripts.backtest_historical_sgo_model_market import (
     load_model_bundle,
     score_matchup_rows,
 )
+from scripts.model_feature_engineering import (
+    add_park_weather_interaction_features,
+    direct_database_feature_columns,
+)
 from scripts.odds_quality import add_odds_quality_flags
 
 
@@ -219,11 +223,32 @@ def load_training_rows(feature_columns: Iterable[str] | None = None, start_date:
         model_bundle = joblib.load(DEFAULT_MODEL_PATH)
         feature_columns = model_bundle["feature_columns"]
 
+    selected_aliases = {
+        "game_date",
+        "game_pk",
+        "batter_id",
+        "batter_name",
+        "team",
+        "opponent",
+        "actual_batting_order",
+        "opposing_starting_pitcher_id",
+        "opposing_starting_pitcher_name",
+        "batter_stand",
+        "opposing_starting_pitcher_throws",
+        "target_had_hit",
+        "plate_appearances",
+        "at_bats",
+        "hits",
+    }
     feature_columns = list(feature_columns)
+    database_feature_columns = direct_database_feature_columns(feature_columns)
     feature_selects = []
-    for column in feature_columns:
+    for column in database_feature_columns:
+        if column in selected_aliases:
+            continue
         source = "s" if column.startswith(("batter_split_", "pitcher_split_")) else "m"
         feature_selects.append(f"{source}.{column} AS {column}")
+        selected_aliases.add(column)
 
     filters = ["m.batter_games_before >= 1"]
     params = {}
@@ -273,6 +298,7 @@ def load_training_rows(feature_columns: Iterable[str] | None = None, start_date:
     if "batting_order" not in df.columns and "actual_batting_order" in df.columns:
         df["batting_order"] = df["actual_batting_order"]
 
+    df = add_park_weather_interaction_features(df)
     df["game_date"] = pd.to_datetime(df["game_date"], errors="coerce")
     df["target_had_hit"] = pd.to_numeric(df["target_had_hit"], errors="coerce")
     return df.dropna(subset=["game_date", "target_had_hit"]).sort_values(["game_date", "game_pk", "batter_id"]).reset_index(drop=True)

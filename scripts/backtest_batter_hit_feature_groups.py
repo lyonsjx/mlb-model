@@ -6,6 +6,7 @@ import argparse
 import math
 import re
 import shutil
+import sys
 
 import numpy as np
 import pandas as pd
@@ -17,6 +18,10 @@ from sklearn.preprocessing import StandardScaler
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.append(str(PROJECT_ROOT))
+
+from scripts.model_feature_engineering import PARK_WEATHER_CONTEXT_COLUMNS
+
 REPORTS_DIR = PROJECT_ROOT / "reports"
 DEFAULT_INPUT_PATH = REPORTS_DIR / "batter_hit_feature_table_latest.csv"
 DEFAULT_SUMMARY_PATH = REPORTS_DIR / "batter_hit_feature_group_backtest.csv"
@@ -159,10 +164,23 @@ def select_feature_groups(feature_columns: list[str]) -> dict[str, list[str]]:
         for column in ["batting_order", "is_top_3_batter", "is_top_5_batter", "is_bottom_4_batter", "platoon_advantage", "same_hand_matchup"]
         if column in feature_set
     ]
+    park_weather_context = [
+        column
+        for column in feature_columns
+        if column in PARK_WEATHER_CONTEXT_COLUMNS
+        or column in {"park_weather_open_air_flag", "park_weather_temperature_above_70", "park_weather_hot_weather_flag", "park_weather_cold_weather_flag"}
+    ]
+    park_weather_interactions = [
+        column
+        for column in feature_columns
+        if column.startswith("park_weather_")
+    ]
     no_split_core = [column for column in source_core if "split" not in column]
 
     groups = {
         "lineup_context": lineup_context,
+        "park_weather_context": park_weather_context,
+        "park_weather_interactions": park_weather_interactions,
         "batter_season": batter_season,
         "batter_recent": batter_recent,
         "pitcher_season": pitcher_season,

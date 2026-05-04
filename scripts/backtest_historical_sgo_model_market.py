@@ -24,6 +24,10 @@ MODELS_PATH = PROJECT_ROOT / "models"
 sys.path.append(str(PROJECT_ROOT))
 
 from backend.db import engine
+from scripts.model_feature_engineering import (
+    add_park_weather_interaction_features,
+    direct_database_feature_columns,
+)
 from scripts.add_odds_to_batter_hit_predictions import normalize_name, normalize_team
 from scripts.create_model_quality_audit import markdown_table
 
@@ -109,9 +113,11 @@ def split_feature_source(column: str) -> str:
 
 
 def load_matchup_rows(feature_columns: list[str]) -> pd.DataFrame:
+    database_feature_columns = direct_database_feature_columns(feature_columns)
     feature_selects = [
         f"{split_feature_source(column)}.{column} AS {column}"
-        for column in feature_columns
+        for column in database_feature_columns
+        if column not in IDENTITY_COLUMNS
     ]
     identity_selects = [f"m.{column} AS {column}" for column in IDENTITY_COLUMNS]
 
@@ -133,6 +139,7 @@ def load_matchup_rows(feature_columns: list[str]) -> pd.DataFrame:
     rows["join_team"] = rows["team"].apply(normalize_team)
     rows["join_opponent"] = rows["opponent"].apply(normalize_team)
     rows["target_had_hit"] = pd.to_numeric(rows["target_had_hit"], errors="coerce")
+    rows = add_park_weather_interaction_features(rows)
     return rows.dropna(subset=["game_date", "target_had_hit"]).copy()
 
 

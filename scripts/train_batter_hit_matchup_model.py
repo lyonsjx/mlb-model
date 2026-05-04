@@ -20,6 +20,10 @@ sys.path.append(str(project_root))
 
 from backend.db import engine
 from backend.model_artifacts import persist_production_model_artifact
+from scripts.model_feature_engineering import (
+    PARK_WEATHER_INTERACTION_FEATURES,
+    add_park_weather_interaction_features,
+)
 
 
 parser = argparse.ArgumentParser()
@@ -40,6 +44,11 @@ parser.add_argument(
     "--skip-artifact-persist",
     action="store_true",
     help="Do not persist the trained model to the durable hosted artifact store.",
+)
+parser.add_argument(
+    "--include-park-weather-interactions",
+    action="store_true",
+    help="Include experimental engineered park/weather interaction features in the trained model.",
 )
 args = parser.parse_args()
 
@@ -114,6 +123,7 @@ SELECT
     m.batter_season_xslg_before,
     m.batter_season_xwoba_before,
     m.batter_season_hard_hit_rate_before,
+    m.batter_season_barrel_rate_before,
     m.batter_season_avg_exit_velocity_before,
     m.batter_season_avg_launch_angle_before,
     m.batter_season_total_bases_per_game_before,
@@ -128,6 +138,8 @@ SELECT
     m.batter_last_7_games_xba,
     m.batter_last_7_games_xslg,
     m.batter_last_7_games_xwoba,
+    m.batter_last_7_games_hard_hit_rate,
+    m.batter_last_7_games_barrel_rate,
     m.batter_last_7_games_avg_exit_velocity,
     m.batter_last_7_games_avg_launch_angle,
 
@@ -150,6 +162,7 @@ SELECT
     m.opp_pitcher_season_xslg_allowed_before,
     m.opp_pitcher_season_xwoba_allowed_before,
     m.opp_pitcher_season_hard_hit_rate_allowed_before,
+    m.opp_pitcher_season_barrel_rate_allowed_before,
     m.opp_pitcher_season_avg_exit_velocity_allowed_before,
     m.opp_pitcher_season_avg_launch_angle_allowed_before,
     m.opp_pitcher_season_total_bases_allowed_per_batter_before,
@@ -167,6 +180,8 @@ SELECT
     m.opp_pitcher_last_3_games_xba_allowed,
     m.opp_pitcher_last_3_games_xslg_allowed,
     m.opp_pitcher_last_3_games_xwoba_allowed,
+    m.opp_pitcher_last_3_games_hard_hit_rate_allowed,
+    m.opp_pitcher_last_3_games_barrel_rate_allowed,
     m.opp_pitcher_last_3_games_avg_exit_velocity_allowed,
     m.opp_pitcher_last_3_games_avg_launch_angle_allowed,
     m.opp_pitcher_last_3_games_babip_allowed,
@@ -189,6 +204,7 @@ SELECT
     s.batter_split_xslg_before,
     s.batter_split_xwoba_before,
     s.batter_split_hard_hit_rate_before,
+    s.batter_split_barrel_rate_before,
     s.batter_split_avg_exit_velocity_before,
     s.batter_split_avg_launch_angle_before,
 
@@ -214,6 +230,7 @@ SELECT
     s.pitcher_split_xslg_allowed_before,
     s.pitcher_split_xwoba_allowed_before,
     s.pitcher_split_hard_hit_rate_allowed_before,
+    s.pitcher_split_barrel_rate_allowed_before,
     s.pitcher_split_avg_exit_velocity_allowed_before,
     s.pitcher_split_avg_launch_angle_allowed_before,
 
@@ -285,6 +302,7 @@ feature_columns = [
     "batter_season_xslg_before",
     "batter_season_xwoba_before",
     "batter_season_hard_hit_rate_before",
+    "batter_season_barrel_rate_before",
     "batter_season_avg_exit_velocity_before",
     "batter_season_avg_launch_angle_before",
     "batter_season_total_bases_per_game_before",
@@ -299,6 +317,8 @@ feature_columns = [
     "batter_last_7_games_xba",
     "batter_last_7_games_xslg",
     "batter_last_7_games_xwoba",
+    "batter_last_7_games_hard_hit_rate",
+    "batter_last_7_games_barrel_rate",
     "batter_last_7_games_avg_exit_velocity",
     "batter_last_7_games_avg_launch_angle",
 
@@ -321,6 +341,7 @@ feature_columns = [
     "opp_pitcher_season_xslg_allowed_before",
     "opp_pitcher_season_xwoba_allowed_before",
     "opp_pitcher_season_hard_hit_rate_allowed_before",
+    "opp_pitcher_season_barrel_rate_allowed_before",
     "opp_pitcher_season_avg_exit_velocity_allowed_before",
     "opp_pitcher_season_avg_launch_angle_allowed_before",
     "opp_pitcher_season_total_bases_allowed_per_batter_before",
@@ -338,6 +359,8 @@ feature_columns = [
     "opp_pitcher_last_3_games_xba_allowed",
     "opp_pitcher_last_3_games_xslg_allowed",
     "opp_pitcher_last_3_games_xwoba_allowed",
+    "opp_pitcher_last_3_games_hard_hit_rate_allowed",
+    "opp_pitcher_last_3_games_barrel_rate_allowed",
     "opp_pitcher_last_3_games_avg_exit_velocity_allowed",
     "opp_pitcher_last_3_games_avg_launch_angle_allowed",
     "opp_pitcher_last_3_games_babip_allowed",
@@ -360,6 +383,7 @@ feature_columns = [
     "batter_split_xslg_before",
     "batter_split_xwoba_before",
     "batter_split_hard_hit_rate_before",
+    "batter_split_barrel_rate_before",
     "batter_split_avg_exit_velocity_before",
     "batter_split_avg_launch_angle_before",
 
@@ -385,13 +409,18 @@ feature_columns = [
     "pitcher_split_xslg_allowed_before",
     "pitcher_split_xwoba_allowed_before",
     "pitcher_split_hard_hit_rate_allowed_before",
+    "pitcher_split_barrel_rate_allowed_before",
     "pitcher_split_avg_exit_velocity_allowed_before",
     "pitcher_split_avg_launch_angle_allowed_before",
 ]
 
+if args.include_park_weather_interactions:
+    feature_columns.extend(PARK_WEATHER_INTERACTION_FEATURES)
+
 target_column = "target_had_hit"
 
 df = df.sort_values(["game_date", "batter_id"]).reset_index(drop=True)
+df = add_park_weather_interaction_features(df)
 
 X = df[feature_columns]
 y = df[target_column]

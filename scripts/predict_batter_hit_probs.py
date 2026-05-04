@@ -14,6 +14,7 @@ project_root = Path(__file__).resolve().parents[1]
 sys.path.append(str(project_root))
 
 from backend.db import engine
+from scripts.model_feature_engineering import add_park_weather_interaction_features
 
 
 model_path = project_root / "models" / "batter_hit_combined_matchup_logistic_regression.joblib"
@@ -38,8 +39,22 @@ REPORT_COLUMNS = [
     "is_home_batter",
     "is_day_game",
     "venue_elevation_ft",
+    "venue_azimuth_angle",
+    "roof_is_open",
+    "roof_is_dome",
+    "roof_is_retractable",
+    "turf_is_grass",
+    "turf_is_artificial",
+    "left_line_ft",
+    "left_center_ft",
+    "center_ft",
+    "right_center_ft",
+    "right_line_ft",
     "temperature_f",
     "wind_speed_mph",
+    "wind_out_to_field",
+    "wind_in_from_field",
+    "wind_crossfield",
     "wind_text",
     "weather_condition",
     "roof_type",
@@ -490,6 +505,8 @@ def predict_batter_hit_probabilities(prediction_date):
             "No prediction rows found. Lineups may not be posted yet.",
         )
         return
+
+    df = add_park_weather_interaction_features(df)
 
     missing_columns = [column for column in feature_columns if column not in df.columns]
 

@@ -20,6 +20,9 @@ class FeatureGroupBacktestTest(unittest.TestCase):
                 "opp_pitcher_season_xwoba_allowed_before",
                 "pitcher_split_xwoba_allowed_before",
                 "matchup_batter_recent_vs_pitcher_season_xwoba_plus",
+                "temperature_f",
+                "wind_speed_mph",
+                "park_weather_wind_out_x_air_contact",
                 "platoon_advantage",
             ]
         )
@@ -30,6 +33,8 @@ class FeatureGroupBacktestTest(unittest.TestCase):
         self.assertIn("pitcher_season", groups)
         self.assertIn("pitcher_split", groups)
         self.assertIn("matchup_engineered", groups)
+        self.assertIn("park_weather_context", groups)
+        self.assertIn("park_weather_interactions", groups)
         self.assertIn("all_numeric", groups)
 
     def test_rolling_date_folds_use_prior_dates_only(self):
