@@ -48,6 +48,38 @@ def copy_latest_report(source_path, latest_path):
     print(f"Updated latest report: {latest_path}")
 
 
+def count_csv_rows(path: Path) -> int | None:
+    if not path.exists():
+        return None
+
+    try:
+        import pandas as pd
+
+        return int(len(pd.read_csv(path)))
+    except Exception:
+        return None
+
+
+def copy_latest_recommended_reports(source_csv_path, source_md_path, latest_csv_path, latest_md_path):
+    source_rows = count_csv_rows(Path(source_csv_path))
+    latest_rows = count_csv_rows(Path(latest_csv_path))
+
+    if source_rows and source_rows > 0:
+        copy_latest_report(source_csv_path, latest_csv_path)
+        copy_latest_report(source_md_path, latest_md_path)
+        return
+
+    if latest_rows and latest_rows > 0:
+        print(
+            "Latest recommended picks preserved. "
+            f"New recommended-picks file has {source_rows or 0} rows; existing latest has {latest_rows} rows."
+        )
+        return
+
+    copy_latest_report(source_csv_path, latest_csv_path)
+    copy_latest_report(source_md_path, latest_md_path)
+
+
 def is_fresh_file(path: Path, max_age_minutes: float) -> bool:
     if max_age_minutes <= 0 or not path.exists() or path.stat().st_size == 0:
         return False
@@ -210,13 +242,11 @@ def run_daily_predictions_with_sgo_odds(
         source_path=dated_sgo_quality_report,
         latest_path=project_root / "reports" / "latest_sgo_odds_quality.md",
     )
-    copy_latest_report(
-        source_path=dated_recommended_picks_csv,
-        latest_path=project_root / "reports" / "latest_recommended_batter_hit_picks.csv",
-    )
-    copy_latest_report(
-        source_path=dated_recommended_picks_md,
-        latest_path=project_root / "reports" / "latest_recommended_batter_hit_picks.md",
+    copy_latest_recommended_reports(
+        source_csv_path=dated_recommended_picks_csv,
+        source_md_path=dated_recommended_picks_md,
+        latest_csv_path=project_root / "reports" / "latest_recommended_batter_hit_picks.csv",
+        latest_md_path=project_root / "reports" / "latest_recommended_batter_hit_picks.md",
     )
 
     print()

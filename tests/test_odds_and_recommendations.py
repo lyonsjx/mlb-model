@@ -403,6 +403,78 @@ class EmptyPregameWorkflowTest(unittest.TestCase):
                 recommended_picks.project_root = original_picks_project_root
                 recommended_picks.reports_path = original_picks_reports_path
 
+    def test_empty_recommended_run_preserves_nonempty_latest_picks(self):
+        with TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            reports_path = temp_root / "reports"
+            reports_path.mkdir()
+
+            original_picks_project_root = recommended_picks.project_root
+            original_picks_reports_path = recommended_picks.reports_path
+
+            try:
+                recommended_picks.project_root = temp_root
+                recommended_picks.reports_path = reports_path
+
+                report_date = "2099-04-03"
+                latest_path = reports_path / "latest_recommended_batter_hit_picks.csv"
+                pd.DataFrame(
+                    [
+                        {
+                            "game_date": report_date,
+                            "batter_id": 99,
+                            "batter_name": "Existing Pick",
+                            "team": "NYM",
+                            "opponent": "COL",
+                            "sportsbook": "betmgm",
+                            "american_odds": -125,
+                            "model_edge_pct": 5.5,
+                        }
+                    ]
+                ).to_csv(latest_path, index=False)
+                (reports_path / "latest_recommended_batter_hit_picks.md").write_text("Existing pick")
+
+                pd.DataFrame(
+                    [
+                        {
+                            "game_date": report_date,
+                            "batter_id": 1,
+                            "batter_name": "Low Edge",
+                            "team": "TOR",
+                            "opponent": "NYY",
+                            "sportsbook": "testbook",
+                            "american_odds": -300,
+                            "sportsbook_implied_probability_pct": 75.0,
+                            "calibrated_hit_probability_pct": 55.0,
+                            "blended_hit_probability_pct": 55.0,
+                            "raw_hit_probability_pct": 55.0,
+                            "raw_model_edge_pct": -20.0,
+                            "model_edge_pct": -20.0,
+                            "odds_quality_flag": "fresh_pregame",
+                            "data_quality_flag": "complete_matchup",
+                            "event_matchup_matches_prediction": True,
+                            "missing_batter_features": False,
+                            "missing_pitcher_features": False,
+                        }
+                    ]
+                ).to_csv(reports_path / f"batter_hit_predictions_with_odds_{report_date}.csv", index=False)
+
+                recommended_picks.create_recommended_batter_hit_picks(
+                    report_date,
+                    min_edge=3.0,
+                    min_probability=55.0,
+                    max_implied_probability=None,
+                )
+
+                latest_df = pd.read_csv(latest_path)
+                dated_df = pd.read_csv(reports_path / f"recommended_batter_hit_picks_{report_date}.csv")
+
+                self.assertEqual(latest_df["batter_name"].tolist(), ["Existing Pick"])
+                self.assertEqual(len(dated_df), 0)
+            finally:
+                recommended_picks.project_root = original_picks_project_root
+                recommended_picks.reports_path = original_picks_reports_path
+
 
 if __name__ == "__main__":
     unittest.main()
