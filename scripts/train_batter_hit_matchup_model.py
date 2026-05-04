@@ -57,6 +57,7 @@ SELECT
     m.batter_name,
     m.team,
     m.opponent,
+    m.batting_order,
     m.is_home_batter,
     m.is_day_game,
     m.is_night_game,
@@ -230,6 +231,7 @@ if len(df) < 50:
     print()
 
 feature_columns = [
+    "batting_order",
     "is_home_batter",
     "is_day_game",
     "is_night_game",

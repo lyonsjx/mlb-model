@@ -182,13 +182,13 @@ def build_lineup_slot_summary(scored_df: pd.DataFrame, split_name: str) -> pd.Da
 
 
 def run_batting_order_backtest(feature_columns: list[str]) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    df = load_training_rows(feature_columns)
+    baseline_features = [column for column in feature_columns if column != "batting_order"]
+    df = load_training_rows([*baseline_features, "batting_order"])
     df["batting_order"] = pd.to_numeric(df["batting_order"], errors="coerce")
     df = df.dropna(subset=["batting_order"]).copy()
 
-    baseline_features = list(feature_columns)
-    actual_order_features = [*feature_columns, "batting_order"]
-    shuffled_order_features = [*feature_columns, "shuffled_batting_order"]
+    actual_order_features = [*baseline_features, "batting_order"]
+    shuffled_order_features = [*baseline_features, "shuffled_batting_order"]
 
     summary_rows = []
     scored_frames = []

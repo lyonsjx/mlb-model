@@ -78,14 +78,16 @@ def probability_summary_row(model_name: str, scored_df: pd.DataFrame, probabilit
 
 
 def build_pa_adjusted_backtest(feature_columns: list[str], holdout_start: str | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
-    df = load_training_rows(feature_columns)
+    production_feature_columns = list(dict.fromkeys(feature_columns))
+    base_feature_columns = [column for column in production_feature_columns if column != "batting_order"]
+    df = load_training_rows([*base_feature_columns, "batting_order"])
     df["plate_appearances"] = pd.to_numeric(df["plate_appearances"], errors="coerce")
     df = df.dropna(subset=["plate_appearances"]).copy()
     df["batting_order"] = pd.to_numeric(df["batting_order"], errors="coerce")
     df = df.dropna(subset=["batting_order"]).copy()
     train_df, test_df = time_split(df, holdout_start)
 
-    lineup_feature_columns = feature_columns + ["batting_order"]
+    lineup_feature_columns = [*base_feature_columns, "batting_order"]
 
     pa_model = Pipeline(
         steps=[
@@ -98,21 +100,21 @@ def build_pa_adjusted_backtest(feature_columns: list[str], holdout_start: str | 
     train_df["expected_plate_appearances"] = pa_model.predict(train_df[lineup_feature_columns]).clip(1, 6)
     test_df["expected_plate_appearances"] = pa_model.predict(test_df[lineup_feature_columns]).clip(1, 6)
 
-    baseline_hgb_model = fit_hist_gradient_boosting(train_df, feature_columns)
+    baseline_hgb_model = fit_hist_gradient_boosting(train_df, base_feature_columns)
     lineup_hgb_model = fit_hist_gradient_boosting(train_df, lineup_feature_columns)
-    pa_feature_columns = feature_columns + ["expected_plate_appearances"]
+    pa_feature_columns = [*base_feature_columns, "expected_plate_appearances"]
     lineup_pa_feature_columns = lineup_feature_columns + ["expected_plate_appearances"]
     pa_hgb_model = fit_hist_gradient_boosting(train_df, pa_feature_columns)
     lineup_pa_hgb_model = fit_hist_gradient_boosting(train_df, lineup_pa_feature_columns)
 
-    baseline_logistic_model = fit_logistic_model(train_df, feature_columns)
+    baseline_logistic_model = fit_logistic_model(train_df, base_feature_columns)
     pa_logistic_model = fit_logistic_model(train_df, pa_feature_columns)
 
-    test_df["baseline_hgb_probability"] = baseline_hgb_model.predict_proba(test_df[feature_columns])[:, 1]
+    test_df["baseline_hgb_probability"] = baseline_hgb_model.predict_proba(test_df[base_feature_columns])[:, 1]
     test_df["lineup_hgb_probability"] = lineup_hgb_model.predict_proba(test_df[lineup_feature_columns])[:, 1]
     test_df["pa_hgb_probability"] = pa_hgb_model.predict_proba(test_df[pa_feature_columns])[:, 1]
     test_df["lineup_pa_hgb_probability"] = lineup_pa_hgb_model.predict_proba(test_df[lineup_pa_feature_columns])[:, 1]
-    test_df["baseline_logistic_probability"] = baseline_logistic_model.predict_proba(test_df[feature_columns])[:, 1]
+    test_df["baseline_logistic_probability"] = baseline_logistic_model.predict_proba(test_df[base_feature_columns])[:, 1]
     test_df["pa_logistic_probability"] = pa_logistic_model.predict_proba(test_df[pa_feature_columns])[:, 1]
 
     pa_rmse = mean_squared_error(test_df["plate_appearances"], test_df["expected_plate_appearances"]) ** 0.5
@@ -124,7 +126,7 @@ def build_pa_adjusted_backtest(feature_columns: list[str], holdout_start: str | 
                 "baseline_hist_gradient_boosting",
                 test_df,
                 "baseline_hgb_probability",
-                "Current production feature set.",
+                "Production feature set without actual batting order.",
             ),
             probability_summary_row(
                 "lineup_slot_hist_gradient_boosting",

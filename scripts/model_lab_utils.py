@@ -240,7 +240,7 @@ def load_training_rows(feature_columns: Iterable[str] | None = None, start_date:
         m.batter_name,
         m.team,
         m.opponent,
-        gbo.batting_order,
+        gbo.batting_order AS actual_batting_order,
         m.opposing_starting_pitcher_id,
         m.opposing_starting_pitcher_name,
         m.batter_stand,
@@ -267,6 +267,9 @@ def load_training_rows(feature_columns: Iterable[str] | None = None, start_date:
 
     with engine.connect() as conn:
         df = pd.read_sql(text(query), conn, params=params)
+
+    if "batting_order" not in df.columns and "actual_batting_order" in df.columns:
+        df["batting_order"] = df["actual_batting_order"]
 
     df["game_date"] = pd.to_datetime(df["game_date"], errors="coerce")
     df["target_had_hit"] = pd.to_numeric(df["target_had_hit"], errors="coerce")
