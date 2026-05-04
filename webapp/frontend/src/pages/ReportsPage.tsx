@@ -18,6 +18,8 @@ export default function ReportsPage() {
     { key: 'historical-sgo-model-market', label: 'Historical SGO Backtest' },
     { key: 'historical-betting-strategies', label: 'Betting Strategy Optimizer' },
     { key: 'segment-calibration', label: 'Segment Calibration' },
+    { key: 'high-confidence-calibration', label: 'High-Confidence Calibration' },
+    { key: 'threshold-tuning', label: 'Threshold Tuning' },
     { key: 'pa-adjusted-model', label: 'PA-Adjusted Model' },
     { key: 'model-family-comparison', label: 'Model Family Comparison' },
     { key: 'feature-audit', label: 'Feature Audit' },
