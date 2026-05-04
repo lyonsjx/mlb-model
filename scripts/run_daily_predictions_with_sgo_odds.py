@@ -1,6 +1,7 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import sys
 
 project_root = Path(__file__).resolve().parents[1]
 python_executable = sys.executable
+DEFAULT_SGO_ODDS_CACHE_MINUTES = float(os.getenv("SGO_ODDS_CACHE_MINUTES", "20"))
 
 
 def run_step(step_name, command):
@@ -46,7 +48,23 @@ def copy_latest_report(source_path, latest_path):
     print(f"Updated latest report: {latest_path}")
 
 
-def run_daily_predictions_with_sgo_odds(prediction_date, include_live_odds, min_edge, skip_db_update):
+def is_fresh_file(path: Path, max_age_minutes: float) -> bool:
+    if max_age_minutes <= 0 or not path.exists() or path.stat().st_size == 0:
+        return False
+
+    modified_at = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
+    age_minutes = (datetime.now(timezone.utc) - modified_at).total_seconds() / 60
+    return age_minutes <= max_age_minutes
+
+
+def run_daily_predictions_with_sgo_odds(
+    prediction_date,
+    include_live_odds,
+    min_edge,
+    skip_db_update,
+    force_odds_refresh=False,
+    odds_cache_minutes=DEFAULT_SGO_ODDS_CACHE_MINUTES,
+):
     """
     Runs the full daily MLB batter hit prediction workflow using SportsGameOdds odds.
     """
@@ -106,24 +124,33 @@ def run_daily_predictions_with_sgo_odds(prediction_date, include_live_odds, min_
         ],
     )
 
-    import_odds_command = [
-        python_executable,
-        "scripts/import_batter_hit_odds_sgo.py",
-        "--date",
-        prediction_date,
-        "--output-file",
-        odds_file,
-    ]
+    odds_path = project_root / odds_file
+    if not force_odds_refresh and is_fresh_file(odds_path, odds_cache_minutes):
+        print()
+        print("=" * 100)
+        print("5. Reuse cached SportsGameOdds batter hit odds")
+        print("=" * 100)
+        print(f"Using fresh odds file: {odds_path}")
+        print(f"Cache window: {odds_cache_minutes:g} minutes")
+    else:
+        import_odds_command = [
+            python_executable,
+            "scripts/import_batter_hit_odds_sgo.py",
+            "--date",
+            prediction_date,
+            "--output-file",
+            odds_file,
+        ]
 
-    if include_live_odds:
-        import_odds_command.append("--include-live-odds")
+        if include_live_odds:
+            import_odds_command.append("--include-live-odds")
 
-    import_odds_command.append("--write-snapshot")
+        import_odds_command.append("--write-snapshot")
 
-    run_step(
-        "5. Import SportsGameOdds batter hit odds",
-        import_odds_command,
-    )
+        run_step(
+            "5. Import SportsGameOdds batter hit odds",
+            import_odds_command,
+        )
 
     run_step(
         "6. Join predictions to over 0.5 hit odds and calculate edge",
@@ -241,6 +268,17 @@ if __name__ == "__main__":
         default=3.0,
         help="Minimum model edge percentage for positive-edge card sections. Defaults to 3.0.",
     )
+    parser.add_argument(
+        "--force-odds-refresh",
+        action="store_true",
+        help="Ignore the local SGO odds cache and request fresh odds.",
+    )
+    parser.add_argument(
+        "--odds-cache-minutes",
+        type=float,
+        default=DEFAULT_SGO_ODDS_CACHE_MINUTES,
+        help="Reuse today's SGO odds file when it is this many minutes old or newer. Defaults to SGO_ODDS_CACHE_MINUTES or 20.",
+    )
     args = parser.parse_args()
 
     run_daily_predictions_with_sgo_odds(
@@ -248,4 +286,6 @@ if __name__ == "__main__":
         include_live_odds=args.include_live_odds,
         min_edge=args.min_edge,
         skip_db_update=args.skip_db_update,
+        force_odds_refresh=args.force_odds_refresh,
+        odds_cache_minutes=args.odds_cache_minutes,
     )

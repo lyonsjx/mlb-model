@@ -1,6 +1,6 @@
 
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 import argparse
 import os
@@ -53,6 +53,15 @@ TEAM_NAME_TO_ABBR = {
     "Toronto Blue Jays": "TOR",
     "Washington Nationals": "WSN",
 }
+
+
+def one_day_window(game_date: str) -> tuple[str, str]:
+    """
+    Returns the inclusive/exclusive SportsGameOdds date window for one MLB game date.
+    """
+    start = datetime.strptime(str(game_date), "%Y-%m-%d").date()
+    end = start + timedelta(days=1)
+    return start.isoformat(), end.isoformat()
 
 
 def load_env_value(key):
@@ -693,6 +702,9 @@ def import_batter_hit_odds_sgo(
     else:
         print("Including live/in-game odds.")
 
+    starts_after, starts_before = one_day_window(prediction_date)
+    print(f"Date window: startsAfter={starts_after}, startsBefore={starts_before}")
+
     events, notices = get_all_events(
         api_key=api_key,
         league=league,
@@ -700,6 +712,8 @@ def import_batter_hit_odds_sgo(
         limit=limit,
         max_pages=max_pages,
         sleep_seconds=sleep_seconds,
+        starts_after=starts_after,
+        starts_before=starts_before,
     )
 
     events_for_date = [

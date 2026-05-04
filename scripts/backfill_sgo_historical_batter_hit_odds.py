@@ -19,6 +19,7 @@ from scripts.import_batter_hit_odds_sgo import (
     api_key_fingerprint,
     get_all_events,
     get_api_key,
+    one_day_window,
     parse_batter_hit_odds_from_events,
 )
 
@@ -43,12 +44,6 @@ OUTPUT_COLUMNS = [
     "side",
     "sportsbook_implied_probability_pct",
 ]
-
-
-def one_day_window(game_date: str) -> tuple[str, str]:
-    start = datetime.strptime(game_date, "%Y-%m-%d").date()
-    end = start + timedelta(days=1)
-    return start.isoformat(), end.isoformat()
 
 
 def output_path_for_date(output_dir: Path, game_date: str) -> Path:

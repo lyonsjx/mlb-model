@@ -1,7 +1,11 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import pandas as pd
 
+import scripts.import_batter_hit_odds_sgo as live_sgo_import
 from scripts.backfill_sgo_historical_batter_hit_odds import (
     one_day_window,
     parse_events_for_date,
@@ -68,6 +72,35 @@ class HistoricalSgoBackfillTest(unittest.TestCase):
                 "error",
             ],
         )
+
+    def test_live_import_queries_only_requested_date_window(self):
+        captured_kwargs = {}
+
+        def fake_get_all_events(**kwargs):
+            captured_kwargs.update(kwargs)
+            return [], []
+
+        with TemporaryDirectory() as temp_dir:
+            original_project_root = live_sgo_import.project_root
+            try:
+                live_sgo_import.project_root = Path(temp_dir)
+                with patch.object(live_sgo_import, "get_api_key", return_value="test-key"):
+                    with patch.object(live_sgo_import, "get_all_events", side_effect=fake_get_all_events):
+                        live_sgo_import.import_batter_hit_odds_sgo(
+                            prediction_date="2026-05-04",
+                            league="MLB",
+                            odd_id="batting_hits-PLAYER_ID-game-ou-over",
+                            output_file="data/test_sgo.csv",
+                            limit=100,
+                            max_pages=3,
+                            sleep_seconds=0,
+                            require_pregame_odds=True,
+                        )
+            finally:
+                live_sgo_import.project_root = original_project_root
+
+        self.assertEqual(captured_kwargs["starts_after"], "2026-05-04")
+        self.assertEqual(captured_kwargs["starts_before"], "2026-05-05")
 
 
 if __name__ == "__main__":
