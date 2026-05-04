@@ -59,34 +59,49 @@ function signedPercent(value?: number | null) {
   return `${numericValue > 0 ? '+' : ''}${numericValue.toFixed(1)}%`
 }
 
+function formatStat(value?: number | null, suffix = '', decimals = 1) {
+  if (!hasMetricValue(value)) return 'N/A'
+  return `${Number(value).toFixed(decimals)}${suffix}`
+}
+
 function sprayPosition(point: BatterGameStorySprayPoint) {
-  const x = Math.min(176, Math.max(24, 100 + ((Number(point.hc_x) || 125) - 125) * 0.62))
-  const y = Math.min(156, Math.max(24, 162 - (205 - (Number(point.hc_y) || 205)) * 0.7))
+  const x = Math.min(284, Math.max(36, 160 + ((Number(point.hc_x) || 125) - 125) * 1.05))
+  const y = Math.min(224, Math.max(26, 226 - (205 - (Number(point.hc_y) || 205)) * 1.2))
   return { x, y }
 }
 
 function SprayChart({ points }: { points: BatterGameStorySprayPoint[] }) {
   return (
     <div className="spray-chart-card" aria-label="Batted ball spray chart">
-      <svg className="spray-chart" viewBox="0 0 200 180" role="img">
-        <path d="M100 164 L26 36 Q100 10 174 36 Z" className="spray-outfield" />
-        <path d="M100 164 L58 104 L100 70 L142 104 Z" className="spray-infield" />
-        <path d="M100 164 L58 104 M100 164 L142 104 M100 164 L100 70" className="spray-lines" />
-        <circle cx="100" cy="164" r="4" className="spray-home" />
+      <div className="spray-chart-heading">
+        <span>Spray Chart</span>
+        <strong>{points.length} batted ball{points.length === 1 ? '' : 's'}</strong>
+      </div>
+      <svg className="spray-chart" viewBox="0 0 320 250" role="img">
+        <path d="M160 226 L30 54 Q160 7 290 54 Z" className="spray-outfield" />
+        <path d="M160 226 L98 164 L160 103 L222 164 Z" className="spray-infield" />
+        <path d="M160 226 L30 54 M160 226 L290 54" className="spray-foul-lines" />
+        <path d="M160 226 L98 164 M160 226 L222 164 M98 164 L160 103 M222 164 L160 103" className="spray-lines" />
+        <path d="M72 74 Q160 38 248 74" className="spray-grass-arc" />
+        <path d="M102 116 Q160 92 218 116" className="spray-grass-arc inner" />
+        <circle cx="160" cy="226" r="5" className="spray-base home" />
+        <circle cx="98" cy="164" r="4" className="spray-base" />
+        <circle cx="160" cy="103" r="4" className="spray-base" />
+        <circle cx="222" cy="164" r="4" className="spray-base" />
         {points.length ? (
           points.map((point) => {
             const { x, y } = sprayPosition(point)
             return (
               <g key={`${point.index}-${point.hc_x}-${point.hc_y}`}>
-                <circle cx={x} cy={y} r={point.is_hit ? 7 : 5} className={point.is_hit ? 'spray-point hit' : 'spray-point out'} />
-                <text x={x} y={y + 3} textAnchor="middle" className="spray-point-label">
+                <circle cx={x} cy={y} r={point.is_hit ? 8 : 6} className={point.is_hit ? 'spray-point hit' : 'spray-point out'} />
+                <text x={x} y={y + 3.5} textAnchor="middle" className="spray-point-label">
                   {point.index}
                 </text>
               </g>
             )
           })
         ) : (
-          <text x="100" y="92" textAnchor="middle" className="spray-empty">
+          <text x="160" y="126" textAnchor="middle" className="spray-empty">
             No batted-ball location
           </text>
         )}
@@ -265,15 +280,16 @@ export default function BetDetailDrawer({
                     <strong>{pa.result}</strong>
                   </div>
                   <div>
-                    <span>Contact</span>
-                    <strong>
-                      {pa.launch_speed ? `${pa.launch_speed} mph` : 'N/A'}
-                      {pa.launch_angle !== null && pa.launch_angle !== undefined ? ` · ${pa.launch_angle}°` : ''}
-                    </strong>
+                    <span>Exit Velo</span>
+                    <strong>{formatStat(pa.launch_speed, ' mph', 1)}</strong>
+                  </div>
+                  <div>
+                    <span>Launch Angle</span>
+                    <strong>{formatStat(pa.launch_angle, '°', 0)}</strong>
                   </div>
                   <div>
                     <span>Distance</span>
-                    <strong>{pa.hit_distance ? `${pa.hit_distance} ft` : 'N/A'}</strong>
+                    <strong>{hasMetricValue(pa.hit_distance) ? `${Math.round(Number(pa.hit_distance))} ft` : 'N/A'}</strong>
                   </div>
                 </div>
               ))
