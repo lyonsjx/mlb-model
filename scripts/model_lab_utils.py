@@ -32,6 +32,7 @@ from scripts.backtest_historical_sgo_model_market import (
     load_model_bundle,
     score_matchup_rows,
 )
+from scripts.odds_quality import add_odds_quality_flags
 
 
 PROBABILITY_BUCKETS = [0, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 1.0]
@@ -208,6 +209,7 @@ def load_historical_model_market_rows(
         model_bundle=model_bundle,
     )
     joined = join_odds_to_scored_rows(odds, scored_rows)
+    joined = add_odds_quality_flags(joined)
     joined = add_blend_columns(joined)
     return joined, model_label
 

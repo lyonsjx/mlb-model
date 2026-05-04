@@ -3,7 +3,7 @@ import unittest
 import pandas as pd
 
 from scripts.create_high_confidence_calibration_report import add_lineup_bucket, build_high_confidence_calibration
-from scripts.tune_recommendation_thresholds import add_threshold_columns, apply_rule
+from scripts.tune_recommendation_thresholds import add_threshold_columns, apply_rule, prepare_threshold_rows
 
 
 class ThresholdAndCalibrationReportsTest(unittest.TestCase):
@@ -118,6 +118,54 @@ class ThresholdAndCalibrationReportsTest(unittest.TestCase):
 
         self.assertEqual(len(selected), 1)
         self.assertEqual(selected.iloc[0]["batter_id"], 10)
+
+    def test_prepare_threshold_rows_removes_untrusted_odds(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-04",
+                    "game_pk": 1,
+                    "batter_id": 1,
+                    "join_batter_name": "fresh",
+                    "join_team": "TOR",
+                    "join_opponent": "NYY",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "book_a",
+                    "american_odds": -120,
+                    "model_probability": 0.60,
+                    "market_probability": 0.54,
+                    "blended_probability": 0.552,
+                    "unit_profit": 0.83,
+                    "actual_hit": 1,
+                    "batting_order": 2,
+                    "odds_quality_flag": "fresh_pregame",
+                },
+                {
+                    "game_date": "2026-05-04",
+                    "game_pk": 1,
+                    "batter_id": 2,
+                    "join_batter_name": "stale",
+                    "join_team": "TOR",
+                    "join_opponent": "NYY",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "book_a",
+                    "american_odds": -120,
+                    "model_probability": 0.70,
+                    "market_probability": 0.50,
+                    "blended_probability": 0.54,
+                    "unit_profit": 0.83,
+                    "actual_hit": 1,
+                    "batting_order": 2,
+                    "odds_quality_flag": "stale_pregame",
+                },
+            ]
+        )
+
+        output = prepare_threshold_rows(source_df)
+
+        self.assertEqual(output["join_batter_name"].tolist(), ["fresh"])
 
 
 if __name__ == "__main__":

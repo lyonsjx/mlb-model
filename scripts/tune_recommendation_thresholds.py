@@ -21,6 +21,7 @@ from scripts.model_lab_utils import (
     markdown_table,
     write_report,
 )
+from scripts.odds_quality import trusted_odds_mask
 
 
 EDGE_THRESHOLDS = [3, 4, 5, 6, 8]
@@ -231,6 +232,8 @@ def build_rule_grid(train_rows: pd.DataFrame, validation_rows: pd.DataFrame) -> 
 
 def prepare_threshold_rows(matched_rows: pd.DataFrame) -> pd.DataFrame:
     rows = add_threshold_columns(matched_rows)
+    if "odds_quality_flag" in rows.columns:
+        rows = rows[trusted_odds_mask(rows)].copy()
     best_rows = best_edge_rows(rows, "blended_probability")
     return add_threshold_columns(best_rows)
 
@@ -308,6 +311,7 @@ def build_report(
             "",
             f"- Model mode: **{model_label}**",
             f"- Best-price source rows: **{len(source_df)}**",
+            "- Odds quality filter: **fresh_pregame only**",
             f"- Validation start: **{validation_start}**",
             f"- Minimum train bets: **{min_train_bets}**",
             f"- Minimum validation bets: **{min_validation_bets}**",

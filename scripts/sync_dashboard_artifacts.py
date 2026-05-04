@@ -38,6 +38,8 @@ ARTIFACTS = [
     ("high_confidence_calibration_csv", "csv", REPORTS_PATH / "high_confidence_calibration.csv"),
     ("recommendation_threshold_tuning_md", "markdown", REPORTS_PATH / "latest_recommendation_threshold_tuning.md"),
     ("recommendation_threshold_tuning_csv", "csv", REPORTS_PATH / "recommendation_threshold_tuning.csv"),
+    ("odds_quality_timing_audit_md", "markdown", REPORTS_PATH / "latest_odds_quality_timing_audit.md"),
+    ("odds_quality_timing_audit_csv", "csv", REPORTS_PATH / "odds_quality_timing_audit.csv"),
     ("pa_adjusted_model_backtest_md", "markdown", REPORTS_PATH / "latest_plate_appearance_adjusted_model_backtest.md"),
     ("pa_adjusted_model_backtest_csv", "csv", REPORTS_PATH / "plate_appearance_adjusted_model_backtest.csv"),
     ("model_family_comparison_md", "markdown", REPORTS_PATH / "latest_batter_hit_model_family_comparison.md"),

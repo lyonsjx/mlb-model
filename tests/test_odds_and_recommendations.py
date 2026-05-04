@@ -139,6 +139,7 @@ class RecommendedPickFiltersTest(unittest.TestCase):
                     "model_edge_pct": 7.0,
                     "calibrated_hit_probability_pct": 62.0,
                     "sportsbook_implied_probability_pct": 55.0,
+                    "odds_quality_flag": "fresh_pregame",
                     "data_quality_flag": "complete_matchup",
                     "event_matchup_matches_prediction": True,
                     "missing_batter_features": False,
@@ -149,6 +150,7 @@ class RecommendedPickFiltersTest(unittest.TestCase):
                     "model_edge_pct": 2.9,
                     "calibrated_hit_probability_pct": 70.0,
                     "sportsbook_implied_probability_pct": 55.0,
+                    "odds_quality_flag": "fresh_pregame",
                     "data_quality_flag": "complete_matchup",
                     "event_matchup_matches_prediction": True,
                     "missing_batter_features": False,
@@ -159,6 +161,7 @@ class RecommendedPickFiltersTest(unittest.TestCase):
                     "model_edge_pct": 8.0,
                     "calibrated_hit_probability_pct": 70.0,
                     "sportsbook_implied_probability_pct": 55.0,
+                    "odds_quality_flag": "fresh_pregame",
                     "data_quality_flag": "complete_matchup",
                     "event_matchup_matches_prediction": True,
                     "missing_batter_features": True,
@@ -169,6 +172,7 @@ class RecommendedPickFiltersTest(unittest.TestCase):
                     "model_edge_pct": 8.0,
                     "calibrated_hit_probability_pct": 70.0,
                     "sportsbook_implied_probability_pct": 55.0,
+                    "odds_quality_flag": "fresh_pregame",
                     "data_quality_flag": "complete_matchup",
                     "event_matchup_matches_prediction": False,
                     "missing_batter_features": False,
@@ -195,6 +199,7 @@ class RecommendedPickFiltersTest(unittest.TestCase):
                     "calibrated_hit_probability_pct": 62.0,
                     "blended_hit_probability_pct": 54.9,
                     "sportsbook_implied_probability_pct": 51.0,
+                    "odds_quality_flag": "fresh_pregame",
                     "data_quality_flag": "complete_matchup",
                     "event_matchup_matches_prediction": True,
                     "missing_batter_features": False,
@@ -206,6 +211,7 @@ class RecommendedPickFiltersTest(unittest.TestCase):
                     "calibrated_hit_probability_pct": 62.0,
                     "blended_hit_probability_pct": 56.0,
                     "sportsbook_implied_probability_pct": 52.0,
+                    "odds_quality_flag": "fresh_pregame",
                     "data_quality_flag": "complete_matchup",
                     "event_matchup_matches_prediction": True,
                     "missing_batter_features": False,
@@ -222,6 +228,43 @@ class RecommendedPickFiltersTest(unittest.TestCase):
         )
 
         self.assertEqual(filtered_df["batter_name"].tolist(), ["Blended Keep"])
+
+    def test_apply_recommended_filters_rejects_untrusted_odds(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "batter_name": "Stale Price",
+                    "model_edge_pct": 10.0,
+                    "blended_hit_probability_pct": 60.0,
+                    "sportsbook_implied_probability_pct": 50.0,
+                    "odds_quality_flag": "stale_pregame",
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "batter_name": "Fresh Price",
+                    "model_edge_pct": 4.0,
+                    "blended_hit_probability_pct": 56.0,
+                    "sportsbook_implied_probability_pct": 52.0,
+                    "odds_quality_flag": "fresh_pregame",
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        filtered_df = apply_recommended_filters(
+            source_df,
+            min_edge=3.0,
+            min_probability=55.0,
+            max_implied_probability=None,
+        )
+
+        self.assertEqual(filtered_df["batter_name"].tolist(), ["Fresh Price"])
 
     def test_dedupe_to_best_pick_rows_keeps_best_unique_book(self):
         source_df = pd.DataFrame(

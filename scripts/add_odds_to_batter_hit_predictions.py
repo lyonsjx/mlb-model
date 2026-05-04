@@ -8,6 +8,7 @@ import pandas as pd
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from backend.project_paths import MODEL_MARKET_BLEND_MODEL_WEIGHT, PROJECT_ROOT, REPORTS_PATH
+from scripts.odds_quality import add_odds_quality_flags
 
 project_root = PROJECT_ROOT
 
@@ -126,6 +127,15 @@ OUTPUT_COLUMNS = [
     "sportsbook",
     "american_odds",
     "sportsbook_implied_probability_pct",
+    "commence_time",
+    "last_update",
+    "is_pregame_odds",
+    "event_started",
+    "event_ended",
+    "available_books_count",
+    "odds_quality_flag",
+    "odds_quality_reason",
+    "odds_minutes_before_first_pitch",
     "event_matchup_matches_prediction",
     "calibrated_hit_probability_pct",
     "blended_hit_probability_pct",
@@ -354,6 +364,8 @@ def add_odds_to_predictions(prediction_date, odds_file):
 
     joined_df = joined_df[joined_df["event_matchup_matches_prediction"]].copy()
     matched_rows_removed_by_event_filter = matched_rows_before_event_filter - len(joined_df)
+
+    joined_df = add_odds_quality_flags(joined_df)
 
     rows_before_deduplication = len(joined_df)
     dedupe_keys = [

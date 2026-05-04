@@ -14,6 +14,7 @@ from backend.project_paths import (
     PROJECT_ROOT,
     REPORTS_PATH,
 )
+from scripts.odds_quality import trusted_odds_mask
 
 project_root = PROJECT_ROOT
 reports_path = REPORTS_PATH
@@ -46,6 +47,9 @@ PICK_COLUMNS = [
     "model_edge_pct",
     "data_quality_flag",
     "event_matchup_matches_prediction",
+    "odds_quality_flag",
+    "odds_quality_reason",
+    "odds_minutes_before_first_pitch",
     "available_books_count",
     "other_books",
 ]
@@ -216,6 +220,9 @@ def apply_recommended_filters(df, min_edge, min_probability, max_implied_probabi
             filtered_df["event_matchup_matches_prediction"].astype(str).str.lower().isin(["true", "1"])
         ].copy()
 
+    if "odds_quality_flag" in filtered_df.columns:
+        filtered_df = filtered_df[trusted_odds_mask(filtered_df)].copy()
+
     for column in REQUIRED_COMPLETE_COLUMNS:
         if column in filtered_df.columns:
             filtered_df = filtered_df[bool_series_is_false(filtered_df[column])].copy()
@@ -242,6 +249,7 @@ def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min
         f"- Maximum sportsbook implied probability: **{format_pct(max_implied_probability) if max_implied_probability is not None else 'None'}**",
         "- `data_quality_flag` is `complete_matchup` or `missing_pitcher_split`",
         "- `event_matchup_matches_prediction == True`",
+        "- `odds_quality_flag == fresh_pregame`",
         "- No missing batter or pitcher features",
         "- Pitcher-split features may be missing if the overall matchup still shows a strong edge",
         f"- Batting 7 needs {LINEUP_SLOT_7_MIN_EDGE:.1f}%+ edge or {LINEUP_SLOT_7_MIN_PROBABILITY:.1f}%+ probability",
@@ -289,6 +297,7 @@ def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min
         "model_edge_display",
         "raw_model_edge_display",
         "available_books_count",
+        "odds_quality_flag",
     ]
     display_columns = [column for column in display_columns if column in display_df.columns]
     lines.extend(["## Picks", "", markdown_table_from_dataframe(display_df[display_columns]), ""])

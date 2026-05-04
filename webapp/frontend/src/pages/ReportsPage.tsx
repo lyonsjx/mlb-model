@@ -20,6 +20,7 @@ export default function ReportsPage() {
     { key: 'segment-calibration', label: 'Segment Calibration' },
     { key: 'high-confidence-calibration', label: 'High-Confidence Calibration' },
     { key: 'threshold-tuning', label: 'Threshold Tuning' },
+    { key: 'odds-quality-timing', label: 'Odds Quality Timing' },
     { key: 'pa-adjusted-model', label: 'PA-Adjusted Model' },
     { key: 'model-family-comparison', label: 'Model Family Comparison' },
     { key: 'feature-audit', label: 'Feature Audit' },
