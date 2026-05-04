@@ -178,6 +178,19 @@ export type BatterGameStoryPayload = {
   ambiguous_game?: boolean
   candidate_game_pks?: string[]
   model_context?: Partial<PerformanceBetDetail> | null
+  ballpark?: {
+    game_pk?: string
+    home_team?: string | null
+    away_team?: string | null
+    venue_name?: string | null
+    dimensions?: {
+      left_line_ft?: number | string | null
+      left_center_ft?: number | string | null
+      center_ft?: number | string | null
+      right_center_ft?: number | string | null
+      right_line_ft?: number | string | null
+    }
+  } | null
 }
 
 export type PlayerOption = {

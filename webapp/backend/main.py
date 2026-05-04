@@ -2444,6 +2444,60 @@ def load_batter_statcast_rows(
     return rows, resolved_game_pk
 
 
+def load_game_ballpark_context(game_pk: str | int | None) -> dict[str, Any] | None:
+    normalized_game_pk = str(game_pk or "").strip()
+    if not normalized_game_pk:
+        return None
+
+    try:
+        numeric_game_pk = int(float(normalized_game_pk))
+    except ValueError:
+        return None
+
+    query = text(
+        """
+        SELECT
+            game_pk,
+            home_team,
+            away_team,
+            venue_name,
+            left_line_ft,
+            left_center_ft,
+            center_ft,
+            right_center_ft,
+            right_line_ft
+        FROM game_context_features
+        WHERE game_pk = :game_pk
+        LIMIT 1;
+        """
+    )
+
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(query, {"game_pk": numeric_game_pk}).mappings().first()
+    except Exception:
+        return None
+
+    if not row:
+        return None
+
+    dimensions = {
+        "left_line_ft": clean_value(row.get("left_line_ft")),
+        "left_center_ft": clean_value(row.get("left_center_ft")),
+        "center_ft": clean_value(row.get("center_ft")),
+        "right_center_ft": clean_value(row.get("right_center_ft")),
+        "right_line_ft": clean_value(row.get("right_line_ft")),
+    }
+
+    return {
+        "game_pk": str(numeric_game_pk),
+        "home_team": clean_value(row.get("home_team")),
+        "away_team": clean_value(row.get("away_team")),
+        "venue_name": clean_value(row.get("venue_name")),
+        "dimensions": dimensions,
+    }
+
+
 def find_bet_model_context(
     game_date: str,
     batter_id: str,
@@ -4240,11 +4294,16 @@ def batter_game_story(
             team=team,
             opponent=opponent,
         )
-        return build_batter_game_story_payload(
+        payload = build_batter_game_story_payload(
             statcast_df,
             bet_result=result,
             game_pk=resolved_game_pk or game_pk,
-        ) | {
+        )
+        ballpark = load_game_ballpark_context(payload.get("game_pk") or resolved_game_pk or game_pk)
+        if ballpark:
+            payload["ballpark"] = ballpark
+
+        return payload | {
             "model_context": find_bet_model_context(
                 normalized_date,
                 normalized_batter_id,
