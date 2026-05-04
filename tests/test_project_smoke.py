@@ -91,12 +91,16 @@ class ProjectSmokeTest(unittest.TestCase):
 
         rows = api.build_games_summary(edge_df, picks_df, coverage_df)
 
-        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["matchup"], "CLE vs ATH")
         self.assertEqual(rows[0]["first_pitch_time_utc"], "2026-05-02T20:05:00Z")
         self.assertEqual(rows[0]["edge_rows"], 2)
         self.assertEqual(rows[0]["recommended_picks"], 1)
         self.assertEqual(rows[0]["max_edge_pct"], 6.0)
+        self.assertEqual(rows[1]["matchup"], "BAL vs NYY")
+        self.assertEqual(rows[1]["edge_rows"], 0)
+        self.assertEqual(rows[1]["recommended_picks"], 0)
+        self.assertIsNone(rows[1]["max_edge_pct"])
 
     def test_dashboard_endpoint_functions_load_latest_artifacts(self):
         overview = api.overview()
