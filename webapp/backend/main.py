@@ -3089,6 +3089,8 @@ def build_pick_radar_rows(edge_df: pd.DataFrame, preferences: dict[str, Any] | N
                 "batter_name": clean_value(best_row.get("batter_name")),
                 "team": clean_value(best_row.get("team")),
                 "opponent": clean_value(best_row.get("opponent")),
+                "market": clean_value(best_row.get("market")) or "over_hits",
+                "line": clean_value(best_row.get("line")) or 0.5,
                 "batting_order": clean_value(best_row.get("batting_order")),
                 "opposing_starting_pitcher_name": clean_value(best_row.get("opposing_starting_pitcher_name")),
                 "radar_status": radar_status,
@@ -3129,6 +3131,85 @@ def build_pick_radar_rows(edge_df: pd.DataFrame, preferences: dict[str, Any] | N
     ).head(limit)
 
     return dataframe_to_records(radar_df.drop(columns=["status_priority"], errors="ignore"))
+
+
+def build_pick_radar_bet_rows(
+    edge_df: pd.DataFrame,
+    username: str,
+    preferences: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    radar_rows = build_pick_radar_rows(edge_df, preferences)
+    if not radar_rows:
+        return []
+
+    radar_df = pd.DataFrame(radar_rows)
+    settings = read_bankroll_settings(username)
+    radar_df = add_bet_sizing(radar_df, settings)
+    radar_df["recommendation_tier"] = "Radar"
+    radar_df["strategy_mode"] = "radar"
+    radar_df["watchlist_reason"] = radar_df.apply(
+        lambda row: " | ".join(
+            [
+                value
+                for value in [
+                    f"Radar: {clean_value(row.get('radar_status')) or 'Watch'}",
+                    clean_value(row.get("radar_reason")),
+                    clean_value(row.get("price_target")),
+                ]
+                if value
+            ]
+        ),
+        axis=1,
+    )
+
+    radar_df = add_pick_workflow_status(
+        radar_df,
+        read_bet_log(username),
+        read_pick_states(username),
+        get_current_file_statuses(username),
+    )
+
+    available_columns = [
+        "game_date",
+        "batter_id",
+        "batter_name",
+        "team",
+        "opponent",
+        "batting_order",
+        "opposing_starting_pitcher_name",
+        "market",
+        "line",
+        "sportsbook",
+        "american_odds",
+        "sportsbook_implied_probability_pct",
+        "calibrated_hit_probability_pct",
+        "blended_hit_probability_pct",
+        "raw_hit_probability_pct",
+        "raw_model_edge_pct",
+        "model_edge_pct",
+        "data_quality_flag",
+        "event_matchup_matches_prediction",
+        "available_books_count",
+        "suggested_units",
+        "suggested_stake_dollars",
+        "watchlist_reason",
+        "recommendation_tier",
+        "strategy_mode",
+        "radar_status",
+        "radar_reason",
+        "price_target",
+        "target_american_odds",
+        "target_implied_probability_pct",
+        "best_book",
+        "best_odds",
+        "worst_book",
+        "worst_odds",
+        "book_implied_spread_pct",
+        "pick_key",
+        "workflow_status",
+        "lineup_impact_status",
+    ]
+    return dataframe_to_records(radar_df[[column for column in available_columns if column in radar_df.columns]])
 
 
 def preferred_probability_column(df: pd.DataFrame) -> str:
@@ -3720,6 +3801,7 @@ def recommended_picks(request: Request = None):
         "rows": dataframe_to_records(picks_df),
         "watchlist_rows": watchlist_rows,
         "radar_rows": build_pick_radar_rows(edge_df, preferences),
+        "radar_bet_rows": build_pick_radar_bet_rows(edge_df, username, preferences),
         "strategy": strategy_thresholds(preferences),
     }
 

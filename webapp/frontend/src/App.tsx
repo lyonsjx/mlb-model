@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, Brain, Database, Download, Play, RefreshCw, UploadCloud } from 'lucide-react'
 import Sidebar from './components/Sidebar'
 import PageHeader from './components/PageHeader'
@@ -41,6 +41,28 @@ import './App.css'
 function wait(milliseconds: number) {
   return new Promise((resolve) => {
     window.setTimeout(resolve, milliseconds)
+  })
+}
+
+function pickRowIdentity(pick: PickRow) {
+  return [
+    pick.game_date ?? '',
+    pick.batter_id ?? String(pick.batter_name ?? '').trim().toLowerCase(),
+    String(pick.team ?? '').trim().toUpperCase(),
+    String(pick.sportsbook ?? '').trim().toLowerCase(),
+    String(pick.market ?? 'over_hits').trim().toLowerCase(),
+    String(pick.line ?? 0.5),
+    String(pick.american_odds ?? 0),
+  ].join('|')
+}
+
+function dedupePickRows(rows: PickRow[]) {
+  const seen = new Set<string>()
+  return rows.filter((row) => {
+    const key = pickRowIdentity(row)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
   })
 }
 
@@ -116,6 +138,7 @@ function App() {
   const [preferences, setPreferences] = useState<PreferencesPayload | null>(null)
   const [recommendedPicks, setRecommendedPicks] = useState<PickRow[]>([])
   const [watchlistPicks, setWatchlistPicks] = useState<PickRow[]>([])
+  const [radarBetPicks, setRadarBetPicks] = useState<PickRow[]>([])
   const [pickRadarRows, setPickRadarRows] = useState<PickRadarRow[]>([])
   const [playerOptions, setPlayerOptions] = useState<PlayerOption[]>([])
   const [betRows, setBetRows] = useState<BetLogRow[]>([])
@@ -128,6 +151,10 @@ function App() {
   const [runningPipelineEndpoint, setRunningPipelineEndpoint] = useState<string | null>(null)
   const [activePipelineJob, setActivePipelineJob] = useState<PipelineJob | null>(null)
   const [pipelineActionNotice, setPipelineActionNotice] = useState<string | null>(null)
+  const betTrackingPicks = useMemo(
+    () => dedupePickRows([...recommendedPicks, ...watchlistPicks, ...radarBetPicks]),
+    [recommendedPicks, watchlistPicks, radarBetPicks],
+  )
   const [pipelineActionError, setPipelineActionError] = useState<string | null>(null)
   const refreshGuardRef = useRef({
     isLoading: true,
@@ -256,6 +283,7 @@ function App() {
       const recommendedPicksPayload = await recommendedPicksResponse.json()
       setRecommendedPicks(recommendedPicksPayload.rows ?? [])
       setWatchlistPicks(recommendedPicksPayload.watchlist_rows ?? [])
+      setRadarBetPicks(recommendedPicksPayload.radar_bet_rows ?? [])
       setPickRadarRows(recommendedPicksPayload.radar_rows ?? [])
 
       const betLogPayload = await betLogResponse.json()
@@ -523,7 +551,7 @@ function App() {
 
         {activePage === 'bet-tracking' ? (
           <BetTrackingPage
-            picks={[...recommendedPicks, ...watchlistPicks]}
+            picks={betTrackingPicks}
             playerOptions={playerOptions}
             betRows={betRows}
             betSummary={overview.bet_summary}

@@ -306,6 +306,7 @@ export default function BetTrackingPage({
 
   const hiddenLoggedPickCount = picks.length - visiblePicks.length
   const watchlistPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Watchlist').length
+  const radarPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Radar').length
   const selectedDeleteCount = deleteIndexes.length
 
   const selectedPickItems = sortedPicks
@@ -351,7 +352,7 @@ export default function BetTrackingPage({
     }[smartSlipMode]
 
     return sortedPicks
-      .filter((pick) => modeConfig.includeWatchlist || pick.recommendation_tier !== 'Watchlist')
+      .filter((pick) => modeConfig.includeWatchlist || pick.recommendation_tier === 'Recommended')
       .filter((pick) => (pick.model_edge_pct ?? -999) >= modeConfig.minEdge)
       .filter((pick) => Number.isFinite(Number(pick.american_odds)) && Number(pick.american_odds) !== 0)
       .filter((pick) => (pick.suggested_stake_dollars ?? 0) > 0 || (pick.suggested_units ?? 0) > 0)
@@ -387,6 +388,16 @@ export default function BetTrackingPage({
   }
 
   function notesForPick(pick: PickRow) {
+    if (pick.recommendation_tier === 'Radar') {
+      const radarParts = [
+        `Radar: ${pick.radar_status ?? 'Watch'}`,
+        pick.radar_reason,
+        pick.price_target,
+      ].filter(Boolean)
+      const radarNote = radarParts.join(' | ')
+      return notes ? `${radarNote} | ${notes}` : radarNote
+    }
+
     if (pick.recommendation_tier !== 'Watchlist') {
       return notes
     }
@@ -599,7 +610,13 @@ export default function BetTrackingPage({
           status: 'Pending',
           result: 'Pending',
           profit_loss_dollars: 0,
-          strategy_mode: pick.strategy_mode ?? (pick.recommendation_tier === 'Watchlist' ? 'watchlist' : 'untracked'),
+          strategy_mode:
+            pick.strategy_mode ??
+            (pick.recommendation_tier === 'Radar'
+              ? 'radar'
+              : pick.recommendation_tier === 'Watchlist'
+                ? 'watchlist'
+                : 'untracked'),
           notes: notesForPick(pick),
         }))
 
@@ -946,8 +963,9 @@ export default function BetTrackingPage({
           <div>
             <h2>Add Bets from Picks</h2>
             <p>
-              Select recommendations or reviewed watchlist candidates, then add them as open bets.
+              Select recommendations, watchlist candidates, or radar rows, then add them as open bets.
               {watchlistPickCount ? ` ${watchlistPickCount} watchlist candidate(s) available.` : ''}
+              {radarPickCount ? ` ${radarPickCount} radar row(s) available.` : ''}
               {hiddenLoggedPickCount ? ` ${hiddenLoggedPickCount} already logged.` : ''}
             </p>
           </div>
@@ -1136,6 +1154,7 @@ export default function BetTrackingPage({
                           <p className="mobile-pick-market">
                             Over {pick.line ?? 0.5} hits
                             {pick.recommendation_tier === 'Watchlist' ? ' · Watchlist' : ''}
+                            {pick.recommendation_tier === 'Radar' ? ` · Radar: ${pick.radar_status ?? 'Watch'}` : ''}
                           </p>
                         </div>
                       </div>
@@ -1152,6 +1171,7 @@ export default function BetTrackingPage({
                     <div className="mobile-pick-meta">
                       <span className={confidence.className}>{confidence.label}</span>
                       {pick.recommendation_tier === 'Watchlist' ? <span>Review only</span> : null}
+                      {pick.recommendation_tier === 'Radar' ? <span>{pick.price_target ?? 'Radar row'}</span> : null}
                       <span>{pick.sportsbook ?? 'Book'} {formatOdds(pick.american_odds)}</span>
                       <span>{pick.suggested_units?.toFixed(2) ?? '0.00'}u</span>
                       <span>{formatCurrency(pick.suggested_stake_dollars)}</span>
@@ -1246,6 +1266,8 @@ export default function BetTrackingPage({
                     <td data-label="Tier">
                       {pick.recommendation_tier === 'Watchlist' ? (
                         <span className="status-badge warn">Watchlist</span>
+                      ) : pick.recommendation_tier === 'Radar' ? (
+                        <span className="status-badge">Radar</span>
                       ) : (
                         <span className="status-badge ok">Recommended</span>
                       )}
@@ -1459,6 +1481,7 @@ export default function BetTrackingPage({
                             <option value="aggressive">Aggressive</option>
                             <option value="custom">Custom</option>
                             <option value="watchlist">Watchlist</option>
+                            <option value="radar">Radar</option>
                             <option value="manual">Manual</option>
                             <option value="untracked">Untracked</option>
                           </select>

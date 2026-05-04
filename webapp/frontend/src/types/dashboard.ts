@@ -25,10 +25,20 @@ export type PickRow = {
   workflow_status?: string
   lineup_impact_status?: string
   watchlist_reason?: string
-  recommendation_tier?: 'Recommended' | 'Watchlist' | string
+  recommendation_tier?: 'Recommended' | 'Watchlist' | 'Radar' | string
   strategy_mode?: string
   suggested_units?: number
   suggested_stake_dollars?: number
+  radar_status?: string
+  radar_reason?: string
+  price_target?: string
+  target_american_odds?: number | null
+  target_implied_probability_pct?: number | null
+  best_book?: string
+  best_odds?: number
+  worst_book?: string
+  worst_odds?: number
+  book_implied_spread_pct?: number | null
   batting_order?: number | string
   opposing_starting_pitcher_name?: string
   batter_stand?: string
