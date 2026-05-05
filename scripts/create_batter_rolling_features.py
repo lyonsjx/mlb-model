@@ -59,6 +59,7 @@ WITH batter_game_discipline AS (
         ) AS game_chases
     FROM raw_statcast
     WHERE batter IS NOT NULL
+      AND game_type = 'R'
     GROUP BY game_date, game_pk, batter
 ),
 batter_game_advanced AS (
@@ -98,6 +99,7 @@ batter_game_advanced AS (
         ON b.game_pk = r.game_pk
         AND b.player_id = r.batter
         AND r.events IS NOT NULL
+        AND r.game_type = 'R'
     GROUP BY
         b.game_date,
         b.game_pk,

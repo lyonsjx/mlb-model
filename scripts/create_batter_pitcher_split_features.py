@@ -35,6 +35,7 @@ WITH batter_pa AS (
     FROM raw_statcast
     WHERE batter IS NOT NULL
       AND events IS NOT NULL
+      AND game_type = 'R'
 ),
 batter_game_splits AS (
     SELECT
@@ -213,6 +214,7 @@ pitcher_pa AS (
     FROM raw_statcast
     WHERE pitcher IS NOT NULL
       AND events IS NOT NULL
+      AND game_type = 'R'
 ),
 pitcher_game_splits AS (
     SELECT

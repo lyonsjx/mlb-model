@@ -27,7 +27,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 sys.path.append(str(Path(__file__).resolve().parents[2]))
 
@@ -664,9 +664,59 @@ def read_local_csv(path: Path) -> pd.DataFrame:
         return pd.DataFrame()
 
 
+def parse_modified_at(value: Any) -> datetime | None:
+    if value is None:
+        return None
+
+    if isinstance(value, datetime):
+        return value
+
+    try:
+        text_value = str(value)
+        if text_value.endswith("Z"):
+            text_value = text_value[:-1] + "+00:00"
+        return datetime.fromisoformat(text_value)
+    except (TypeError, ValueError):
+        return None
+
+
+def local_file_modified_at(path: Path) -> datetime | None:
+    if not path.exists():
+        return None
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime).astimezone()
+    except OSError:
+        return None
+
+
+def should_prefer_local_csv(path: Path, artifact_key: str) -> bool:
+    local_modified_at = local_file_modified_at(path)
+    if local_modified_at is None:
+        return False
+
+    try:
+        artifact_status = get_artifact_status(artifact_key)
+    except Exception:
+        return True
+
+    artifact_modified_at = parse_modified_at((artifact_status or {}).get("modified_at"))
+    if artifact_modified_at is None:
+        return True
+
+    if artifact_modified_at.tzinfo is None:
+        artifact_modified_at = artifact_modified_at.astimezone()
+
+    return local_modified_at > artifact_modified_at
+
+
 def read_csv(path: Path) -> pd.DataFrame:
     artifact_key = ARTIFACT_KEYS_BY_PATH.get(str(path))
     if artifact_key:
+        if should_prefer_local_csv(path, artifact_key):
+            local_df = read_local_csv(path)
+            if len(local_df) > 0:
+                return local_df
+
         try:
             content_text = read_artifact_text(artifact_key)
             if content_text:
@@ -3094,6 +3144,390 @@ def pick_evidence_payload(row: pd.Series) -> dict[str, Any]:
     return {column: clean_value(row.get(column)) for column in PICK_EVIDENCE_COLUMNS if column in row.index}
 
 
+def normalized_int_values(series: pd.Series) -> list[int]:
+    if series is None:
+        return []
+    values = pd.to_numeric(series, errors="coerce").dropna().astype(int).unique().tolist()
+    return [int(value) for value in values]
+
+
+def normalized_text_values(series: pd.Series) -> list[str]:
+    if series is None:
+        return []
+    values = []
+    seen = set()
+    for value in series.dropna().astype(str):
+        normalized = value.strip().lower()
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        values.append(normalized)
+    return values
+
+
+def merge_evidence_stats(df: pd.DataFrame, stats_df: pd.DataFrame, key_column: str, stats_columns: list[str]) -> pd.DataFrame:
+    if len(df) == 0 or len(stats_df) == 0 or key_column not in df.columns or key_column not in stats_df.columns:
+        return df
+
+    working = df.copy()
+    stats = stats_df[[key_column, *[column for column in stats_columns if column in stats_df.columns]]].copy()
+    if key_column.endswith("_id") or key_column == "batter_id":
+        working[key_column] = pd.to_numeric(working[key_column], errors="coerce").astype("Int64").astype(str)
+        stats[key_column] = pd.to_numeric(stats[key_column], errors="coerce").astype("Int64").astype(str)
+    else:
+        working[key_column] = working[key_column].astype(str)
+        stats[key_column] = stats[key_column].astype(str)
+    merged = working.merge(stats, on=key_column, how="left", suffixes=("", "__fresh"))
+    for column in stats_columns:
+        fresh_column = f"{column}__fresh"
+        if fresh_column not in merged.columns:
+            continue
+        if column in merged.columns:
+            merged[column] = merged[fresh_column].combine_first(merged[column])
+        else:
+            merged[column] = merged[fresh_column]
+        merged = merged.drop(columns=[fresh_column])
+    return merged
+
+
+def numeric_column(df: pd.DataFrame, column: str) -> pd.Series:
+    if column not in df.columns:
+        return pd.Series([pd.NA] * len(df), index=df.index)
+    return pd.to_numeric(df[column], errors="coerce")
+
+
+def recompute_data_quality_flag(df: pd.DataFrame) -> pd.DataFrame:
+    if len(df) == 0:
+        return df
+
+    working = df.copy()
+    if "data_quality_flag" not in working.columns:
+        working["data_quality_flag"] = pd.NA
+
+    batter_ok = numeric_column(working, "batter_season_batting_avg_before").notna()
+    pitcher_ok = numeric_column(working, "opp_pitcher_season_xwoba_allowed_before").notna()
+    pitcher_split_ok = numeric_column(working, "pitcher_split_xwoba_allowed_before").notna()
+    batter_split_ok = numeric_column(working, "batter_split_xwoba_before").notna()
+
+    complete = batter_ok & pitcher_ok & pitcher_split_ok & batter_split_ok
+    pitcher_history_only = batter_ok & pitcher_ok & ~(pitcher_split_ok & batter_split_ok)
+    missing_pitcher = batter_ok & ~pitcher_ok
+    missing_batter = ~batter_ok
+
+    working.loc[complete, "data_quality_flag"] = "complete_matchup"
+    working.loc[pitcher_history_only, "data_quality_flag"] = "missing_pitcher_split"
+    working.loc[missing_pitcher, "data_quality_flag"] = "missing_pitcher_history_and_split"
+    working.loc[missing_batter, "data_quality_flag"] = "missing_batter_history"
+    working["data_quality_bucket"] = working["data_quality_flag"].apply(
+        lambda value: "complete" if value == "complete_matchup" else "incomplete"
+    )
+    return working
+
+
+def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None = None) -> pd.DataFrame:
+    """
+    Recomputes drawer-facing evidence from regular-season Statcast rows.
+
+    Prediction CSVs are artifact-backed and can lag after deploys or pipeline
+    retries. The drawer should still show trustworthy season evidence, so these
+    display fields are rebuilt from raw_statcast through the last completed game
+    before the target slate.
+    """
+    if len(df) == 0:
+        return df
+
+    target_date = game_date
+    if not target_date and "game_date" in df.columns:
+        date_values = df["game_date"].dropna().astype(str)
+        if len(date_values) > 0:
+            target_date = date_values.max()
+    target_date = target_date or current_mlb_date_string()
+    season_year = int(str(target_date)[:4])
+
+    working = df.copy()
+    batter_ids = normalized_int_values(working.get("batter_id", pd.Series(dtype=object)))
+    pitcher_names = normalized_text_values(working.get("opposing_starting_pitcher_name", pd.Series(dtype=object)))
+
+    if batter_ids:
+        batter_query = text(
+            """
+            WITH pa AS (
+                SELECT
+                    batter::text AS batter_id,
+                    game_date,
+                    game_pk,
+                    events,
+                    woba_value,
+                    woba_denom,
+                    estimated_ba_using_speedangle,
+                    estimated_slg_using_speedangle,
+                    estimated_woba_using_speedangle,
+                    bb_type,
+                    launch_speed,
+                    launch_angle,
+                    description,
+                    zone
+                FROM raw_statcast
+                WHERE game_type = 'R'
+                  AND game_year = :season_year
+                  AND CAST(game_date AS date) < CAST(:target_date AS date)
+                  AND batter IN :batter_ids
+                  AND events IS NOT NULL
+            ),
+            batter_games AS (
+                SELECT
+                    batter_id,
+                    game_date,
+                    game_pk,
+                    SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) AS at_bats,
+                    SUM(CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1 ELSE 0 END) AS hits,
+                    SUM(CASE WHEN events = 'strikeout' THEN 1 ELSE 0 END) AS strikeouts,
+                    SUM(CASE WHEN events IN ('walk', 'intent_walk') THEN 1 ELSE 0 END) AS walks,
+                    CASE WHEN SUM(CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1 ELSE 0 END) > 0 THEN 1 ELSE 0 END AS had_hit
+                FROM pa
+                GROUP BY batter_id, game_date, game_pk
+            ),
+            recent_games AS (
+                SELECT
+                    *,
+                    ROW_NUMBER() OVER (PARTITION BY batter_id ORDER BY game_date DESC, game_pk DESC) AS recent_order
+                FROM batter_games
+            ),
+            recent_stats AS (
+                SELECT
+                    batter_id,
+                    AVG(CASE WHEN recent_order <= 7 THEN had_hit::numeric ELSE NULL END) AS batter_last_7_games_hit_rate,
+                    AVG(CASE WHEN recent_order <= 14 THEN had_hit::numeric ELSE NULL END) AS batter_last_14_games_hit_rate
+                FROM recent_games
+                GROUP BY batter_id
+            ),
+            season_stats AS (
+                SELECT
+                    batter_id,
+                    SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) AS batter_season_at_bats_before,
+                    SUM(CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1 ELSE 0 END) AS batter_season_hits_before,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1 ELSE 0 END)::numeric
+                             / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS batter_season_batting_avg_before,
+                    CASE WHEN SUM(woba_denom) > 0 THEN SUM(woba_value)::numeric / SUM(woba_denom) ELSE NULL END AS batter_season_woba_before,
+                    AVG(estimated_ba_using_speedangle) AS batter_season_xba_before,
+                    AVG(estimated_slg_using_speedangle) AS batter_season_xslg_before,
+                    AVG(estimated_woba_using_speedangle) AS batter_season_xwoba_before,
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS batter_season_hard_hit_rate_before,
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS batter_season_barrel_rate_before,
+                    AVG(launch_speed) AS batter_season_avg_exit_velocity_before,
+                    AVG(launch_angle) AS batter_season_avg_launch_angle_before
+                FROM pa
+                GROUP BY batter_id
+            )
+            SELECT
+                s.*,
+                r.batter_last_7_games_hit_rate,
+                r.batter_last_14_games_hit_rate
+            FROM season_stats s
+            LEFT JOIN recent_stats r ON s.batter_id = r.batter_id
+            """
+        ).bindparams(bindparam("batter_ids", expanding=True))
+        with engine.connect() as conn:
+            batter_stats = pd.read_sql(
+                batter_query,
+                conn,
+                params={"season_year": season_year, "target_date": target_date, "batter_ids": batter_ids},
+            )
+        working = merge_evidence_stats(
+            working,
+            batter_stats,
+            "batter_id",
+            [
+                "batter_season_at_bats_before",
+                "batter_season_hits_before",
+                "batter_season_batting_avg_before",
+                "batter_season_woba_before",
+                "batter_season_xba_before",
+                "batter_season_xslg_before",
+                "batter_season_xwoba_before",
+                "batter_season_hard_hit_rate_before",
+                "batter_season_barrel_rate_before",
+                "batter_season_avg_exit_velocity_before",
+                "batter_season_avg_launch_angle_before",
+                "batter_last_7_games_hit_rate",
+                "batter_last_14_games_hit_rate",
+            ],
+        )
+
+    if pitcher_names:
+        pitcher_query = text(
+            """
+            WITH pa AS (
+                SELECT
+                    lower(player_name) AS pitcher_key,
+                    stand AS batter_stand,
+                    game_date,
+                    game_pk,
+                    events,
+                    woba_value,
+                    woba_denom,
+                    estimated_ba_using_speedangle,
+                    estimated_slg_using_speedangle,
+                    estimated_woba_using_speedangle,
+                    bb_type,
+                    launch_speed,
+                    launch_angle
+                FROM raw_statcast
+                WHERE game_type = 'R'
+                  AND game_year = :season_year
+                  AND CAST(game_date AS date) < CAST(:target_date AS date)
+                  AND lower(player_name) IN :pitcher_names
+                  AND pitcher IS NOT NULL
+                  AND events IS NOT NULL
+            ),
+            pitcher_games AS (
+                SELECT
+                    pitcher_key,
+                    game_date,
+                    game_pk,
+                    AVG(estimated_ba_using_speedangle) AS game_xba_allowed,
+                    AVG(estimated_slg_using_speedangle) AS game_xslg_allowed,
+                    AVG(estimated_woba_using_speedangle) AS game_xwoba_allowed,
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS game_hard_hit_rate_allowed,
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS game_barrel_rate_allowed
+                FROM pa
+                GROUP BY pitcher_key, game_date, game_pk
+            ),
+            recent_games AS (
+                SELECT
+                    *,
+                    ROW_NUMBER() OVER (PARTITION BY pitcher_key ORDER BY game_date DESC, game_pk DESC) AS recent_order
+                FROM pitcher_games
+            ),
+            season_stats AS (
+                SELECT
+                    pitcher_key,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1 ELSE 0 END)::numeric
+                             / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_season_batting_avg_allowed_before,
+                    CASE WHEN SUM(woba_denom) > 0 THEN SUM(woba_value)::numeric / SUM(woba_denom) ELSE NULL END AS opp_pitcher_season_woba_allowed_before,
+                    AVG(estimated_ba_using_speedangle) AS opp_pitcher_season_xba_allowed_before,
+                    AVG(estimated_slg_using_speedangle) AS opp_pitcher_season_xslg_allowed_before,
+                    AVG(estimated_woba_using_speedangle) AS opp_pitcher_season_xwoba_allowed_before,
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS opp_pitcher_season_hard_hit_rate_allowed_before,
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS opp_pitcher_season_barrel_rate_allowed_before,
+                    AVG(launch_speed) AS opp_pitcher_season_avg_exit_velocity_allowed_before,
+                    AVG(launch_angle) AS opp_pitcher_season_avg_launch_angle_allowed_before
+                FROM pa
+                GROUP BY pitcher_key
+            ),
+            recent_stats AS (
+                SELECT
+                    pitcher_key,
+                    AVG(CASE WHEN recent_order <= 3 THEN game_xba_allowed ELSE NULL END) AS opp_pitcher_last_3_games_xba_allowed,
+                    AVG(CASE WHEN recent_order <= 3 THEN game_xslg_allowed ELSE NULL END) AS opp_pitcher_last_3_games_xslg_allowed,
+                    AVG(CASE WHEN recent_order <= 3 THEN game_xwoba_allowed ELSE NULL END) AS opp_pitcher_last_3_games_xwoba_allowed,
+                    AVG(CASE WHEN recent_order <= 3 THEN game_hard_hit_rate_allowed ELSE NULL END) AS opp_pitcher_last_3_games_hard_hit_rate_allowed,
+                    AVG(CASE WHEN recent_order <= 3 THEN game_barrel_rate_allowed ELSE NULL END) AS opp_pitcher_last_3_games_barrel_rate_allowed
+                FROM recent_games
+                GROUP BY pitcher_key
+            ),
+            split_stats AS (
+                SELECT
+                    pitcher_key,
+                    batter_stand,
+                    AVG(estimated_ba_using_speedangle) AS pitcher_split_xba_allowed_before,
+                    AVG(estimated_slg_using_speedangle) AS pitcher_split_xslg_allowed_before,
+                    AVG(estimated_woba_using_speedangle) AS pitcher_split_xwoba_allowed_before,
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS pitcher_split_hard_hit_rate_allowed_before,
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS pitcher_split_barrel_rate_allowed_before
+                FROM pa
+                GROUP BY pitcher_key, batter_stand
+            )
+            SELECT
+                s.*,
+                r.opp_pitcher_last_3_games_xba_allowed,
+                r.opp_pitcher_last_3_games_xslg_allowed,
+                r.opp_pitcher_last_3_games_xwoba_allowed,
+                r.opp_pitcher_last_3_games_hard_hit_rate_allowed,
+                r.opp_pitcher_last_3_games_barrel_rate_allowed,
+                sp.batter_stand AS matchup_batter_stand,
+                sp.pitcher_split_xba_allowed_before,
+                sp.pitcher_split_xslg_allowed_before,
+                sp.pitcher_split_xwoba_allowed_before,
+                sp.pitcher_split_hard_hit_rate_allowed_before,
+                sp.pitcher_split_barrel_rate_allowed_before
+            FROM season_stats s
+            LEFT JOIN recent_stats r ON s.pitcher_key = r.pitcher_key
+            LEFT JOIN split_stats sp ON s.pitcher_key = sp.pitcher_key
+            """
+        ).bindparams(bindparam("pitcher_names", expanding=True))
+        with engine.connect() as conn:
+            pitcher_stats = pd.read_sql(
+                pitcher_query,
+                conn,
+                params={"season_year": season_year, "target_date": target_date, "pitcher_names": pitcher_names},
+            )
+
+        if len(pitcher_stats) > 0:
+            working["pitcher_key"] = working.get("opposing_starting_pitcher_name", pd.Series(dtype=object)).astype(str).str.strip().str.lower()
+            if "matchup_batter_stand" not in working.columns:
+                working["matchup_batter_stand"] = pd.NA
+            fallback_stand = working.get("batter_stand", pd.Series([pd.NA] * len(working), index=working.index)).astype(str).str.upper()
+            pitcher_throws = working.get(
+                "opposing_starting_pitcher_throws",
+                pd.Series([pd.NA] * len(working), index=working.index),
+            ).astype(str).str.upper()
+            computed_stand = fallback_stand.copy()
+            computed_stand = computed_stand.mask((fallback_stand == "S") & (pitcher_throws == "R"), "L")
+            computed_stand = computed_stand.mask((fallback_stand == "S") & (pitcher_throws == "L"), "R")
+            existing_stand = working["matchup_batter_stand"].astype(str).str.upper()
+            working["matchup_batter_stand"] = existing_stand.where(existing_stand.isin(["L", "R"]), computed_stand)
+            pitcher_stats["pitcher_key"] = pitcher_stats["pitcher_key"].astype(str)
+            pitcher_stats["matchup_batter_stand"] = pitcher_stats["matchup_batter_stand"].astype(str).str.upper()
+            pitcher_columns = [
+                "opp_pitcher_season_batting_avg_allowed_before",
+                "opp_pitcher_season_woba_allowed_before",
+                "opp_pitcher_season_xba_allowed_before",
+                "opp_pitcher_season_xslg_allowed_before",
+                "opp_pitcher_season_xwoba_allowed_before",
+                "opp_pitcher_season_hard_hit_rate_allowed_before",
+                "opp_pitcher_season_barrel_rate_allowed_before",
+                "opp_pitcher_season_avg_exit_velocity_allowed_before",
+                "opp_pitcher_season_avg_launch_angle_allowed_before",
+                "opp_pitcher_last_3_games_xba_allowed",
+                "opp_pitcher_last_3_games_xslg_allowed",
+                "opp_pitcher_last_3_games_xwoba_allowed",
+                "opp_pitcher_last_3_games_hard_hit_rate_allowed",
+                "opp_pitcher_last_3_games_barrel_rate_allowed",
+                "pitcher_split_xba_allowed_before",
+                "pitcher_split_xslg_allowed_before",
+                "pitcher_split_xwoba_allowed_before",
+                "pitcher_split_hard_hit_rate_allowed_before",
+                "pitcher_split_barrel_rate_allowed_before",
+            ]
+            merged = working.merge(
+                pitcher_stats[["pitcher_key", "matchup_batter_stand", *pitcher_columns]],
+                on=["pitcher_key", "matchup_batter_stand"],
+                how="left",
+                suffixes=("", "__fresh"),
+            )
+            for column in pitcher_columns:
+                fresh_column = f"{column}__fresh"
+                if fresh_column not in merged.columns:
+                    continue
+                if column in merged.columns:
+                    merged[column] = merged[fresh_column].combine_first(merged[column])
+                else:
+                    merged[column] = merged[fresh_column]
+                merged = merged.drop(columns=[fresh_column])
+            working = merged.drop(columns=["pitcher_key"], errors="ignore")
+
+    return recompute_data_quality_flag(working)
+
+
 def build_watchlist_rows(edge_df: pd.DataFrame, username: str, preferences: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     watch_df = build_watchlist_candidate_df(edge_df, preferences)
     if len(watch_df) == 0:
@@ -4188,6 +4622,7 @@ def build_recommended_picks_payload(request: Request = None):
     pick_states = read_pick_states(username)
     bet_log_df = read_bet_log(username)
     edge_df = read_edge_report_for_game_date()
+    edge_df = enrich_pick_evidence_from_statcast(edge_df)
     picks_df = build_strategy_recommendation_rows(edge_df, preferences)
     if len(picks_df) == 0:
         fallback_picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))

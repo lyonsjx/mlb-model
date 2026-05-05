@@ -30,6 +30,7 @@ WITH plate_appearance_events AS (
         events
     FROM raw_statcast
     WHERE events IS NOT NULL
+      AND game_type = 'R'
 ),
 aggregated AS (
     SELECT

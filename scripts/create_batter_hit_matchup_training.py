@@ -59,6 +59,7 @@ WITH pitcher_first_pitch AS (
         ) AS pitcher_order
     FROM raw_statcast
     WHERE pitcher IS NOT NULL
+      AND game_type = 'R'
 ),
 starting_pitchers AS (
     SELECT
@@ -77,6 +78,7 @@ batter_handedness AS (
         MAX(stand) AS batter_stand
     FROM raw_statcast
     WHERE batter IS NOT NULL
+      AND game_type = 'R'
     GROUP BY game_pk, batter
 )
 SELECT

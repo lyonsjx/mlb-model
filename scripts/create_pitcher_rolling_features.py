@@ -59,6 +59,7 @@ WITH pitcher_game_discipline AS (
         ) AS game_chases_induced
     FROM raw_statcast
     WHERE pitcher IS NOT NULL
+      AND game_type = 'R'
     GROUP BY game_date, game_pk, pitcher
 ),
 pitcher_game_advanced AS (
@@ -104,6 +105,7 @@ pitcher_game_advanced AS (
         ON p.game_pk = r.game_pk
         AND p.player_id = r.pitcher
         AND r.events IS NOT NULL
+        AND r.game_type = 'R'
     GROUP BY
         p.game_date,
         p.game_pk,

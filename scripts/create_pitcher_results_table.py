@@ -36,6 +36,7 @@ WITH pitch_events AS (
         strikes
     FROM raw_statcast
     WHERE pitcher IS NOT NULL
+      AND game_type = 'R'
 ),
 aggregated AS (
     SELECT

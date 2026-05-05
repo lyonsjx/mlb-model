@@ -70,6 +70,27 @@ class ProjectSmokeTest(unittest.TestCase):
 
         self.assertTrue(df.empty)
 
+    def test_evidence_stat_merge_normalizes_numeric_ids(self):
+        rows_df = pd.DataFrame([{"batter_id": 676439.0, "batter_name": "Hunter Feduccia"}])
+        stats_df = pd.DataFrame([{"batter_id": "676439", "batter_season_batting_avg_before": 0.272727}])
+
+        merged_df = api.merge_evidence_stats(
+            rows_df,
+            stats_df,
+            "batter_id",
+            ["batter_season_batting_avg_before"],
+        )
+
+        self.assertAlmostEqual(float(merged_df.loc[0, "batter_season_batting_avg_before"]), 0.272727)
+
+    def test_data_quality_recompute_handles_missing_evidence_columns(self):
+        rows_df = pd.DataFrame([{"batter_name": "Example Player"}])
+
+        updated_df = api.recompute_data_quality_flag(rows_df)
+
+        self.assertEqual(updated_df.loc[0, "data_quality_flag"], "missing_batter_history")
+        self.assertEqual(updated_df.loc[0, "data_quality_bucket"], "incomplete")
+
     def test_rebuild_creates_prediction_dependency_tables(self):
         rebuild_script = PROJECT_ROOT / "scripts" / "rebuild_derived_tables.py"
         script_text = rebuild_script.read_text()
