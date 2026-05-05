@@ -1,6 +1,19 @@
 
 import { useMemo, useState } from 'react'
-import { Activity, BarChart3, CalendarDays, Clock3, ShieldCheck, Target } from 'lucide-react'
+import {
+  Activity,
+  BarChart3,
+  CalendarDays,
+  Clock3,
+  Cloud,
+  CloudRain,
+  CloudSun,
+  ShieldCheck,
+  Sun,
+  Target,
+  Thermometer,
+  Wind,
+} from 'lucide-react'
 import AutomationHealthBanner from '../components/AutomationHealthBanner'
 import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
@@ -16,6 +29,10 @@ type SlateRow = {
   firstPitch?: string | null
   venue?: string | null
   weather?: string
+  weatherCondition?: string | null
+  temperatureF?: number | null
+  windText?: string | null
+  windSpeedMph?: number | null
   gameStatus?: string
   awayLineupPosted?: boolean
   homeLineupPosted?: boolean
@@ -87,8 +104,64 @@ function lineupClass(posted?: boolean) {
 }
 
 function lineupLabel(team?: string, posted?: boolean) {
-  if (posted) return `${team ?? 'Team'} in`
+  if (posted) return `${team ?? 'Team'} posted`
   return `${team ?? 'Team'} pending`
+}
+
+function weatherIcon(condition?: string | null) {
+  const normalized = String(condition ?? '').toLowerCase()
+  if (normalized.includes('rain') || normalized.includes('shower') || normalized.includes('storm')) return CloudRain
+  if (normalized.includes('partly') || normalized.includes('mostly')) return CloudSun
+  if (normalized.includes('sun') || normalized.includes('clear')) return Sun
+  return Cloud
+}
+
+function temperatureClass(value?: number | null) {
+  if (!Number.isFinite(Number(value))) return 'is-neutral'
+  if (Number(value) <= 55) return 'is-cold'
+  if (Number(value) >= 80) return 'is-hot'
+  return 'is-temperate'
+}
+
+function WeatherLine({ row }: { row: SlateRow }) {
+  const WeatherIcon = weatherIcon(row.weatherCondition)
+  const conditionText = row.weatherCondition || (row.weather === 'Weather TBD' ? 'Weather TBD' : null)
+  const tempText = Number.isFinite(Number(row.temperatureF)) ? `${Number(row.temperatureF)}F` : null
+  const windText = row.windText ?? (row.windSpeedMph ? `${row.windSpeedMph} mph wind` : null)
+
+  if (!conditionText && !tempText && !windText) {
+    return (
+      <span className="slate-weather-line">
+        <span className="slate-weather-item is-muted">
+          <Cloud size={14} />
+          <span>Weather TBD</span>
+        </span>
+      </span>
+    )
+  }
+
+  return (
+    <span className="slate-weather-line">
+      {conditionText ? (
+        <span className="slate-weather-item">
+          <WeatherIcon size={14} />
+          <span>{conditionText}</span>
+        </span>
+      ) : null}
+      {tempText ? (
+        <span className={`slate-weather-item ${temperatureClass(row.temperatureF)}`}>
+          <Thermometer size={14} />
+          <span>{tempText}</span>
+        </span>
+      ) : null}
+      {windText ? (
+        <span className="slate-weather-item">
+          <Wind size={14} />
+          <span>{windText}</span>
+        </span>
+      ) : null}
+    </span>
+  )
 }
 
 function modelOddsStatus(row: SlateRow) {
@@ -102,7 +175,7 @@ function modelOddsStatus(row: SlateRow) {
 
   if (predictionRows > 0 && oddsRows > 0) {
     return {
-      label: `${predictionRows} model · ${oddsRows} odds`,
+      label: `${predictionRows} hitters · ${oddsRows} odds`,
       detail: null,
       className: 'status-badge ok',
     }
@@ -110,7 +183,7 @@ function modelOddsStatus(row: SlateRow) {
 
   if (predictionRows > 0) {
     return {
-      label: `${predictionRows} model · odds pending`,
+      label: `${predictionRows} hitters · odds pending`,
       detail: null,
       className: 'status-badge warn',
     }
@@ -121,7 +194,11 @@ function modelOddsStatus(row: SlateRow) {
   }
 
   if (row.awayLineupPosted || row.homeLineupPosted) {
-    return { label: 'Need 1 lineup', detail: null, className: 'status-badge warn' }
+    return {
+      label: row.awayLineupPosted ? 'Need home lineup' : 'Need away lineup',
+      detail: null,
+      className: 'status-badge warn',
+    }
   }
 
   return { label: 'Need lineups', detail: null, className: 'status-badge' }
@@ -169,6 +246,10 @@ export default function TodaysGamesPage({
           firstPitch: row.first_pitch_time_utc,
           venue: venueName(row.home_team, row.venue_name),
           weather: weatherText(row),
+          weatherCondition: row.weather_condition,
+          temperatureF: row.temperature_f !== null && row.temperature_f !== undefined ? Number(row.temperature_f) : null,
+          windText: row.wind_text ?? null,
+          windSpeedMph: row.wind_speed_mph !== null && row.wind_speed_mph !== undefined ? Number(row.wind_speed_mph) : null,
           gameStatus: row.game_status,
           awayLineupPosted: row.away_lineup_posted,
           homeLineupPosted: row.home_lineup_posted,
@@ -189,6 +270,10 @@ export default function TodaysGamesPage({
         firstPitch: game.first_pitch_time_utc,
         venue: venueName(opponent),
         weather: 'Weather TBD',
+        weatherCondition: null,
+        temperatureF: null,
+        windText: null,
+        windSpeedMph: null,
         summary: game,
       }
     })
@@ -273,7 +358,16 @@ export default function TodaysGamesPage({
 
                   <div className="slate-venue-cell">
                     <strong>{row.venue}</strong>
-                    <span>{String(row.gameStatus ?? '').toLowerCase().includes('postponed') ? 'Postponed' : row.weather}</span>
+                    {String(row.gameStatus ?? '').toLowerCase().includes('postponed') ? (
+                      <span className="slate-weather-line">
+                        <span className="slate-weather-item is-muted">
+                          <Cloud size={14} />
+                          <span>Postponed</span>
+                        </span>
+                      </span>
+                    ) : (
+                      <WeatherLine row={row} />
+                    )}
                   </div>
 
                   <div className="slate-lineup-cell">
