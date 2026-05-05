@@ -236,6 +236,8 @@ function BankrollProfitChart({ rows }: { rows: BetLogRow[] }) {
         <Tooltip
           content={<MiniProfitTooltip />}
           cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3' }}
+          offset={0}
+          position={{ y: 4 }}
           wrapperStyle={{ outline: 'none' }}
         />
         <Line
