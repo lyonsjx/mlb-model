@@ -80,6 +80,24 @@ function hasAnyPickPayload(payload: {
   )
 }
 
+function currentDashboardDate() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    day: '2-digit',
+    month: '2-digit',
+    timeZone: 'America/Toronto',
+    year: 'numeric',
+  }).formatToParts(new Date())
+
+  const byType = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+  return `${byType.year}-${byType.month}-${byType.day}`
+}
+
+function hasCoverageRowsForDate(payload: LineupCoveragePayload | null, gameDate: string) {
+  return Boolean(
+    payload?.rows?.some((row) => !row.game_date || String(row.game_date) === gameDate),
+  )
+}
+
 function pipelineStatusLabel(status: PipelineJob['status']) {
   if (status === 'running') return 'Running'
   if (status === 'complete') return 'Complete'
@@ -308,8 +326,14 @@ function App() {
       const betLogPayload = await betLogResponse.json()
       setBetRows(betLogPayload.rows ?? [])
 
-      const lineupCoveragePayload = await lineupCoverageResponse.json()
-      setLineupCoverage(lineupCoveragePayload)
+      const lineupCoveragePayload = (await lineupCoverageResponse.json()) as LineupCoveragePayload
+      const preserveCurrentCoverage =
+        !lineupCoveragePayload.rows?.length &&
+        Boolean(lineupCoverage?.rows?.length) &&
+        hasCoverageRowsForDate(lineupCoverage, currentDashboardDate())
+      if (!preserveCurrentCoverage) {
+        setLineupCoverage(lineupCoveragePayload)
+      }
 
       setLineupWatch(await lineupWatchResponse.json())
       setAlertsPayload(await alertsResponse.json())
