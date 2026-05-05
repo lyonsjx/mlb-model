@@ -578,7 +578,10 @@ def dataframe_to_records(df: pd.DataFrame) -> list[dict[str, Any]]:
 def read_local_csv(path: Path) -> pd.DataFrame:
     if not path.exists():
         return pd.DataFrame()
-    return pd.read_csv(path)
+    try:
+        return pd.read_csv(path)
+    except (pd.errors.EmptyDataError, FileNotFoundError):
+        return pd.DataFrame()
 
 
 def read_csv(path: Path) -> pd.DataFrame:
@@ -866,7 +869,7 @@ def read_bet_log(username: str | None = None) -> pd.DataFrame:
         if not bet_log_path.exists():
             df = pd.DataFrame()
         else:
-            df = pd.read_csv(bet_log_path)
+            df = read_local_csv(bet_log_path)
 
     if len(df) == 0:
         return pd.DataFrame(columns=BET_LOG_COLUMNS)

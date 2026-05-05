@@ -1,4 +1,5 @@
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -52,6 +53,15 @@ class ProjectSmokeTest(unittest.TestCase):
         }
 
         self.assertTrue(required_columns.issubset(picks_df.columns))
+
+    def test_read_csv_handles_empty_local_files(self):
+        with TemporaryDirectory() as temp_dir:
+            empty_path = Path(temp_dir) / "empty.csv"
+            empty_path.write_text("")
+
+            df = api.read_csv(empty_path)
+
+        self.assertTrue(df.empty)
 
     def test_rebuild_creates_prediction_dependency_tables(self):
         rebuild_script = PROJECT_ROOT / "scripts" / "rebuild_derived_tables.py"
