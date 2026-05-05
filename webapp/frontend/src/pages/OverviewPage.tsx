@@ -166,8 +166,10 @@ function MiniProfitTooltip({ active, payload, label }: MiniProfitTooltipProps) {
   return (
     <div className="mini-chart-tooltip">
       <span>{point?.date ?? label}</span>
-      <strong>{formatCurrency(point?.cumulativeProfit)}</strong>
-      <small>{formatCurrency(point?.dailyProfit)} that day</small>
+      <div>
+        <strong>{formatCurrency(point?.cumulativeProfit)}</strong>
+        <small>{formatCurrency(point?.dailyProfit)} that day</small>
+      </div>
     </div>
   )
 }
@@ -196,6 +198,25 @@ function buildProfitTrend(rows: BetLogRow[]) {
     })
 }
 
+function buildBetPulseStats(rows: BetLogRow[]) {
+  const settledRows = rows.filter((row) => String(row.status).toLowerCase() === 'settled')
+  const latestDate = settledRows
+    .map((row) => row.game_date || row.bet_date)
+    .filter((date): date is string => Boolean(date))
+    .sort((a, b) => b.localeCompare(a))[0]
+  const latestRows = latestDate
+    ? settledRows.filter((row) => (row.game_date || row.bet_date) === latestDate)
+    : []
+
+  return {
+    dailyProfit: latestRows.reduce((total, row) => total + Number(row.profit_loss_dollars ?? 0), 0),
+    cumulativeProfit: settledRows.reduce((total, row) => total + Number(row.profit_loss_dollars ?? 0), 0),
+    totalBets: settledRows.length,
+    wonBets: settledRows.filter((row) => String(row.result).toLowerCase() === 'win').length,
+    lostBets: settledRows.filter((row) => String(row.result).toLowerCase() === 'loss').length,
+  }
+}
+
 function BankrollProfitChart({ rows }: { rows: BetLogRow[] }) {
   const data = buildProfitTrend(rows)
 
@@ -205,11 +226,15 @@ function BankrollProfitChart({ rows }: { rows: BetLogRow[] }) {
 
   return (
     <ResponsiveContainer width="100%" height={112}>
-      <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
-        <CartesianGrid stroke="#eef2f6" vertical={false} />
-        <XAxis dataKey="shortDate" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} minTickGap={18} />
-        <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
-        <Tooltip content={<MiniProfitTooltip />} cursor={{ stroke: '#cbd5e1', strokeDasharray: '3 3' }} />
+      <LineChart data={data} margin={{ top: 10, right: 8, bottom: 0, left: 8 }}>
+        <CartesianGrid stroke="#eef2f6" vertical={false} strokeDasharray="3 5" />
+        <XAxis dataKey="shortDate" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} minTickGap={20} />
+        <YAxis hide domain={['dataMin - 15', 'dataMax + 15']} />
+        <Tooltip
+          content={<MiniProfitTooltip />}
+          cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3' }}
+          wrapperStyle={{ outline: 'none' }}
+        />
         <Line
           type="monotone"
           dataKey="cumulativeProfit"
@@ -308,6 +333,7 @@ export default function OverviewPage({
             title: 'No playable spots right now',
             body: 'The board has been checked, but nothing currently clears the recommendation, watchlist, or radar rules.',
           }
+  const betPulseStats = useMemo(() => buildBetPulseStats(betRows), [betRows])
 
   return (
     <>
@@ -406,10 +432,40 @@ export default function OverviewPage({
             </div>
 
             <div className="overview-bankroll-hero">
-              <span>Current bankroll</span>
-              <strong>{formatCurrency(overview.bankroll.settings.current_bankroll)}</strong>
-              <div className="overview-profit-chart">
-                <BankrollProfitChart rows={betRows} />
+              <div className="overview-bankroll-summary">
+                <span>Current bankroll</span>
+                <strong>{formatCurrency(overview.bankroll.settings.current_bankroll)}</strong>
+              </div>
+              <div className="overview-profit-chart-card">
+                <div className="overview-chart-header">
+                  <span>Settled P/L trend</span>
+                  <small>Hover points for daily detail</small>
+                </div>
+                <div className="overview-pulse-strip">
+                  <div>
+                    <span>Daily P/L</span>
+                    <strong>{formatCurrency(betPulseStats.dailyProfit)}</strong>
+                  </div>
+                  <div>
+                    <span>Cumulative P/L</span>
+                    <strong>{formatCurrency(betPulseStats.cumulativeProfit)}</strong>
+                  </div>
+                  <div>
+                    <span>Total bets</span>
+                    <strong>{betPulseStats.totalBets}</strong>
+                  </div>
+                  <div>
+                    <span>Won</span>
+                    <strong>{betPulseStats.wonBets}</strong>
+                  </div>
+                  <div>
+                    <span>Lost</span>
+                    <strong>{betPulseStats.lostBets}</strong>
+                  </div>
+                </div>
+                <div className="overview-profit-chart">
+                  <BankrollProfitChart rows={betRows} />
+                </div>
               </div>
             </div>
 
