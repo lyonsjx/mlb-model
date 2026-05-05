@@ -158,17 +158,20 @@ type MiniProfitTooltipProps = {
   }>
 }
 
-function MiniProfitTooltip({ active, payload, label }: MiniProfitTooltipProps) {
+function MiniProfitTooltip({ active, payload }: MiniProfitTooltipProps) {
   if (!active || !payload?.length) return null
 
   const point = payload[0]?.payload as { date?: string; dailyProfit?: number; cumulativeProfit?: number } | undefined
 
   return (
     <div className="mini-chart-tooltip">
-      <span>{point?.date ?? label}</span>
-      <div>
+      <div className="mini-chart-tooltip-row">
+        <span>Daily P/L</span>
+        <strong>{formatCurrency(point?.dailyProfit)}</strong>
+      </div>
+      <div className="mini-chart-tooltip-row">
+        <span>Cumulative P/L</span>
         <strong>{formatCurrency(point?.cumulativeProfit)}</strong>
-        <small>{formatCurrency(point?.dailyProfit)} that day</small>
       </div>
     </div>
   )
@@ -439,7 +442,7 @@ export default function OverviewPage({
               <div className="overview-profit-chart-card">
                 <div className="overview-chart-header">
                   <span>Settled P/L trend</span>
-                  <small>Hover points for daily detail</small>
+                  <small>Cumulative line</small>
                 </div>
                 <div className="overview-pulse-strip">
                   <div>

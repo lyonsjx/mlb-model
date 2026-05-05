@@ -3301,22 +3301,31 @@ h3 {
 
 .overview-pulse-strip {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: 1fr;
+  gap: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  overflow: hidden;
 }
 
 .overview-pulse-strip div {
   min-width: 0;
-  border: 1px solid var(--border-soft);
-  border-radius: 8px;
-  background: var(--bg-subtle);
-  padding: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+}
+
+.overview-pulse-strip div + div {
+  border-top: 1px solid var(--border-soft);
 }
 
 .overview-pulse-strip span {
   display: block;
   color: var(--text-muted);
-  font-size: 0.62rem;
+  font-size: 0.72rem;
   font-weight: 850;
   letter-spacing: 0.04em;
   line-height: 1.15;
@@ -3325,9 +3334,8 @@ h3 {
 
 .overview-pulse-strip strong {
   display: block;
-  margin-top: 5px;
   color: var(--text-strong);
-  font-size: 0.86rem;
+  font-size: 0.94rem;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -3345,8 +3353,8 @@ h3 {
 
 .mini-chart-tooltip {
   display: grid;
-  gap: 4px;
-  min-width: 128px;
+  gap: 6px;
+  min-width: 164px;
   border: 1px solid var(--border-soft);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.96);
@@ -3355,7 +3363,14 @@ h3 {
   pointer-events: none;
 }
 
-.mini-chart-tooltip > span {
+.mini-chart-tooltip-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.mini-chart-tooltip-row span {
   color: var(--text-muted);
   font-size: 0.68rem;
   font-weight: 800;
@@ -3363,24 +3378,10 @@ h3 {
   text-transform: uppercase;
 }
 
-.mini-chart-tooltip div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.mini-chart-tooltip strong {
+.mini-chart-tooltip-row strong {
   color: var(--text-strong);
-  font-size: 0.96rem;
+  font-size: 0.9rem;
   line-height: 1;
-}
-
-.mini-chart-tooltip small {
-  color: var(--text-muted);
-  font-size: 0.72rem;
-  font-weight: 700;
-  white-space: nowrap;
 }
 
 .overview-pulse-stats {
