@@ -3210,6 +3210,25 @@ def normalized_text_values(series: pd.Series) -> list[str]:
     return values
 
 
+def statcast_player_name_lookup_values(names: list[str]) -> list[str]:
+    values = []
+    seen = set()
+    for name in names:
+        normalized = str(name).strip().lower()
+        if not normalized:
+            continue
+        candidates = [normalized]
+        if "," not in normalized:
+            parts = normalized.split()
+            if len(parts) >= 2:
+                candidates.append(f"{parts[-1]}, {' '.join(parts[:-1])}")
+        for candidate in candidates:
+            if candidate and candidate not in seen:
+                seen.add(candidate)
+                values.append(candidate)
+    return values
+
+
 def normalize_player_name_key(value: Any) -> str | None:
     if value is None or pd.isna(value):
         return None
@@ -4026,7 +4045,11 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
             """
             WITH pa AS (
                 SELECT
-                    lower(player_name) AS pitcher_key,
+                    CASE
+                        WHEN position(',' in player_name) > 0
+                        THEN lower(trim(split_part(player_name, ',', 2)) || ' ' || trim(split_part(player_name, ',', 1)))
+                        ELSE lower(trim(player_name))
+                    END AS pitcher_key,
                     stand AS batter_stand,
                     game_date,
                     game_pk,
@@ -4042,7 +4065,16 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                 WHERE game_type = 'R'
                   AND game_year = :season_year
                   AND CAST(game_date AS date) < CAST(:target_date AS date)
-                  AND lower(player_name) IN :pitcher_names
+                  AND (
+                      lower(trim(player_name)) IN :statcast_pitcher_names
+                      OR (
+                          CASE
+                              WHEN position(',' in player_name) > 0
+                              THEN lower(trim(split_part(player_name, ',', 2)) || ' ' || trim(split_part(player_name, ',', 1)))
+                              ELSE lower(trim(player_name))
+                          END
+                      ) IN :pitcher_names
+                  )
                   AND pitcher IS NOT NULL
                   AND events IS NOT NULL
             ),
@@ -4125,13 +4157,22 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
             LEFT JOIN recent_stats r ON s.pitcher_key = r.pitcher_key
             LEFT JOIN split_stats sp ON s.pitcher_key = sp.pitcher_key
             """
-        ).bindparams(bindparam("pitcher_names", expanding=True))
+        ).bindparams(
+            bindparam("pitcher_names", expanding=True),
+            bindparam("statcast_pitcher_names", expanding=True),
+        )
         try:
+            statcast_pitcher_names = statcast_player_name_lookup_values(pitcher_names)
             with engine.connect() as conn:
                 pitcher_name_stats = pd.read_sql(
                     pitcher_name_query,
                     conn,
-                    params={"season_year": season_year, "target_date": target_date, "pitcher_names": pitcher_names},
+                    params={
+                        "season_year": season_year,
+                        "target_date": target_date,
+                        "pitcher_names": pitcher_names,
+                        "statcast_pitcher_names": statcast_pitcher_names,
+                    },
                 )
         except Exception:
             print("Pitcher name evidence enrichment failed.")

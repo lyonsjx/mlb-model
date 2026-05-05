@@ -83,6 +83,13 @@ class ProjectSmokeTest(unittest.TestCase):
 
         self.assertAlmostEqual(float(merged_df.loc[0, "batter_season_batting_avg_before"]), 0.272727)
 
+    def test_statcast_name_lookup_includes_last_first_pitcher_names(self):
+        values = api.statcast_player_name_lookup_values(["shohei ohtani", "gavin williams"])
+
+        self.assertIn("shohei ohtani", values)
+        self.assertIn("ohtani, shohei", values)
+        self.assertIn("williams, gavin", values)
+
     def test_data_quality_recompute_handles_missing_evidence_columns(self):
         rows_df = pd.DataFrame([{"batter_name": "Example Player"}])
 
