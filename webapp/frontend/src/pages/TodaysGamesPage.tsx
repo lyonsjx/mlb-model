@@ -1,14 +1,82 @@
 
-import { useState } from 'react'
-import { Activity, BarChart3, CalendarDays, ShieldCheck } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Activity, BarChart3, CalendarDays, Clock3, ShieldCheck, Target } from 'lucide-react'
 import AutomationHealthBanner from '../components/AutomationHealthBanner'
 import EmptyState from '../components/EmptyState'
 import GameDrilldownDrawer from '../components/GameDrilldownDrawer'
 import MetricCard from '../components/MetricCard'
-import LineupWatchPanel from '../components/LineupWatchPanel'
 import TeamBadge from '../components/TeamBadge'
 import { formatPercent, formatTime } from '../lib/formatters'
-import type { AutomationStatusPayload, GameSummaryRow, LineupCoveragePayload, LineupWatchPayload, OverviewPayload } from '../types/dashboard'
+import type { AutomationStatusPayload, GameSummaryRow, LineupCoveragePayload, LineupCoverageRow, LineupWatchPayload, OverviewPayload } from '../types/dashboard'
+
+type SlateRow = {
+  key: string
+  matchup: string
+  awayTeam?: string
+  homeTeam?: string
+  firstPitch?: string | null
+  venue?: string | null
+  weather?: string
+  gameStatus?: string
+  awayLineupPosted?: boolean
+  homeLineupPosted?: boolean
+  awayBatters?: number
+  homeBatters?: number
+  summary?: GameSummaryRow
+}
+
+function matchupKey(away?: string | null, home?: string | null) {
+  return `${away ?? ''} vs ${home ?? ''}`
+}
+
+function splitMatchup(matchup: string) {
+  const [team, opponent] = matchup.split(' vs ')
+  return { team: team || matchup, opponent: opponent || '' }
+}
+
+function weatherText(row?: LineupCoverageRow | null) {
+  if (!row) return 'Weather TBD'
+  const parts = [
+    row.weather_condition,
+    row.temperature_f ? `${row.temperature_f}F` : null,
+    row.wind_text ?? (row.wind_speed_mph ? `${row.wind_speed_mph} mph wind` : null),
+  ].filter(Boolean)
+  return parts.length ? parts.join(' · ') : 'Weather TBD'
+}
+
+function lineupClass(posted?: boolean) {
+  return posted ? 'status-badge ok' : 'status-badge warn'
+}
+
+function lineupLabel(team?: string, posted?: boolean, batters?: number) {
+  if (posted) return `${team ?? 'Team'} posted${batters ? ` · ${batters}` : ''}`
+  return `${team ?? 'Team'} pending`
+}
+
+function readinessClass(status?: string) {
+  if (status === 'Picks available') return 'status-badge ok'
+  if (status === 'Predictions ready') return 'status-badge pick-board-radar-badge'
+  if (status === 'No qualifying picks' || status === 'Lineups imported' || status === 'Partial lineups') return 'status-badge warn'
+  if (status === 'Review') return 'status-badge danger'
+  return 'status-badge'
+}
+
+function gameAction(row: SlateRow) {
+  const summary = row.summary
+  if (String(row.gameStatus ?? '').toLowerCase().includes('postponed')) return 'Paused'
+  if ((summary?.recommended_picks ?? 0) > 0 || (summary?.watchlist_rows ?? 0) > 0) return 'Review board'
+  if ((summary?.prediction_rows ?? 0) > 0 && (summary?.odds_matched_rows ?? 0) === 0) return 'Refresh odds'
+  if (row.awayLineupPosted && row.homeLineupPosted && (summary?.prediction_rows ?? 0) === 0) return 'Generate picks'
+  if (!row.awayLineupPosted || !row.homeLineupPosted) return 'Waiting'
+  return 'Quiet'
+}
+
+function actionPillClass(action: string) {
+  if (action === 'Review board') return 'slate-action-pill is-ready'
+  if (action === 'Paused') return 'slate-action-pill is-paused'
+  if (action === 'Refresh odds' || action === 'Generate picks') return 'slate-action-pill is-attention'
+  return 'slate-action-pill'
+}
 
 export default function TodaysGamesPage({
   overview,
@@ -22,57 +90,208 @@ export default function TodaysGamesPage({
   automationStatus: AutomationStatusPayload | null
 }) {
   const [selectedGame, setSelectedGame] = useState<GameSummaryRow | null>(null)
+  const [showRawCoverage, setShowRawCoverage] = useState(false)
   const coverageSummary = lineupCoverage?.summary
 
-  function readinessClass(status?: string) {
-    if (status === 'Picks available') return 'status-badge ok'
-    if (status === 'No qualifying picks' || status === 'Predictions ready') return 'status-badge warn'
-    if (status === 'Review') return 'status-badge danger'
-    return 'status-badge'
-  }
+  const slateRows = useMemo(() => {
+    const summaryByMatchup = new Map<string, GameSummaryRow>()
+    overview.games_summary.forEach((game) => {
+      const { team, opponent } = splitMatchup(game.matchup)
+      summaryByMatchup.set(matchupKey(team, opponent), game)
+      summaryByMatchup.set(matchupKey(opponent, team), game)
+    })
 
-  function splitMatchup(matchup: string) {
-    const [team, opponent] = matchup.split(' vs ')
-    return { team: team || matchup, opponent: opponent || '' }
-  }
+    const coverageRows = lineupCoverage?.rows ?? []
+    if (coverageRows.length) {
+      return coverageRows.map((row, index): SlateRow => {
+        const key = matchupKey(row.away_team, row.home_team)
+        return {
+          key: `${row.game_pk ?? key}-${index}`,
+          matchup: key,
+          awayTeam: row.away_team,
+          homeTeam: row.home_team,
+          firstPitch: row.first_pitch_time_utc,
+          venue: row.venue_name,
+          weather: weatherText(row),
+          gameStatus: row.game_status,
+          awayLineupPosted: row.away_lineup_posted,
+          homeLineupPosted: row.home_lineup_posted,
+          awayBatters: Number(row.away_batters_imported ?? 0),
+          homeBatters: Number(row.home_batters_imported ?? 0),
+          summary: summaryByMatchup.get(key),
+        }
+      })
+    }
 
-  function readyGameTone(game: GameSummaryRow) {
-    if (game.recommended_picks > 0) return 'is-ready'
-    if (game.watchlist_rows && game.watchlist_rows > 0) return 'is-watchlist'
-    if ((game.odds_matched_rows ?? game.edge_rows) > 0) return 'is-reviewed'
-    return 'is-waiting'
-  }
+    return overview.games_summary.map((game, index): SlateRow => {
+      const { team, opponent } = splitMatchup(game.matchup)
+      return {
+        key: `${game.matchup}-${index}`,
+        matchup: game.matchup,
+        awayTeam: team,
+        homeTeam: opponent,
+        firstPitch: game.first_pitch_time_utc,
+        weather: 'Weather TBD',
+        summary: game,
+      }
+    })
+  }, [lineupCoverage?.rows, overview.games_summary])
+
+  const predictionRows = slateRows.reduce((total, row) => total + (row.summary?.prediction_rows ?? 0), 0)
+  const matchedOddsRows = slateRows.reduce((total, row) => total + (row.summary?.odds_matched_rows ?? row.summary?.edge_rows ?? 0), 0)
+  const picksReady = slateRows.reduce((total, row) => total + (row.summary?.recommended_picks ?? 0), 0)
+  const attentionRows = slateRows.filter((row) => {
+    const action = gameAction(row)
+    return action === 'Refresh odds' || action === 'Generate picks' || action === 'Review board' || action === 'Paused'
+  })
+  const nextCheckText = lineupWatch?.summary?.next_check_minutes
+    ? `Next lineup check in ${lineupWatch.summary.next_check_minutes} min`
+    : 'No extra lineup check needed right now'
 
   return (
     <>
       {coverageSummary ? (
-        <section className="metric-grid">
-          <MetricCard label="Games Today" value={coverageSummary.total_games} icon={<CalendarDays size={22} />} tone="neutral" />
-          <MetricCard label="Both Lineups In" value={coverageSummary.games_with_both_lineups} icon={<ShieldCheck size={22} />} tone="green" />
-          <MetricCard
-            label="Team Lineups In"
-            value={`${coverageSummary.posted_team_lineups}/${coverageSummary.total_team_lineups}`}
-            icon={<Activity size={22} />}
-            tone="amber"
-          />
-          <MetricCard label="Imported Batters" value={coverageSummary.imported_batters} icon={<BarChart3 size={22} />} tone="neutral" />
+        <section className="metric-grid todays-slate-metrics">
+          <MetricCard label="Games" value={coverageSummary.total_games} icon={<CalendarDays size={22} />} tone="neutral" />
+          <MetricCard label="Full Lineups" value={coverageSummary.games_with_both_lineups} icon={<ShieldCheck size={22} />} tone="green" />
+          <MetricCard label="Prediction Rows" value={predictionRows} icon={<Activity size={22} />} tone="amber" />
+          <MetricCard label="Matched Odds" value={matchedOddsRows} icon={<BarChart3 size={22} />} tone="neutral" />
+          <MetricCard label="Picks Ready" value={picksReady} icon={<Target size={22} />} tone="green" />
         </section>
       ) : null}
 
-      <AutomationHealthBanner automationStatus={automationStatus} compact />
+      <section className="slate-automation-strip">
+        <AutomationHealthBanner automationStatus={automationStatus} compact />
+        <div className="slate-next-check">
+          <Clock3 size={16} />
+          <span>{nextCheckText}</span>
+          {lineupWatch?.summary?.high_priority_games ? (
+            <strong>{lineupWatch.summary.high_priority_games} need attention</strong>
+          ) : (
+            <strong>No urgent games</strong>
+          )}
+        </div>
+      </section>
 
-      <LineupWatchPanel lineupWatch={lineupWatch} />
-
-      <section className="panel">
-        <div className="panel-header">
+      <section className="panel todays-slate-panel">
+        <div className="panel-header todays-slate-header">
           <div>
-            <h2>Lineup Coverage</h2>
-            <p>Every scheduled game for today, with first pitch and official lineup status.</p>
+            <h2>Today&apos;s Slate</h2>
+            <p>One row per game: first pitch, venue, lineups, model/odds readiness, and pick status.</p>
+          </div>
+          <div className="slate-filter-chips" aria-label="Slate filters">
+            <span>All games</span>
+            <span>Needs attention</span>
+            <span>Ready</span>
+            <span>Late games</span>
           </div>
         </div>
 
-        {lineupCoverage?.rows?.length ? (
-          <div className="table-card">
+        {slateRows.length ? (
+          <div className="slate-game-list">
+            {slateRows.map((row) => {
+              const action = gameAction(row)
+              const summary = row.summary
+              const pickLabel =
+                (summary?.recommended_picks ?? 0) > 0
+                  ? `${summary?.recommended_picks} picks`
+                  : (summary?.watchlist_rows ?? 0) > 0
+                    ? `${summary?.watchlist_rows} watchlist`
+                    : summary?.readiness_status ?? 'Waiting'
+
+              return (
+                <article className="slate-game-row" key={row.key}>
+                  <div className="slate-game-matchup">
+                    <div className="team-matchup-inline">
+                      <TeamBadge team={row.awayTeam} />
+                      <span>at</span>
+                      <TeamBadge team={row.homeTeam} />
+                    </div>
+                    <strong>{formatTime(row.firstPitch)}</strong>
+                  </div>
+
+                  <div className="slate-venue-cell">
+                    <strong>{row.venue ?? 'Venue TBD'}</strong>
+                    <span>{String(row.gameStatus ?? '').toLowerCase().includes('postponed') ? 'Postponed' : row.weather}</span>
+                  </div>
+
+                  <div className="slate-lineup-cell">
+                    <span className={lineupClass(row.awayLineupPosted)}>{lineupLabel(row.awayTeam, row.awayLineupPosted, row.awayBatters)}</span>
+                    <span className={lineupClass(row.homeLineupPosted)}>{lineupLabel(row.homeTeam, row.homeLineupPosted, row.homeBatters)}</span>
+                  </div>
+
+                  <div className="slate-model-cell">
+                    <span className={readinessClass(summary?.readiness_status)}>{summary?.readiness_status ?? 'Waiting'}</span>
+                    <small>
+                      {(summary?.prediction_rows ?? 0) > 0 || (summary?.odds_matched_rows ?? 0) > 0
+                        ? `${summary?.prediction_rows ?? 0} predictions · ${summary?.odds_matched_rows ?? summary?.edge_rows ?? 0} odds`
+                        : summary?.readiness_detail ?? 'Waiting for lineups'}
+                    </small>
+                  </div>
+
+                  <div className="slate-pick-cell">
+                    <strong>{pickLabel}</strong>
+                    <span>{summary?.max_edge_pct !== null && summary?.max_edge_pct !== undefined ? `Max edge ${formatPercent(summary.max_edge_pct)}` : 'No edge board yet'}</span>
+                  </div>
+
+                  {action === 'Review board' && summary ? (
+                    <button
+                      className="primary-button compact-button"
+                      onClick={() => setSelectedGame(summary)}
+                      type="button"
+                    >
+                      Review board
+                    </button>
+                  ) : (
+                    <span className={actionPillClass(action)}>{action}</span>
+                  )}
+                </article>
+              )
+            })}
+          </div>
+        ) : (
+          <EmptyState title="No games loaded" body="Run the lineup check to import today&apos;s schedule and game context." />
+        )}
+      </section>
+
+      <section className="panel slate-attention-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Needs Attention</h2>
+            <p>Only games where there is something useful to do or know.</p>
+          </div>
+          <button className="secondary-button compact-button" onClick={() => setShowRawCoverage((current) => !current)} type="button">
+            {showRawCoverage ? 'Hide raw coverage' : 'Show raw coverage'}
+          </button>
+        </div>
+
+        {attentionRows.length ? (
+          <div className="slate-attention-list">
+            {attentionRows.slice(0, 6).map((row) => {
+              const action = gameAction(row)
+              return (
+                <div className="slate-attention-row" key={`attention-${row.key}`}>
+                  <span className={action === 'Paused' ? 'status-badge danger' : action === 'Review board' ? 'status-badge ok' : 'status-badge warn'}>
+                    {action}
+                  </span>
+                  <strong>
+                    <TeamBadge team={row.awayTeam} /> at <TeamBadge team={row.homeTeam} />
+                  </strong>
+                  <p>
+                    {action === 'Paused'
+                      ? 'This game is not part of pick generation while postponed.'
+                      : row.summary?.readiness_detail ?? 'This game has reached the next useful pipeline step.'}
+                  </p>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <EmptyState title="Nothing needs attention" body="The slate is loaded and there is no manual action to take right now." />
+        )}
+
+        {showRawCoverage && lineupCoverage?.rows?.length ? (
+          <div className="table-card raw-table-card slate-raw-table">
             <table>
               <thead>
                 <tr>
@@ -87,7 +306,7 @@ export default function TodaysGamesPage({
               </thead>
               <tbody>
                 {lineupCoverage.rows.map((row, index) => (
-                  <tr key={`${row.game_pk}-${index}`}>
+                  <tr key={`${row.game_pk}-raw-${index}`}>
                     <td data-label="Game">
                       <span className="team-matchup-inline">
                         <TeamBadge team={row.away_team} />
@@ -97,16 +316,8 @@ export default function TodaysGamesPage({
                     </td>
                     <td data-label="First Pitch">{formatTime(row.first_pitch_time_utc)}</td>
                     <td data-label="Status">{row.game_status ?? 'Unknown'}</td>
-                    <td data-label="Away Lineup">
-                      <span className={row.away_lineup_posted ? 'status-badge ok' : 'status-badge warn'}>
-                        {row.away_lineup_posted ? 'Posted' : 'Missing'}
-                      </span>
-                    </td>
-                    <td data-label="Home Lineup">
-                      <span className={row.home_lineup_posted ? 'status-badge ok' : 'status-badge warn'}>
-                        {row.home_lineup_posted ? 'Posted' : 'Missing'}
-                      </span>
-                    </td>
+                    <td data-label="Away Lineup">{row.away_lineup_posted ? 'Posted' : 'Pending'}</td>
+                    <td data-label="Home Lineup">{row.home_lineup_posted ? 'Posted' : 'Pending'}</td>
                     <td data-label="Away Batters">{row.away_batters_imported ?? 0}</td>
                     <td data-label="Home Batters">{row.home_batters_imported ?? 0}</td>
                   </tr>
@@ -114,77 +325,7 @@ export default function TodaysGamesPage({
               </tbody>
             </table>
           </div>
-        ) : (
-          <p className="muted">Lineup coverage has not been generated yet. Check lineups or generate today&apos;s picks first.</p>
-        )}
-      </section>
-
-      <section className="panel">
-        <div className="panel-header">
-          <div>
-            <h2>Games Ready for Picks</h2>
-            <p>Games that have enough lineup, model, and odds data to evaluate betting opportunities.</p>
-          </div>
-        </div>
-        {overview.games_summary.length ? (
-          <div className="ready-game-grid">
-            {overview.games_summary.map((game) => {
-              const { team, opponent } = splitMatchup(game.matchup)
-              return (
-                <article className={`ready-game-card ${readyGameTone(game)}`} key={game.matchup}>
-                  <div className="ready-game-card-header">
-                    <div>
-                      <div className="ready-game-matchup">
-                        <TeamBadge team={team} />
-                        <span>vs</span>
-                        {opponent ? <TeamBadge team={opponent} /> : null}
-                      </div>
-                      <span>{formatTime(game.first_pitch_time_utc)}</span>
-                    </div>
-                    <span className={readinessClass(game.readiness_status)}>{game.readiness_status ?? 'Review'}</span>
-                  </div>
-
-                  <p>{game.readiness_detail ?? 'Game is being tracked for lineup, prediction, and odds readiness.'}</p>
-
-                  <div className="ready-game-stat-grid">
-                    <div>
-                      <span>Picks</span>
-                      <strong>{game.recommended_picks}</strong>
-                    </div>
-                    <div>
-                      <span>Qualified</span>
-                      <strong>{game.recommendation_candidate_rows ?? 0}</strong>
-                    </div>
-                    <div>
-                      <span>Matched Odds</span>
-                      <strong>{game.odds_matched_rows ?? game.edge_rows}</strong>
-                    </div>
-                    <div>
-                      <span>Max Edge</span>
-                      <strong>{formatPercent(game.max_edge_pct)}</strong>
-                    </div>
-                  </div>
-
-                  <div className="ready-game-footer">
-                    <span>
-                      {game.recommended_picks > 0
-                        ? 'Picks are ready to review'
-                        : game.recommendation_block_reason || `${game.prediction_rows ?? 0} predictions · ${game.watchlist_rows ?? 0} watchlist`}
-                    </span>
-                    <button className="secondary-button compact-button" onClick={() => setSelectedGame(game)}>
-                      Review
-                    </button>
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-        ) : (
-          <EmptyState
-            title="No games are ready yet"
-            body="Check lineups and generate today&apos;s picks once official batting orders and odds are available."
-          />
-        )}
+        ) : null}
       </section>
       <GameDrilldownDrawer game={selectedGame} onClose={() => setSelectedGame(null)} />
     </>
