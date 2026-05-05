@@ -3667,6 +3667,7 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
     working = df.copy()
     batter_ids = normalized_int_values(working.get("batter_id", pd.Series(dtype=object)))
     pitcher_ids = normalized_int_values(working.get("opposing_starting_pitcher_id", pd.Series(dtype=object)))
+    pitcher_names = normalized_text_values(working.get("opposing_starting_pitcher_name", pd.Series(dtype=object)))
 
     if batter_ids:
         working = clear_evidence_columns(working, BatterEvidenceColumns)
@@ -4001,6 +4002,19 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     merged[column] = merged[fresh_column]
                 merged = merged.drop(columns=[fresh_column])
             working = merged.drop(columns=["pitcher_id"], errors="ignore")
+            working = merge_evidence_stats_by_name(
+                working,
+                savant_pitcher_stats,
+                "opposing_starting_pitcher_name",
+                "savant_pitcher_name",
+                PitcherSavantSeasonColumns,
+            )
+
+    if pitcher_names and not pitcher_ids:
+        working = clear_evidence_columns(working, PitcherEvidenceColumns)
+        working = clear_evidence_columns(working, PitcherSavantSeasonColumns)
+        savant_pitcher_stats = fetch_savant_pitcher_season_evidence(season_year)
+        if len(savant_pitcher_stats) > 0:
             working = merge_evidence_stats_by_name(
                 working,
                 savant_pitcher_stats,
