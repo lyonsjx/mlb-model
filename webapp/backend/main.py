@@ -575,19 +575,31 @@ def dataframe_to_records(df: pd.DataFrame) -> list[dict[str, Any]]:
     return sanitize_for_json(records)
 
 
+def read_local_csv(path: Path) -> pd.DataFrame:
+    if not path.exists():
+        return pd.DataFrame()
+    return pd.read_csv(path)
+
+
 def read_csv(path: Path) -> pd.DataFrame:
     artifact_key = ARTIFACT_KEYS_BY_PATH.get(str(path))
     if artifact_key:
         try:
             content_text = read_artifact_text(artifact_key)
             if content_text:
-                return pd.read_csv(StringIO(content_text))
+                artifact_df = pd.read_csv(StringIO(content_text))
+                if len(artifact_df) > 0:
+                    return artifact_df
+
+                local_df = read_local_csv(path)
+                if len(local_df) > 0:
+                    return local_df
+
+                return artifact_df
         except Exception:
             pass
 
-    if not path.exists():
-        return pd.DataFrame()
-    return pd.read_csv(path)
+    return read_local_csv(path)
 
 
 
@@ -2969,6 +2981,26 @@ def read_recent_edge_report_files(limit: int = 30) -> list[pd.DataFrame]:
     return dataframes
 
 
+def read_edge_report_for_game_date(game_date: str | None = None) -> pd.DataFrame:
+    target_date = game_date or current_mlb_date_string()
+    latest_df = filter_to_game_date(read_csv(LATEST_FILES["edge_report_csv"]), target_date)
+    if len(latest_df) > 0:
+        return latest_df
+
+    fallback_frames = []
+    for fallback_df in read_recent_edge_report_files():
+        same_date_df = filter_to_game_date(fallback_df, target_date)
+        if len(same_date_df) > 0:
+            fallback_frames.append(same_date_df)
+
+    if not fallback_frames:
+        return latest_df
+
+    fallback_df = pd.concat(fallback_frames, ignore_index=True)
+    fallback_df = fallback_df.drop_duplicates()
+    return fallback_df.reset_index(drop=True)
+
+
 def get_current_file_statuses(username: str) -> dict[str, Any]:
     statuses = {
         "recommended_picks_csv": get_file_status(LATEST_FILES["recommended_picks_csv"]),
@@ -3817,7 +3849,7 @@ def recommended_picks(request: Request = None):
     preferences = read_dashboard_preferences(username)
     pick_states = read_pick_states(username)
     bet_log_df = read_bet_log(username)
-    edge_df = filter_to_game_date(read_csv(LATEST_FILES["edge_report_csv"]))
+    edge_df = read_edge_report_for_game_date()
     picks_df = build_strategy_recommendation_rows(edge_df, preferences)
     if len(picks_df) == 0:
         fallback_picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))
@@ -3889,7 +3921,7 @@ def performance(request: Request = None):
 
 @app.get("/api/edge-report")
 def edge_report():
-    edge_df = filter_to_game_date(read_csv(LATEST_FILES["edge_report_csv"]))
+    edge_df = read_edge_report_for_game_date()
     return {"rows": dataframe_to_records(edge_df)}
 
 
@@ -3907,7 +3939,7 @@ def todays_games(request: Request = None):
     today = current_mlb_date_string()
     edge_df_raw = read_csv(LATEST_FILES["edge_report_csv"])
     coverage_df_raw = read_csv(LATEST_FILES["lineup_coverage_csv"])
-    edge_df = filter_to_game_date(edge_df_raw, today)
+    edge_df = read_edge_report_for_game_date(today)
     picks_df = build_strategy_recommendation_rows(edge_df, preferences)
     if len(picks_df) == 0 and len(edge_df) == 0:
         picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]), today)

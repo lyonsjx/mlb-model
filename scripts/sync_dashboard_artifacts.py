@@ -73,7 +73,11 @@ MUTABLE_USER_STATE_ARTIFACTS = [
     ("bankroll_settings_json", "json", CONFIG_PATH / "bankroll_settings.json"),
 ]
 
-RECOMMENDED_PICK_ARTIFACT_KEYS = {"recommended_picks_csv", "recommended_picks_md"}
+PRESERVE_ON_EMPTY_CSV_ARTIFACT_KEYS = {
+    "recommended_picks_csv": REPORTS_PATH / "latest_recommended_batter_hit_picks.csv",
+    "edge_report_csv": REPORTS_PATH / "latest_batter_hit_predictions_with_odds.csv",
+}
+PRESERVE_WITH_RECOMMENDED_CSV_ARTIFACT_KEYS = {"recommended_picks_md"}
 RECOMMENDED_PICK_CSV_ARTIFACT_KEY = "recommended_picks_csv"
 RECOMMENDED_PICK_CSV_PATH = REPORTS_PATH / "latest_recommended_batter_hit_picks.csv"
 
@@ -109,8 +113,15 @@ def stored_csv_data_row_count(artifact_key):
         return 0
 
 
-def should_preserve_existing_recommended_artifact(artifact_key):
-    if artifact_key not in RECOMMENDED_PICK_ARTIFACT_KEYS:
+def should_preserve_existing_artifact(artifact_key):
+    if artifact_key in PRESERVE_ON_EMPTY_CSV_ARTIFACT_KEYS:
+        local_rows = local_csv_data_row_count(PRESERVE_ON_EMPTY_CSV_ARTIFACT_KEYS[artifact_key])
+        if local_rows > 0:
+            return False
+
+        return stored_csv_data_row_count(artifact_key) > 0
+
+    if artifact_key not in PRESERVE_WITH_RECOMMENDED_CSV_ARTIFACT_KEYS:
         return False
 
     local_rows = local_csv_data_row_count(RECOMMENDED_PICK_CSV_PATH)
@@ -154,11 +165,11 @@ def sync_dashboard_artifacts(include_user_state=False):
         print(f"Skipped mutable user state artifacts: {skipped_keys}")
 
     for artifact_key, artifact_type, path in artifacts:
-        if should_preserve_existing_recommended_artifact(artifact_key):
+        if should_preserve_existing_artifact(artifact_key):
             preserved_count += 1
             print(
-                "Preserved existing recommended-picks artifact. "
-                f"Local latest recommended CSV has no data rows: {artifact_key}"
+                "Preserved existing dashboard artifact. "
+                f"Local latest CSV has no data rows: {artifact_key}"
             )
             continue
 

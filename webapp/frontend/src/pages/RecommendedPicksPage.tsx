@@ -484,8 +484,8 @@ export default function RecommendedPicksPage({
                   : `Showing ${filteredRadarBets.length} of ${radarBetPicks.length} radar candidates.`}
             </p>
           </div>
-          <div className="button-row header-actions">
-            <div className="segmented-control" role="tablist" aria-label="Pick tier">
+          <div className="button-row header-actions pick-tier-actions">
+            <div className="segmented-control pick-tier-tabs" role="tablist" aria-label="Pick tier">
               <button
                 className={activePickTab === 'recommended' ? 'segmented-button is-active' : 'segmented-button'}
                 onClick={() => setActivePickTab('recommended')}
@@ -515,7 +515,7 @@ export default function RecommendedPicksPage({
               </button>
             </div>
             {activePickTab === 'recommended' ? (
-              <button className="secondary-button" onClick={() => setShowRawTable((current) => !current)}>
+              <button className="secondary-button compact-button" onClick={() => setShowRawTable((current) => !current)}>
                 <Table2 size={16} />
                 {showRawTable ? 'Hide table' : 'Show table'}
               </button>

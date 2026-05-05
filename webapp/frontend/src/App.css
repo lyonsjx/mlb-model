@@ -2764,8 +2764,8 @@ h3 {
 }
 
 .segmented-control {
-  display: inline-grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: inline-flex;
+  flex-wrap: nowrap;
   gap: 3px;
   padding: 3px;
   border: 1px solid var(--border-mid);
@@ -3594,6 +3594,20 @@ input[type='range']::-moz-range-thumb {
 
 .header-actions {
   flex-wrap: nowrap;
+}
+
+.pick-tier-actions {
+  align-items: center;
+}
+
+.pick-tier-tabs {
+  width: auto;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.pick-tier-tabs .segmented-button {
+  min-width: 124px;
 }
 
 .icon-button {
@@ -4555,7 +4569,7 @@ input[type='range']::-moz-range-thumb {
     width: 100%;
   }
 
-  .wide-control {
+.wide-control {
     grid-column: auto;
   }
 
@@ -4728,5 +4742,35 @@ input[type='range']::-moz-range-thumb {
 
   .metric-card {
     align-items: flex-start;
+  }
+}
+
+.pick-tier-actions {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.pick-tier-actions .pick-tier-tabs {
+  flex: 0 1 auto;
+  width: auto;
+}
+
+.pick-tier-actions > .secondary-button {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+@media (max-width: 640px) {
+  .pick-tier-actions {
+    justify-content: stretch;
+  }
+
+  .pick-tier-actions .pick-tier-tabs {
+    flex: 1 1 auto;
+  }
+
+  .pick-tier-tabs .segmented-button {
+    min-width: 110px;
   }
 }

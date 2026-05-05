@@ -10,6 +10,7 @@ import sys
 project_root = Path(__file__).resolve().parents[1]
 python_executable = sys.executable
 DEFAULT_SGO_ODDS_CACHE_MINUTES = float(os.getenv("SGO_ODDS_CACHE_MINUTES", "20"))
+DEFAULT_SGO_ODDS_CACHE_MIN_COVERAGE_RATIO = float(os.getenv("SGO_ODDS_CACHE_MIN_COVERAGE_RATIO", "0.75"))
 
 
 def run_step(step_name, command):
@@ -89,6 +90,76 @@ def is_fresh_file(path: Path, max_age_minutes: float) -> bool:
     return age_minutes <= max_age_minutes
 
 
+def normalize_team_code(value):
+    text = str(value or "").strip().upper()
+    aliases = {
+        "KC": "KCR",
+        "TB": "TBR",
+        "SD": "SDP",
+        "SF": "SFG",
+        "CHW": "CWS",
+        "WSH": "WSN",
+    }
+    return aliases.get(text, text)
+
+
+def matchup_key(away_team, home_team):
+    return f"{normalize_team_code(away_team)}@{normalize_team_code(home_team)}"
+
+
+def cached_odds_cover_lineup_games(odds_path: Path, prediction_date: str, min_coverage_ratio: float) -> bool:
+    if min_coverage_ratio <= 0:
+        return True
+
+    try:
+        import pandas as pd
+    except Exception:
+        return True
+
+    lineup_path = project_root / "reports" / f"lineup_coverage_{prediction_date}.csv"
+    if not lineup_path.exists() or not odds_path.exists():
+        return True
+
+    try:
+        lineup_df = pd.read_csv(lineup_path)
+        odds_df = pd.read_csv(odds_path)
+    except Exception:
+        return True
+
+    if len(lineup_df) == 0 or len(odds_df) == 0:
+        return len(lineup_df) == 0
+
+    required_columns = {"away_team", "home_team"}
+    if not required_columns.issubset(lineup_df.columns) or not required_columns.issubset(odds_df.columns):
+        return True
+
+    lineup_matchups = {
+        matchup_key(row["away_team"], row["home_team"])
+        for _, row in lineup_df.iterrows()
+        if str(row.get("game_date", prediction_date)) == str(prediction_date)
+    }
+    odds_matchups = {
+        matchup_key(row["away_team"], row["home_team"])
+        for _, row in odds_df.iterrows()
+        if str(row.get("game_date", prediction_date)) == str(prediction_date)
+    }
+
+    if not lineup_matchups:
+        return True
+
+    covered_matchups = lineup_matchups & odds_matchups
+    coverage_ratio = len(covered_matchups) / len(lineup_matchups)
+    if coverage_ratio >= min_coverage_ratio:
+        return True
+
+    print(
+        "Cached SportsGameOdds file is fresh but partial. "
+        f"Odds cover {len(covered_matchups)}/{len(lineup_matchups)} lineup games "
+        f"({coverage_ratio:.0%}); required {min_coverage_ratio:.0%}."
+    )
+    return False
+
+
 def run_daily_predictions_with_sgo_odds(
     prediction_date,
     include_live_odds,
@@ -96,6 +167,7 @@ def run_daily_predictions_with_sgo_odds(
     skip_db_update,
     force_odds_refresh=False,
     odds_cache_minutes=DEFAULT_SGO_ODDS_CACHE_MINUTES,
+    odds_cache_min_coverage_ratio=DEFAULT_SGO_ODDS_CACHE_MIN_COVERAGE_RATIO,
 ):
     """
     Runs the full daily MLB batter hit prediction workflow using SportsGameOdds odds.
@@ -157,7 +229,13 @@ def run_daily_predictions_with_sgo_odds(
     )
 
     odds_path = project_root / odds_file
-    if not force_odds_refresh and is_fresh_file(odds_path, odds_cache_minutes):
+    use_cached_odds = (
+        not force_odds_refresh
+        and is_fresh_file(odds_path, odds_cache_minutes)
+        and cached_odds_cover_lineup_games(odds_path, prediction_date, odds_cache_min_coverage_ratio)
+    )
+
+    if use_cached_odds:
         print()
         print("=" * 100)
         print("5. Reuse cached SportsGameOdds batter hit odds")
@@ -309,6 +387,12 @@ if __name__ == "__main__":
         default=DEFAULT_SGO_ODDS_CACHE_MINUTES,
         help="Reuse today's SGO odds file when it is this many minutes old or newer. Defaults to SGO_ODDS_CACHE_MINUTES or 20.",
     )
+    parser.add_argument(
+        "--odds-cache-min-coverage-ratio",
+        type=float,
+        default=DEFAULT_SGO_ODDS_CACHE_MIN_COVERAGE_RATIO,
+        help="Only reuse cached odds when they cover this share of lineup games. Defaults to SGO_ODDS_CACHE_MIN_COVERAGE_RATIO or 0.75.",
+    )
     args = parser.parse_args()
 
     run_daily_predictions_with_sgo_odds(
@@ -318,4 +402,5 @@ if __name__ == "__main__":
         skip_db_update=args.skip_db_update,
         force_odds_refresh=args.force_odds_refresh,
         odds_cache_minutes=args.odds_cache_minutes,
+        odds_cache_min_coverage_ratio=args.odds_cache_min_coverage_ratio,
     )
