@@ -14,6 +14,8 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
+import urllib.request
 import uuid
 from datetime import date, datetime, timezone
 from typing import Any
@@ -59,6 +61,73 @@ from backend.model_artifacts import restore_lineup_bucket_model_artifact, restor
 BANKROLL_SETTINGS_PATH = CONFIG_PATH / "bankroll_settings.json"
 BET_LOG_PATH = DATA_PATH / "bet_log.csv"
 FRONTEND_DIST_PATH = PROJECT_ROOT / "webapp" / "frontend" / "dist"
+MLB_API_BASE_URL = "https://statsapi.mlb.com/api/v1"
+
+MLB_TEAM_ABBR_BY_ID = {
+    108: "LAA",
+    109: "AZ",
+    110: "BAL",
+    111: "BOS",
+    112: "CHC",
+    113: "CIN",
+    114: "CLE",
+    115: "COL",
+    116: "DET",
+    117: "HOU",
+    118: "KC",
+    119: "LAD",
+    120: "WSH",
+    121: "NYM",
+    133: "ATH",
+    134: "PIT",
+    135: "SD",
+    136: "SEA",
+    137: "SF",
+    138: "STL",
+    139: "TB",
+    140: "TEX",
+    141: "TOR",
+    142: "MIN",
+    143: "PHI",
+    144: "ATL",
+    145: "CWS",
+    146: "MIA",
+    147: "NYY",
+    158: "MIL",
+}
+
+MLB_TEAM_ABBR_BY_NAME = {
+    "Arizona Diamondbacks": "AZ",
+    "Athletics": "ATH",
+    "Atlanta Braves": "ATL",
+    "Baltimore Orioles": "BAL",
+    "Boston Red Sox": "BOS",
+    "Chicago Cubs": "CHC",
+    "Chicago White Sox": "CWS",
+    "Cincinnati Reds": "CIN",
+    "Cleveland Guardians": "CLE",
+    "Colorado Rockies": "COL",
+    "Detroit Tigers": "DET",
+    "Houston Astros": "HOU",
+    "Kansas City Royals": "KC",
+    "Los Angeles Angels": "LAA",
+    "Los Angeles Dodgers": "LAD",
+    "Miami Marlins": "MIA",
+    "Milwaukee Brewers": "MIL",
+    "Minnesota Twins": "MIN",
+    "New York Mets": "NYM",
+    "New York Yankees": "NYY",
+    "Philadelphia Phillies": "PHI",
+    "Pittsburgh Pirates": "PIT",
+    "San Diego Padres": "SD",
+    "San Francisco Giants": "SF",
+    "Seattle Mariners": "SEA",
+    "St. Louis Cardinals": "STL",
+    "Tampa Bay Rays": "TB",
+    "Texas Rangers": "TEX",
+    "Toronto Blue Jays": "TOR",
+    "Washington Nationals": "WSH",
+}
 
 LATEST_FILES = {
     "recommended_picks_csv": REPORTS_PATH / "latest_recommended_batter_hit_picks.csv",
@@ -935,6 +1004,84 @@ def filter_to_game_date(df: pd.DataFrame, game_date: str | None = None) -> pd.Da
 
     target_date = game_date or current_mlb_date_string()
     return df[df["game_date"].astype(str) == str(target_date)].copy()
+
+
+def get_mlb_schedule(game_date: str) -> dict[str, Any]:
+    params = urllib.parse.urlencode(
+        {
+            "sportId": 1,
+            "date": game_date,
+            "hydrate": "probablePitcher",
+        }
+    )
+    url = f"{MLB_API_BASE_URL}/schedule?{params}"
+    with urllib.request.urlopen(url, timeout=15) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def team_abbreviation_from_schedule(team: dict[str, Any]) -> str | None:
+    if not isinstance(team, dict):
+        return None
+    team_id = team.get("id")
+    try:
+        normalized_team_id = int(team_id)
+    except (TypeError, ValueError):
+        normalized_team_id = None
+
+    return (
+        team.get("abbreviation")
+        or team.get("teamCode")
+        or team.get("fileCode")
+        or MLB_TEAM_ABBR_BY_ID.get(normalized_team_id)
+        or MLB_TEAM_ABBR_BY_NAME.get(str(team.get("name") or ""))
+    )
+
+
+def build_schedule_only_lineup_coverage(game_date: str | None = None) -> pd.DataFrame:
+    """
+    Builds a lineup-coverage-shaped DataFrame from the MLB schedule.
+    This keeps schedule views populated even before/while lineup coverage artifacts exist.
+    """
+    target_date = game_date or current_mlb_date_string()
+
+    try:
+        schedule = get_mlb_schedule(target_date)
+    except Exception:
+        return pd.DataFrame()
+
+    rows: list[dict[str, Any]] = []
+    for date_group in schedule.get("dates", []):
+        for game in date_group.get("games", []):
+            away_team = game.get("teams", {}).get("away", {}).get("team", {})
+            home_team = game.get("teams", {}).get("home", {}).get("team", {})
+            rows.append(
+                {
+                    "game_date": target_date,
+                    "game_pk": game.get("gamePk"),
+                    "first_pitch_time_utc": game.get("gameDate"),
+                    "game_status": game.get("status", {}).get("detailedState"),
+                    "away_team": team_abbreviation_from_schedule(away_team),
+                    "home_team": team_abbreviation_from_schedule(home_team),
+                    "venue_name": game.get("venue", {}).get("name"),
+                    "away_lineup_posted": False,
+                    "home_lineup_posted": False,
+                    "any_lineup_posted": False,
+                    "both_lineups_posted": False,
+                    "posted_lineup_teams_count": 0,
+                    "away_batters_imported": 0,
+                    "home_batters_imported": 0,
+                }
+            )
+
+    return pd.DataFrame(rows)
+
+
+def read_lineup_coverage_for_game_date(game_date: str | None = None) -> pd.DataFrame:
+    target_date = game_date or current_mlb_date_string()
+    coverage_df = filter_to_game_date(read_csv(LATEST_FILES["lineup_coverage_csv"]), target_date)
+    if len(coverage_df) > 0:
+        return coverage_df
+    return build_schedule_only_lineup_coverage(target_date)
 
 
 def latest_artifact_date(df: pd.DataFrame) -> str | None:
@@ -4135,7 +4282,7 @@ def todays_games(request: Request = None):
     if len(picks_df) == 0 and len(edge_df) == 0:
         picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]), today)
     picks_df = ensure_pick_strategy_mode(picks_df, preferences)
-    coverage_df = filter_to_game_date(coverage_df_raw, today)
+    coverage_df = read_lineup_coverage_for_game_date(today)
     predictions_df = read_prediction_rows_for_coverage_dates(coverage_df)
     return {
         "summary": build_games_summary(edge_df, picks_df, coverage_df, preferences, predictions_df),
@@ -4155,7 +4302,7 @@ def todays_games(request: Request = None):
 # New endpoint for lineup coverage
 @app.get("/api/lineup-coverage")
 def lineup_coverage():
-    coverage_df = filter_to_game_date(read_csv(LATEST_FILES["lineup_coverage_csv"]))
+    coverage_df = read_lineup_coverage_for_game_date()
 
     if len(coverage_df) == 0:
         return {
@@ -4233,7 +4380,7 @@ def lineup_coverage():
 
 @app.get("/api/lineup-watch")
 def lineup_watch():
-    coverage_df = filter_to_game_date(read_csv(LATEST_FILES["lineup_coverage_csv"]))
+    coverage_df = read_lineup_coverage_for_game_date()
     rows = build_lineup_watch_rows(coverage_df)
     open_rows = [row for row in rows if not row["both_lineups_posted"]]
     high_priority_rows = [row for row in rows if row["priority"] in {"High", "Medium", "Review"}]
@@ -5046,7 +5193,7 @@ def overview(request: Request = None):
     picks_df = ensure_pick_strategy_mode(picks_df, preferences)
     picks_df = add_bet_sizing(picks_df, settings)
     calibration_df = read_csv(LATEST_FILES["calibration_history_csv"])
-    coverage_df = filter_to_game_date(read_csv(LATEST_FILES["lineup_coverage_csv"]))
+    coverage_df = read_lineup_coverage_for_game_date()
     predictions_df = read_prediction_rows_for_coverage_dates(coverage_df)
     bet_log_df = read_bet_log(username)
 
