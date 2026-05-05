@@ -546,16 +546,24 @@ def unauthorized_response():
 
 @app.middleware("http")
 async def basic_auth(request: Request, call_next):
+    async def api_response():
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
+        return response
+
     if not auth_is_enabled() or request.method == "OPTIONS":
-        return await call_next(request)
+        return await api_response()
 
     if request.url.path in PUBLIC_API_PATHS or not request.url.path.startswith("/api/"):
-        return await call_next(request)
+        return await api_response()
 
     if not (request_has_valid_session(request) or request_has_valid_basic_auth(request)):
         return unauthorized_response()
 
-    return await call_next(request)
+    return await api_response()
 
 app.add_middleware(
     CORSMiddleware,
