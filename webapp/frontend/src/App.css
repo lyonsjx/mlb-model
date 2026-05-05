@@ -3163,8 +3163,8 @@ h3 {
 
 .overview-schedule-card {
   display: grid;
-  grid-template-columns: minmax(168px, 1fr) 62px minmax(150px, 0.8fr) minmax(76px, auto);
-  gap: 8px;
+  grid-template-columns: minmax(165px, 1.05fr) 76px minmax(155px, 0.9fr) minmax(170px, 1fr) minmax(190px, auto);
+  gap: 10px;
   align-items: center;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
@@ -3176,7 +3176,8 @@ h3 {
 }
 
 .overview-schedule-time,
-.overview-schedule-context,
+.overview-schedule-venue,
+.overview-schedule-weather,
 .overview-schedule-matchup {
   min-width: 0;
   display: flex;
@@ -3203,21 +3204,35 @@ h3 {
   font-weight: 760;
 }
 
-.overview-schedule-context {
+.overview-schedule-venue {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 760;
+}
+
+.overview-schedule-venue span,
+.overview-schedule-weather span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-schedule-weather {
   gap: 6px;
   color: var(--text-muted);
   font-size: 0.8rem;
   font-weight: 650;
 }
 
-.overview-schedule-context span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.overview-lineup-statuses {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(74px, auto));
+  gap: 6px;
+  justify-self: end;
 }
 
-.overview-schedule-card > .status-badge {
-  justify-self: end;
+.overview-lineup-statuses .status-badge {
+  justify-content: center;
   white-space: nowrap;
 }
 
@@ -4515,11 +4530,12 @@ input[type='range']::-moz-range-thumb {
     align-items: start;
   }
 
-  .overview-schedule-card > .status-badge {
+  .overview-lineup-statuses {
     justify-self: start;
   }
 
-  .overview-schedule-context span {
+  .overview-schedule-venue span,
+  .overview-schedule-weather span {
     white-space: normal;
   }
 

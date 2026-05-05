@@ -71,10 +71,10 @@ function gameWindow(game: ScheduleGame) {
   return 'Late'
 }
 
-function lineupStatus(game: ScheduleGame) {
-  if (game.both_lineups_posted) return { label: 'Lineups in', className: 'status-badge ok' }
-  if (game.any_lineup_posted) return { label: 'Partial', className: 'status-badge warn' }
-  return { label: 'No lineups', className: 'status-badge' }
+function teamLineupStatus(posted?: boolean | null) {
+  return posted
+    ? { label: 'In', className: 'status-badge ok' }
+    : { label: 'Out', className: 'status-badge' }
 }
 
 const HOME_BALLPARK_BY_TEAM: Record<string, string> = {
@@ -117,15 +117,18 @@ function fallbackVenue(game: ScheduleGame) {
   return HOME_BALLPARK_BY_TEAM[homeTeam] ?? 'Venue pending'
 }
 
-function contextText(game: ScheduleGame) {
+function stadiumName(game: ScheduleGame) {
+  return game.venue_name || fallbackVenue(game)
+}
+
+function weatherText(game: ScheduleGame) {
   const temperature = numericValue(game.temperature_f)
   const weatherParts = [
-    game.venue_name || fallbackVenue(game),
     temperature !== null ? `${Math.round(temperature)}°F` : null,
     game.wind_text,
   ].filter(Boolean)
 
-  return weatherParts.join(' · ')
+  return weatherParts.length ? weatherParts.join(' · ') : 'Weather pending'
 }
 
 function statusDotClass(status?: string) {
@@ -396,7 +399,8 @@ export default function OverviewPage({
                     </div>
                     <div className="overview-schedule-list">
                       {gamesByWindow[window].map((game, index) => {
-                        const status = lineupStatus(game)
+                        const awayStatus = teamLineupStatus(game.away_lineup_posted)
+                        const homeStatus = teamLineupStatus(game.home_lineup_posted)
                         return (
                           <article className="overview-schedule-card" key={`${game.game_pk ?? game.matchup ?? index}`}>
                             <div className="overview-schedule-matchup">
@@ -407,11 +411,17 @@ export default function OverviewPage({
                             <div className="overview-schedule-time">
                               <strong>{formatTime(game.first_pitch_time_utc)}</strong>
                             </div>
-                            <div className="overview-schedule-context">
-                              <CloudSun size={15} />
-                              <span>{contextText(game)}</span>
+                            <div className="overview-schedule-venue">
+                              <span>{stadiumName(game)}</span>
                             </div>
-                            <span className={status.className}>{status.label}</span>
+                            <div className="overview-schedule-weather">
+                              <CloudSun size={15} />
+                              <span>{weatherText(game)}</span>
+                            </div>
+                            <div className="overview-lineup-statuses">
+                              <span className={awayStatus.className}>{game.away_team || 'Away'} {awayStatus.label}</span>
+                              <span className={homeStatus.className}>{game.home_team || 'Home'} {homeStatus.label}</span>
+                            </div>
                           </article>
                         )
                       })}
