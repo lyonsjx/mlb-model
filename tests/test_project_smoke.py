@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from scripts import add_odds_to_batter_hit_predictions, predict_batter_hit_probs
 from scripts import sync_dashboard_artifacts
 from webapp.backend import main as api
 
@@ -53,6 +54,12 @@ class ProjectSmokeTest(unittest.TestCase):
         }
 
         self.assertTrue(required_columns.issubset(picks_df.columns))
+
+    def test_pick_evidence_columns_survive_prediction_and_odds_reports(self):
+        required_columns = set(api.PICK_EVIDENCE_COLUMNS)
+
+        self.assertTrue(required_columns.issubset(set(predict_batter_hit_probs.REPORT_COLUMNS)))
+        self.assertTrue(required_columns.issubset(set(add_odds_to_batter_hit_predictions.OUTPUT_COLUMNS)))
 
     def test_read_csv_handles_empty_local_files(self):
         with TemporaryDirectory() as temp_dir:
