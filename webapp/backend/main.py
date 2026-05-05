@@ -15,10 +15,12 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 import urllib.parse
 import urllib.request
 import uuid
 from datetime import date, datetime, timezone
+from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -28,6 +30,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
+from pybaseball import (
+    statcast_batter_exitvelo_barrels,
+    statcast_batter_expected_stats,
+    statcast_pitcher_exitvelo_barrels,
+    statcast_pitcher_expected_stats,
+)
 from sqlalchemy import bindparam, text
 
 sys.path.append(str(Path(__file__).resolve().parents[2]))
@@ -3171,6 +3179,15 @@ def normalized_int_values(series: pd.Series) -> list[int]:
     return [int(value) for value in values]
 
 
+def normalized_int_key(value: Any) -> str | None:
+    try:
+        if value is None or pd.isna(value):
+            return None
+        return str(int(float(value)))
+    except (TypeError, ValueError):
+        return None
+
+
 def normalized_text_values(series: pd.Series) -> list[str]:
     if series is None:
         return []
@@ -3183,6 +3200,28 @@ def normalized_text_values(series: pd.Series) -> list[str]:
         seen.add(normalized)
         values.append(normalized)
     return values
+
+
+def normalize_player_name_key(value: Any) -> str | None:
+    if value is None or pd.isna(value):
+        return None
+    text = str(value).strip().lower()
+    if not text:
+        return None
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text or None
+
+
+def savant_name_to_full_name_key(value: Any) -> str | None:
+    text = normalize_player_name_key(value)
+    if not text:
+        return None
+    if "," not in str(value):
+        return text
+    last, first = [part.strip() for part in str(value).split(",", 1)]
+    return normalize_player_name_key(f"{first} {last}")
 
 
 def merge_evidence_stats(df: pd.DataFrame, stats_df: pd.DataFrame, key_column: str, stats_columns: list[str]) -> pd.DataFrame:
@@ -3208,6 +3247,86 @@ def merge_evidence_stats(df: pd.DataFrame, stats_df: pd.DataFrame, key_column: s
             merged[column] = merged[fresh_column]
         merged = merged.drop(columns=[fresh_column])
     return merged
+
+
+def merge_evidence_stats_by_name(
+    df: pd.DataFrame,
+    stats_df: pd.DataFrame,
+    row_name_column: str,
+    stats_name_column: str,
+    stats_columns: list[str],
+) -> pd.DataFrame:
+    if (
+        len(df) == 0
+        or len(stats_df) == 0
+        or row_name_column not in df.columns
+        or stats_name_column not in stats_df.columns
+    ):
+        return df
+
+    working = df.copy()
+    stats = stats_df[[stats_name_column, *[column for column in stats_columns if column in stats_df.columns]]].copy()
+    working["__player_name_key"] = working[row_name_column].apply(normalize_player_name_key)
+    stats["__player_name_key"] = stats[stats_name_column].apply(normalize_player_name_key)
+    stats = stats.dropna(subset=["__player_name_key"]).drop_duplicates("__player_name_key")
+    merged = working.merge(
+        stats.drop(columns=[stats_name_column]),
+        on="__player_name_key",
+        how="left",
+        suffixes=("", "__fresh"),
+    )
+    for column in stats_columns:
+        fresh_column = f"{column}__fresh"
+        if fresh_column not in merged.columns:
+            continue
+        if column in merged.columns:
+            merged[column] = merged[column].combine_first(merged[fresh_column])
+        else:
+            merged[column] = merged[fresh_column]
+        merged = merged.drop(columns=[fresh_column])
+    return merged.drop(columns=["__player_name_key"], errors="ignore")
+
+
+def filter_stats_to_matching_row_names(
+    rows_df: pd.DataFrame,
+    stats_df: pd.DataFrame,
+    row_key_column: str,
+    row_name_column: str,
+    stats_key_column: str,
+    stats_name_column: str,
+) -> pd.DataFrame:
+    if (
+        len(rows_df) == 0
+        or len(stats_df) == 0
+        or row_key_column not in rows_df.columns
+        or row_name_column not in rows_df.columns
+        or stats_key_column not in stats_df.columns
+        or stats_name_column not in stats_df.columns
+    ):
+        return stats_df
+
+    row_keys = rows_df[[row_key_column, row_name_column]].copy()
+    row_keys["__key"] = row_keys[row_key_column].apply(normalized_int_key)
+    row_keys["__row_name_key"] = row_keys[row_name_column].apply(normalize_player_name_key)
+    key_to_name = (
+        row_keys.dropna(subset=["__key", "__row_name_key"])
+        .drop_duplicates("__key")
+        .set_index("__key")["__row_name_key"]
+        .to_dict()
+    )
+    if not key_to_name:
+        return stats_df
+
+    stats = stats_df.copy()
+    stats["__key"] = stats[stats_key_column].apply(normalized_int_key)
+    stats["__row_name_key"] = stats["__key"].map(key_to_name)
+    stats["__stats_name_key"] = stats[stats_name_column].apply(normalize_player_name_key)
+    keep = (
+        stats["__row_name_key"].isna()
+        | stats["__stats_name_key"].isna()
+        | (stats["__row_name_key"] == stats["__stats_name_key"])
+    )
+    return stats.loc[keep].drop(columns=["__key", "__row_name_key", "__stats_name_key"], errors="ignore")
 
 
 def numeric_column(df: pd.DataFrame, column: str) -> pd.Series:
@@ -3282,6 +3401,30 @@ PitcherEvidenceColumns = [
     "pitcher_split_barrel_rate_allowed_before",
 ]
 
+BatterSavantSeasonColumns = [
+    "batter_season_batting_avg_before",
+    "batter_season_woba_before",
+    "batter_season_xba_before",
+    "batter_season_xslg_before",
+    "batter_season_xwoba_before",
+    "batter_season_hard_hit_rate_before",
+    "batter_season_barrel_rate_before",
+    "batter_season_avg_exit_velocity_before",
+    "batter_season_avg_launch_angle_before",
+]
+
+PitcherSavantSeasonColumns = [
+    "opp_pitcher_season_batting_avg_allowed_before",
+    "opp_pitcher_season_woba_allowed_before",
+    "opp_pitcher_season_xba_allowed_before",
+    "opp_pitcher_season_xslg_allowed_before",
+    "opp_pitcher_season_xwoba_allowed_before",
+    "opp_pitcher_season_hard_hit_rate_allowed_before",
+    "opp_pitcher_season_barrel_rate_allowed_before",
+    "opp_pitcher_season_avg_exit_velocity_allowed_before",
+    "opp_pitcher_season_avg_launch_angle_allowed_before",
+]
+
 
 def clear_evidence_columns(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     working = df.copy()
@@ -3289,6 +3432,216 @@ def clear_evidence_columns(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame
         if column in working.columns:
             working[column] = pd.NA
     return working
+
+
+def parse_baseball_decimal(value: Any) -> float | None:
+    if value is None:
+        return None
+    text_value = str(value).strip()
+    if not text_value or text_value in {"-.--", ".---", "---"}:
+        return None
+    if text_value.startswith("."):
+        text_value = f"0{text_value}"
+    try:
+        return float(text_value)
+    except ValueError:
+        return None
+
+
+def fetch_official_batter_season_stats(batter_ids: list[int], season_year: int) -> pd.DataFrame:
+    if not batter_ids:
+        return pd.DataFrame()
+
+    params = urllib.parse.urlencode(
+        {
+            "personIds": ",".join(str(player_id) for player_id in batter_ids),
+            "hydrate": f"stats(group=[hitting],type=[season],season={season_year})",
+        }
+    )
+    url = f"{MLB_API_BASE_URL}/people?{params}"
+
+    try:
+        with urllib.request.urlopen(url, timeout=15) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except Exception:
+        print("Official batter season stat enrichment failed.")
+        print(traceback.format_exc())
+        return pd.DataFrame()
+
+    rows = []
+    for person in payload.get("people", []):
+        splits = (person.get("stats") or [{}])[0].get("splits") or []
+        if not splits:
+            continue
+        stat = splits[0].get("stat") or {}
+        rows.append(
+            {
+                "batter_id": str(person.get("id")),
+                "official_batter_name": normalize_player_name_key(person.get("fullName")),
+                "batter_season_at_bats_before": stat.get("atBats"),
+                "batter_season_hits_before": stat.get("hits"),
+                "batter_season_batting_avg_before": parse_baseball_decimal(stat.get("avg")),
+            }
+        )
+
+    return pd.DataFrame(rows)
+
+
+def select_existing_columns(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
+    return df[[column for column in columns if column in df.columns]].copy()
+
+
+@lru_cache(maxsize=4)
+def fetch_savant_batter_season_evidence(season_year: int) -> pd.DataFrame:
+    try:
+        expected_df = statcast_batter_expected_stats(season_year, 1)
+        contact_df = statcast_batter_exitvelo_barrels(season_year, 1)
+    except Exception:
+        print("Savant batter season evidence enrichment failed.")
+        print(traceback.format_exc())
+        return pd.DataFrame()
+
+    if len(expected_df) == 0:
+        return pd.DataFrame()
+
+    expected = expected_df.rename(
+        columns={
+            "player_id": "batter_id",
+            "last_name, first_name": "savant_batter_name",
+            "ba": "batter_season_batting_avg_before",
+            "woba": "batter_season_woba_before",
+            "est_ba": "batter_season_xba_before",
+            "est_slg": "batter_season_xslg_before",
+            "est_woba": "batter_season_xwoba_before",
+        }
+    )
+    expected["batter_id"] = expected["batter_id"].apply(normalized_int_key)
+    expected = select_existing_columns(
+        expected,
+        [
+            "batter_id",
+            "savant_batter_name",
+            "batter_season_batting_avg_before",
+            "batter_season_woba_before",
+            "batter_season_xba_before",
+            "batter_season_xslg_before",
+            "batter_season_xwoba_before",
+        ],
+    )
+
+    if len(contact_df) == 0:
+        return expected
+
+    contact = contact_df.rename(
+        columns={
+            "player_id": "batter_id",
+            "last_name, first_name": "savant_batter_name",
+            "avg_hit_speed": "batter_season_avg_exit_velocity_before",
+            "avg_hit_angle": "batter_season_avg_launch_angle_before",
+            "ev95percent": "batter_season_hard_hit_rate_before",
+            "brl_percent": "batter_season_barrel_rate_before",
+        }
+    )
+    contact["batter_id"] = contact["batter_id"].apply(normalized_int_key)
+    for percent_column in ["batter_season_hard_hit_rate_before", "batter_season_barrel_rate_before"]:
+        if percent_column in contact.columns:
+            contact[percent_column] = pd.to_numeric(contact[percent_column], errors="coerce") / 100
+    contact = select_existing_columns(
+        contact,
+        [
+            "batter_id",
+            "savant_batter_name",
+            "batter_season_avg_exit_velocity_before",
+            "batter_season_avg_launch_angle_before",
+            "batter_season_hard_hit_rate_before",
+            "batter_season_barrel_rate_before",
+        ],
+    )
+
+    merged = expected.merge(contact, on="batter_id", how="left", suffixes=("", "__contact"))
+    if "savant_batter_name__contact" in merged.columns:
+        merged["savant_batter_name"] = merged["savant_batter_name"].combine_first(merged["savant_batter_name__contact"])
+        merged = merged.drop(columns=["savant_batter_name__contact"])
+    merged["savant_batter_name"] = merged["savant_batter_name"].apply(savant_name_to_full_name_key)
+    return merged
+
+
+@lru_cache(maxsize=4)
+def fetch_savant_pitcher_season_evidence(season_year: int) -> pd.DataFrame:
+    try:
+        expected_df = statcast_pitcher_expected_stats(season_year, 1)
+        contact_df = statcast_pitcher_exitvelo_barrels(season_year, 1)
+    except Exception:
+        print("Savant pitcher season evidence enrichment failed.")
+        print(traceback.format_exc())
+        return pd.DataFrame()
+
+    if len(expected_df) == 0:
+        return pd.DataFrame()
+
+    expected = expected_df.rename(
+        columns={
+            "player_id": "pitcher_id",
+            "last_name, first_name": "savant_pitcher_name",
+            "ba": "opp_pitcher_season_batting_avg_allowed_before",
+            "woba": "opp_pitcher_season_woba_allowed_before",
+            "est_ba": "opp_pitcher_season_xba_allowed_before",
+            "est_slg": "opp_pitcher_season_xslg_allowed_before",
+            "est_woba": "opp_pitcher_season_xwoba_allowed_before",
+        }
+    )
+    expected["pitcher_id"] = expected["pitcher_id"].apply(normalized_int_key)
+    expected = select_existing_columns(
+        expected,
+        [
+            "pitcher_id",
+            "savant_pitcher_name",
+            "opp_pitcher_season_batting_avg_allowed_before",
+            "opp_pitcher_season_woba_allowed_before",
+            "opp_pitcher_season_xba_allowed_before",
+            "opp_pitcher_season_xslg_allowed_before",
+            "opp_pitcher_season_xwoba_allowed_before",
+        ],
+    )
+
+    if len(contact_df) == 0:
+        return expected
+
+    contact = contact_df.rename(
+        columns={
+            "player_id": "pitcher_id",
+            "last_name, first_name": "savant_pitcher_name",
+            "avg_hit_speed": "opp_pitcher_season_avg_exit_velocity_allowed_before",
+            "avg_hit_angle": "opp_pitcher_season_avg_launch_angle_allowed_before",
+            "ev95percent": "opp_pitcher_season_hard_hit_rate_allowed_before",
+            "brl_percent": "opp_pitcher_season_barrel_rate_allowed_before",
+        }
+    )
+    contact["pitcher_id"] = contact["pitcher_id"].apply(normalized_int_key)
+    for percent_column in [
+        "opp_pitcher_season_hard_hit_rate_allowed_before",
+        "opp_pitcher_season_barrel_rate_allowed_before",
+    ]:
+        if percent_column in contact.columns:
+            contact[percent_column] = pd.to_numeric(contact[percent_column], errors="coerce") / 100
+    contact = select_existing_columns(
+        contact,
+        [
+            "pitcher_id",
+            "savant_pitcher_name",
+            "opp_pitcher_season_avg_exit_velocity_allowed_before",
+            "opp_pitcher_season_avg_launch_angle_allowed_before",
+            "opp_pitcher_season_hard_hit_rate_allowed_before",
+            "opp_pitcher_season_barrel_rate_allowed_before",
+        ],
+    )
+
+    merged = expected.merge(contact, on="pitcher_id", how="left", suffixes=("", "__contact"))
+    if "savant_pitcher_name__contact" in merged.columns:
+        merged["savant_pitcher_name"] = merged["savant_pitcher_name"].combine_first(merged["savant_pitcher_name__contact"])
+        merged = merged.drop(columns=["savant_pitcher_name__contact"])
+    merged["savant_pitcher_name"] = merged["savant_pitcher_name"].apply(savant_name_to_full_name_key)
+    return merged
 
 
 def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None = None) -> pd.DataFrame:
@@ -3313,7 +3666,7 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
 
     working = df.copy()
     batter_ids = normalized_int_values(working.get("batter_id", pd.Series(dtype=object)))
-    pitcher_names = normalized_text_values(working.get("opposing_starting_pitcher_name", pd.Series(dtype=object)))
+    pitcher_ids = normalized_int_values(working.get("opposing_starting_pitcher_id", pd.Series(dtype=object)))
 
     if batter_ids:
         working = clear_evidence_columns(working, BatterEvidenceColumns)
@@ -3417,14 +3770,58 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                 "batter_id",
                 BatterEvidenceColumns,
             )
+        working = clear_evidence_columns(working, BatterSavantSeasonColumns)
+        savant_batter_stats = fetch_savant_batter_season_evidence(season_year)
+        if len(savant_batter_stats) > 0:
+            id_safe_savant_batter_stats = filter_stats_to_matching_row_names(
+                working,
+                savant_batter_stats,
+                "batter_id",
+                "batter_name",
+                "batter_id",
+                "savant_batter_name",
+            )
+            working = merge_evidence_stats(
+                working,
+                id_safe_savant_batter_stats,
+                "batter_id",
+                BatterSavantSeasonColumns,
+            )
+            working = merge_evidence_stats_by_name(
+                working,
+                savant_batter_stats,
+                "batter_name",
+                "savant_batter_name",
+                BatterSavantSeasonColumns,
+            )
+        official_batter_stats = fetch_official_batter_season_stats(batter_ids, season_year)
+        if len(official_batter_stats) > 0:
+            id_safe_official_batter_stats = filter_stats_to_matching_row_names(
+                working,
+                official_batter_stats,
+                "batter_id",
+                "batter_name",
+                "batter_id",
+                "official_batter_name",
+            )
+            working = merge_evidence_stats(
+                working,
+                id_safe_official_batter_stats,
+                "batter_id",
+                [
+                    "batter_season_at_bats_before",
+                    "batter_season_hits_before",
+                    "batter_season_batting_avg_before",
+                ],
+            )
 
-    if pitcher_names:
+    if pitcher_ids:
         working = clear_evidence_columns(working, PitcherEvidenceColumns)
         pitcher_query = text(
             """
             WITH pa AS (
                 SELECT
-                    lower(player_name) AS pitcher_key,
+                    pitcher::text AS pitcher_id,
                     stand AS batter_stand,
                     game_date,
                     game_pk,
@@ -3441,13 +3838,13 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                 WHERE game_type = 'R'
                   AND game_year = :season_year
                   AND CAST(game_date AS date) < CAST(:target_date AS date)
-                  AND lower(player_name) IN :pitcher_names
+                  AND pitcher IN :pitcher_ids
                   AND pitcher IS NOT NULL
                   AND events IS NOT NULL
             ),
             pitcher_games AS (
                 SELECT
-                    pitcher_key,
+                    pitcher_id,
                     game_date,
                     game_pk,
                     AVG(estimated_ba_using_speedangle) AS game_xba_allowed,
@@ -3456,17 +3853,17 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS game_hard_hit_rate_allowed,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS game_barrel_rate_allowed
                 FROM pa
-                GROUP BY pitcher_key, game_date, game_pk
+                GROUP BY pitcher_id, game_date, game_pk
             ),
             recent_games AS (
                 SELECT
                     *,
-                    ROW_NUMBER() OVER (PARTITION BY pitcher_key ORDER BY game_date DESC, game_pk DESC) AS recent_order
+                    ROW_NUMBER() OVER (PARTITION BY pitcher_id ORDER BY game_date DESC, game_pk DESC) AS recent_order
                 FROM pitcher_games
             ),
             season_stats AS (
                 SELECT
-                    pitcher_key,
+                    pitcher_id,
                     CASE
                         WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
                         THEN SUM(CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1 ELSE 0 END)::numeric
@@ -3482,22 +3879,22 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     AVG(launch_speed) AS opp_pitcher_season_avg_exit_velocity_allowed_before,
                     AVG(launch_angle) AS opp_pitcher_season_avg_launch_angle_allowed_before
                 FROM pa
-                GROUP BY pitcher_key
+                GROUP BY pitcher_id
             ),
             recent_stats AS (
                 SELECT
-                    pitcher_key,
+                    pitcher_id,
                     AVG(CASE WHEN recent_order <= 3 THEN game_xba_allowed ELSE NULL END) AS opp_pitcher_last_3_games_xba_allowed,
                     AVG(CASE WHEN recent_order <= 3 THEN game_xslg_allowed ELSE NULL END) AS opp_pitcher_last_3_games_xslg_allowed,
                     AVG(CASE WHEN recent_order <= 3 THEN game_xwoba_allowed ELSE NULL END) AS opp_pitcher_last_3_games_xwoba_allowed,
                     AVG(CASE WHEN recent_order <= 3 THEN game_hard_hit_rate_allowed ELSE NULL END) AS opp_pitcher_last_3_games_hard_hit_rate_allowed,
                     AVG(CASE WHEN recent_order <= 3 THEN game_barrel_rate_allowed ELSE NULL END) AS opp_pitcher_last_3_games_barrel_rate_allowed
                 FROM recent_games
-                GROUP BY pitcher_key
+                GROUP BY pitcher_id
             ),
             split_stats AS (
                 SELECT
-                    pitcher_key,
+                    pitcher_id,
                     batter_stand,
                     AVG(estimated_ba_using_speedangle) AS pitcher_split_xba_allowed_before,
                     AVG(estimated_slg_using_speedangle) AS pitcher_split_xslg_allowed_before,
@@ -3505,7 +3902,7 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS pitcher_split_hard_hit_rate_allowed_before,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS pitcher_split_barrel_rate_allowed_before
                 FROM pa
-                GROUP BY pitcher_key, batter_stand
+                GROUP BY pitcher_id, batter_stand
             )
             SELECT
                 s.*,
@@ -3521,16 +3918,16 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                 sp.pitcher_split_hard_hit_rate_allowed_before,
                 sp.pitcher_split_barrel_rate_allowed_before
             FROM season_stats s
-            LEFT JOIN recent_stats r ON s.pitcher_key = r.pitcher_key
-            LEFT JOIN split_stats sp ON s.pitcher_key = sp.pitcher_key
+            LEFT JOIN recent_stats r ON s.pitcher_id = r.pitcher_id
+            LEFT JOIN split_stats sp ON s.pitcher_id = sp.pitcher_id
             """
-        ).bindparams(bindparam("pitcher_names", expanding=True))
+        ).bindparams(bindparam("pitcher_ids", expanding=True))
         try:
             with engine.connect() as conn:
                 pitcher_stats = pd.read_sql(
                     pitcher_query,
                     conn,
-                    params={"season_year": season_year, "target_date": target_date, "pitcher_names": pitcher_names},
+                    params={"season_year": season_year, "target_date": target_date, "pitcher_ids": pitcher_ids},
                 )
         except Exception:
             print("Pitcher evidence enrichment failed.")
@@ -3538,7 +3935,10 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
             pitcher_stats = pd.DataFrame()
 
         if len(pitcher_stats) > 0:
-            working["pitcher_key"] = working.get("opposing_starting_pitcher_name", pd.Series(dtype=object)).astype(str).str.strip().str.lower()
+            working["pitcher_id"] = (
+                working.get("opposing_starting_pitcher_id", pd.Series(dtype=object))
+                .apply(normalized_int_key)
+            )
             if "matchup_batter_stand" not in working.columns:
                 working["matchup_batter_stand"] = pd.NA
             fallback_stand = working.get("batter_stand", pd.Series([pd.NA] * len(working), index=working.index)).astype(str).str.upper()
@@ -3551,11 +3951,11 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
             computed_stand = computed_stand.mask((fallback_stand == "S") & (pitcher_throws == "L"), "R")
             existing_stand = working["matchup_batter_stand"].astype(str).str.upper()
             working["matchup_batter_stand"] = existing_stand.where(existing_stand.isin(["L", "R"]), computed_stand)
-            pitcher_stats["pitcher_key"] = pitcher_stats["pitcher_key"].astype(str)
+            pitcher_stats["pitcher_id"] = pitcher_stats["pitcher_id"].apply(normalized_int_key)
             pitcher_stats["matchup_batter_stand"] = pitcher_stats["matchup_batter_stand"].astype(str).str.upper()
             merged = working.merge(
-                pitcher_stats[["pitcher_key", "matchup_batter_stand", *PitcherEvidenceColumns]],
-                on=["pitcher_key", "matchup_batter_stand"],
+                pitcher_stats[["pitcher_id", "matchup_batter_stand", *PitcherEvidenceColumns]],
+                on=["pitcher_id", "matchup_batter_stand"],
                 how="left",
                 suffixes=("", "__fresh"),
             )
@@ -3568,7 +3968,46 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                 else:
                     merged[column] = merged[fresh_column]
                 merged = merged.drop(columns=[fresh_column])
-            working = merged.drop(columns=["pitcher_key"], errors="ignore")
+            working = merged.drop(columns=["pitcher_id"], errors="ignore")
+
+        working = clear_evidence_columns(working, PitcherSavantSeasonColumns)
+        savant_pitcher_stats = fetch_savant_pitcher_season_evidence(season_year)
+        if len(savant_pitcher_stats) > 0:
+            working["pitcher_id"] = (
+                working.get("opposing_starting_pitcher_id", pd.Series(dtype=object))
+                .apply(normalized_int_key)
+            )
+            id_safe_savant_pitcher_stats = filter_stats_to_matching_row_names(
+                working,
+                savant_pitcher_stats,
+                "pitcher_id",
+                "opposing_starting_pitcher_name",
+                "pitcher_id",
+                "savant_pitcher_name",
+            )
+            merged = working.merge(
+                id_safe_savant_pitcher_stats[["pitcher_id", *PitcherSavantSeasonColumns]],
+                on="pitcher_id",
+                how="left",
+                suffixes=("", "__fresh"),
+            )
+            for column in PitcherSavantSeasonColumns:
+                fresh_column = f"{column}__fresh"
+                if fresh_column not in merged.columns:
+                    continue
+                if column in merged.columns:
+                    merged[column] = merged[fresh_column].combine_first(merged[column])
+                else:
+                    merged[column] = merged[fresh_column]
+                merged = merged.drop(columns=[fresh_column])
+            working = merged.drop(columns=["pitcher_id"], errors="ignore")
+            working = merge_evidence_stats_by_name(
+                working,
+                savant_pitcher_stats,
+                "opposing_starting_pitcher_name",
+                "savant_pitcher_name",
+                PitcherSavantSeasonColumns,
+            )
 
     return recompute_data_quality_flag(working)
 
