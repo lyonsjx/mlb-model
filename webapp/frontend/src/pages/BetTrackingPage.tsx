@@ -144,6 +144,18 @@ function pickKey(pick: PickRow) {
   )
 }
 
+function pickRefreshIdentity(pick: PickRow) {
+  return [
+    normalizeIdentityText(pick.game_date),
+    pick.batter_id ? normalizeIdentityText(pick.batter_id) : normalizeIdentityText(pick.batter_name, { lower: true }),
+    normalizeIdentityText(pick.team, { upper: true }),
+    normalizeIdentityText(pick.opponent, { upper: true }),
+    normalizeIdentityText(pick.sportsbook, { lower: true }),
+    normalizeIdentityText(pick.market ?? 'over_hits', { lower: true }),
+    normalizeIdentityNumber(pick.line, 0.5),
+  ].join('|')
+}
+
 function strategyLabel(value?: string | null) {
   if (!value) return 'Untracked'
   return value
@@ -333,6 +345,14 @@ export default function BetTrackingPage({
     const availableKeys = new Set(sortedPicks.map((pick) => pickKey(pick)))
     setSelectedKeys((currentKeys) => currentKeys.filter((key) => availableKeys.has(key)))
   }, [sortedPicks])
+
+  useEffect(() => {
+    if (!selectedPick) return
+
+    const latestPick = picks.find((pick) => pickRefreshIdentity(pick) === pickRefreshIdentity(selectedPick))
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelectedPick(latestPick ?? null)
+  }, [picks, selectedPick])
 
   const hiddenLoggedPickCount = picks.length - visiblePicks.length
   const watchlistPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Watchlist').length
@@ -1281,7 +1301,7 @@ export default function BetTrackingPage({
                 <th>Confidence</th>
                 <th>Blend Edge</th>
                 <th>Stake</th>
-                <th>Details</th>
+                <th aria-label="Actions"></th>
               </tr>
             </thead>
             <tbody>
@@ -1313,9 +1333,14 @@ export default function BetTrackingPage({
                     <td data-label="Stake">
                       {pick.suggested_units?.toFixed(2) ?? '0.00'}u · {formatCurrency(pick.suggested_stake_dollars)}
                     </td>
-                    <td data-label="Details">
-                      <button className="secondary-button compact-button" onClick={() => setSelectedPick(pick)}>
-                        Details
+                    <td className="row-action-cell" data-label="Actions">
+                      <button
+                        aria-label={`Open pick details for ${pick.batter_name || 'pick'}`}
+                        className="secondary-button compact-button icon-button row-action-button"
+                        onClick={() => setSelectedPick(pick)}
+                        title="Details"
+                      >
+                        <MoreHorizontal size={17} />
                       </button>
                     </td>
                   </tr>

@@ -143,8 +143,9 @@ pitcher_game_features AS (
 ordered_games AS (
     SELECT
         *,
+        EXTRACT(YEAR FROM game_date::date)::int AS season_year,
         ROW_NUMBER() OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, EXTRACT(YEAR FROM game_date::date)::int
             ORDER BY game_date, game_pk
         ) AS pitcher_game_number
     FROM pitcher_game_features
@@ -154,251 +155,251 @@ rolling AS (
         *,
 
         COUNT(*) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS games_before,
 
         SUM(pitches_thrown) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_pitches_before,
 
         SUM(batters_faced) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_batters_faced_before,
 
         SUM(at_bats_against) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_at_bats_against_before,
 
         SUM(hits_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_hits_allowed_before,
 
         SUM(home_runs_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_home_runs_allowed_before,
 
         SUM(walks_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_walks_allowed_before,
 
         SUM(strikeouts) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_strikeouts_before,
 
         SUM(sac_flies_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_sac_flies_allowed_before,
 
         SUM(total_bases_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_total_bases_allowed_before,
 
         SUM(game_woba_allowed_numerator) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_woba_allowed_numerator_before,
 
         SUM(game_woba_allowed_denom) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_woba_allowed_denom_before,
 
         SUM(game_hard_hit_balls_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_hard_hit_balls_allowed_before,
 
         SUM(game_barrels_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_barrels_allowed_before,
 
         SUM(game_batted_balls_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_batted_balls_allowed_before,
 
         SUM(game_line_drives_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_line_drives_allowed_before,
 
         SUM(game_ground_balls_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_ground_balls_allowed_before,
 
         SUM(game_fly_balls_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_fly_balls_allowed_before,
 
         SUM(game_popups_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_popups_allowed_before,
 
         SUM(game_pitches_tracked) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_pitches_tracked_before,
 
         SUM(game_swings_against) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_swings_against_before,
 
         SUM(game_whiffs_induced) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_whiffs_induced_before,
 
         SUM(game_out_of_zone_pitches) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_out_of_zone_pitches_before,
 
         SUM(game_chases_induced) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_chases_induced_before,
 
         AVG(game_xba_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_xba_allowed_before,
 
         AVG(game_xslg_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_xslg_allowed_before,
 
         AVG(game_xwoba_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_xwoba_allowed_before,
 
         AVG(game_avg_exit_velocity_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_avg_exit_velocity_allowed_before,
 
         AVG(game_avg_launch_angle_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_avg_launch_angle_allowed_before,
 
         AVG(pitches_thrown::numeric) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
         ) AS last_3_games_pitches_avg,
 
         AVG(batters_faced::numeric) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
         ) AS last_3_games_batters_faced_avg,
 
         AVG(strikeouts::numeric) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
         ) AS last_3_games_strikeouts_avg,
 
         AVG(walks_allowed::numeric) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
         ) AS last_3_games_walks_allowed_avg,
 
         AVG(hits_allowed::numeric) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
         ) AS last_3_games_hits_allowed_avg,
 
         AVG(strikeouts::numeric) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING
         ) AS last_5_games_strikeouts_avg,
 
         AVG(had_5_plus_strikeouts::numeric) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING
         ) AS last_5_games_5_plus_k_rate,
 
         AVG(game_xba_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
         ) AS last_3_games_xba_allowed,
 
         AVG(game_xslg_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
         ) AS last_3_games_xslg_allowed,
 
         AVG(game_xwoba_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
         ) AS last_3_games_xwoba_allowed,
 
         CASE
             WHEN SUM(game_batted_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             ) > 0
             THEN SUM(game_hard_hit_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )::numeric / SUM(game_batted_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )
@@ -407,16 +408,16 @@ rolling AS (
 
         CASE
             WHEN SUM(game_batted_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             ) > 0
             THEN SUM(game_barrels_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )::numeric / SUM(game_batted_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )
@@ -425,16 +426,16 @@ rolling AS (
 
         CASE
             WHEN SUM(game_batted_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             ) > 0
             THEN SUM(game_line_drives_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )::numeric / SUM(game_batted_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )
@@ -443,16 +444,16 @@ rolling AS (
 
         CASE
             WHEN SUM(game_batted_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             ) > 0
             THEN SUM(game_ground_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )::numeric / SUM(game_batted_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )
@@ -461,16 +462,16 @@ rolling AS (
 
         CASE
             WHEN SUM(game_batted_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             ) > 0
             THEN SUM(game_fly_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )::numeric / SUM(game_batted_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )
@@ -479,16 +480,16 @@ rolling AS (
 
         CASE
             WHEN SUM(game_batted_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             ) > 0
             THEN SUM(game_popups_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )::numeric / SUM(game_batted_balls_allowed) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )
@@ -497,16 +498,16 @@ rolling AS (
 
         CASE
             WHEN SUM(game_out_of_zone_pitches) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             ) > 0
             THEN SUM(game_chases_induced) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )::numeric / SUM(game_out_of_zone_pitches) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )
@@ -515,16 +516,16 @@ rolling AS (
 
         CASE
             WHEN SUM(game_pitches_tracked) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             ) > 0
             THEN SUM(game_swings_against) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )::numeric / SUM(game_pitches_tracked) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )
@@ -533,16 +534,16 @@ rolling AS (
 
         CASE
             WHEN SUM(game_swings_against) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             ) > 0
             THEN SUM(game_whiffs_induced) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )::numeric / SUM(game_swings_against) OVER (
-                PARTITION BY player_id
+                PARTITION BY player_id, season_year
                 ORDER BY game_date, game_pk
                 ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
             )
@@ -550,13 +551,13 @@ rolling AS (
         END AS last_3_games_whiff_rate_allowed,
 
         AVG(game_avg_exit_velocity_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
         ) AS last_3_games_avg_exit_velocity_allowed,
 
         AVG(game_avg_launch_angle_allowed) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
         ) AS last_3_games_avg_launch_angle_allowed,
@@ -569,7 +570,7 @@ rolling AS (
                 ELSE NULL
             END
         ) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
         ) AS last_3_games_babip_allowed,
@@ -582,7 +583,7 @@ rolling AS (
                 ELSE NULL
             END
         ) OVER (
-            PARTITION BY player_id
+            PARTITION BY player_id, season_year
             ORDER BY game_date, game_pk
             ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING
         ) AS last_5_games_babip_allowed

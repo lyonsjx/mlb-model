@@ -335,7 +335,7 @@ export default function PickDetailDrawer({
             <MetricTile
               label="xwOBA Gap"
               value={formatSignedDecimal(wobaGap)}
-              detail={wobaGap === null ? 'pending' : wobaGap >= 0 ? 'positive' : 'negative'}
+              detail={wobaGap === null ? 'pending' : wobaGap >= 0 ? 'underachieving' : 'overachieving'}
               tone={wobaGap === null ? undefined : wobaGap >= 0 ? 'positive' : 'negative'}
             />
           </div>

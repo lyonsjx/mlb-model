@@ -1,7 +1,7 @@
 
 
-import { useEffect, useState } from 'react'
-import { Activity, BarChart3, RotateCcw, ShieldCheck, Table2, Target } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Activity, BarChart3, MoreHorizontal, RotateCcw, ShieldCheck, Table2, Target } from 'lucide-react'
 import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
 import PickDetailDrawer from '../components/PickDetailDrawer'
@@ -32,6 +32,20 @@ function rowKey(pick: PickRow) {
     pick.opponent,
     pick.sportsbook,
     pick.american_odds,
+    pick.market,
+    pick.line,
+  ]
+    .filter((part) => part !== undefined && part !== null && part !== '')
+    .join('|')
+}
+
+function rowRefreshKey(pick: PickRow) {
+  return [
+    pick.game_date,
+    pick.batter_id || pick.batter_name,
+    pick.team,
+    pick.opponent,
+    pick.sportsbook,
     pick.market,
     pick.line,
   ]
@@ -88,7 +102,7 @@ export default function RecommendedPicksPage({
   const [activePickTab, setActivePickTab] = useState<'recommended' | 'watchlist' | 'radar' | 'all'>('recommended')
   const [toast, setToast] = useState<ToastMessage | null>(null)
 
-  const allPickRows = [...picks, ...watchlistPicks, ...radarBetPicks]
+  const allPickRows = useMemo(() => [...picks, ...watchlistPicks, ...radarBetPicks], [picks, watchlistPicks, radarBetPicks])
   const teamOptions = Array.from(new Set(allPickRows.map((pick) => pick.team).filter(Boolean))).sort()
   const sportsbookOptions = Array.from(new Set(allPickRows.map((pick) => pick.sportsbook).filter(Boolean))).sort()
 
@@ -174,6 +188,14 @@ export default function RecommendedPicksPage({
     setMinProbability(0)
     setMaxImpliedProbability(null)
   }, [preferences])
+
+  useEffect(() => {
+    if (!selectedPick) return
+
+    const latestPick = allPickRows.find((pick) => rowRefreshKey(pick) === rowRefreshKey(selectedPick))
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelectedPick(latestPick ?? null)
+  }, [allPickRows, selectedPick])
 
   const strategyLabel = preferences?.strategy_mode
     ? preferences.strategy_mode.charAt(0).toUpperCase() + preferences.strategy_mode.slice(1)
@@ -378,14 +400,16 @@ export default function RecommendedPicksPage({
 
                     <div className="pick-board-actions">
                       <button
-                        className="secondary-button compact-button"
+                        aria-label={`Open pick details for ${pick.batter_name}`}
+                        className="secondary-button compact-button icon-button row-action-button"
                         onClick={(event) => {
                           event.stopPropagation()
                           setSelectedPick(pick)
                         }}
+                        title="Details"
                         type="button"
                       >
-                        Details
+                        <MoreHorizontal size={17} />
                       </button>
                       {tierLabel(pick).toLowerCase().includes('recommended') ? (
                         <button
