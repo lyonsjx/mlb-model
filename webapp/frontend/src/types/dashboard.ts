@@ -17,6 +17,15 @@ export type PickRow = {
   raw_hit_probability_pct?: number
   raw_model_edge_pct?: number
   model_edge_pct?: number
+  segment_calibrated_probability_pct?: number | null
+  segment_calibrated_edge_pct?: number | null
+  segment_calibration_adjustment_pct?: number | null
+  segment_calibration_scope?: string | null
+  segment_calibration_sample_size?: number | null
+  segment_actual_hit_rate_pct?: number | null
+  lineup_bucket?: string | null
+  probability_bucket?: string | null
+  data_quality_bucket?: string | null
   data_quality_flag?: string
   event_matchup_matches_prediction?: boolean | string
   available_books_count?: number
@@ -159,6 +168,15 @@ export type PickRadarRow = {
   raw_hit_probability_pct?: number
   raw_model_edge_pct?: number
   model_edge_pct?: number
+  segment_calibrated_probability_pct?: number | null
+  segment_calibrated_edge_pct?: number | null
+  segment_calibration_adjustment_pct?: number | null
+  segment_calibration_scope?: string | null
+  segment_calibration_sample_size?: number | null
+  segment_actual_hit_rate_pct?: number | null
+  lineup_bucket?: string | null
+  probability_bucket?: string | null
+  data_quality_bucket?: string | null
   data_quality_flag?: string
   event_matchup_matches_prediction?: boolean | string
   available_books_count?: number

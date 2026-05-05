@@ -48,6 +48,13 @@ function formatSignedDecimal(value?: number | string | null) {
   return `${numeric > 0 ? '+' : numeric < 0 ? '-' : ''}${formatted}`
 }
 
+function formatSignedPercent(value?: number | string | null) {
+  const numeric = numericValue(value)
+  if (numeric === null) return 'N/A'
+  const prefix = numeric > 0 ? '+' : ''
+  return `${prefix}${numeric.toFixed(1)}%`
+}
+
 function formatRate(value?: number | string | null) {
   const numeric = numericValue(value)
   if (numeric === null) return 'N/A'
@@ -72,6 +79,27 @@ function lineupContext(order?: number | null) {
   if (order <= 3) return 'Top of order'
   if (order <= 6) return 'Middle of order'
   return 'Lower order'
+}
+
+function formatSegmentValue(value?: string | null) {
+  if (!value) return 'Unknown'
+  const labels: Record<string, string> = {
+    top_1_3: 'Top 1-3',
+    middle_4_6: 'Middle 4-6',
+    bottom_7_9: 'Bottom 7-9',
+    complete: 'Complete data',
+    incomplete: 'Incomplete data',
+    unknown: 'Unknown',
+  }
+  return labels[value] ?? value.replace(/_/g, ' ')
+}
+
+function formatCalibrationScope(value?: string | null) {
+  if (!value || value === 'global') return 'Overall history'
+  return value
+    .split('+')
+    .map((part) => part.replace(/_/g, ' '))
+    .join(' + ')
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -196,6 +224,8 @@ export default function PickDetailDrawer({
   const contactScore = evidenceWidth(numericValue(pick.batter_last_7_games_hard_hit_rate) !== null ? Number(pick.batter_last_7_games_hard_hit_rate) * 100 : null)
   const pitcherScore = pitcherDataScore(pick.data_quality_flag)
   const priceScore = evidenceWidth((pick.model_edge_pct ?? 0) > 0 ? 45 + (pick.model_edge_pct ?? 0) * 4 : 18, 18)
+  const segmentAdjustment = numericValue(pick.segment_calibration_adjustment_pct)
+  const hasSegmentCalibration = numericValue(pick.segment_calibrated_probability_pct) !== null
   const matchupText = [
     pick.matchup_batter_stand ? `${pick.matchup_batter_stand}HB` : null,
     pick.opposing_starting_pitcher_throws ? `vs ${pick.opposing_starting_pitcher_throws}HP` : null,
@@ -244,6 +274,46 @@ export default function PickDetailDrawer({
           />
           <MetricTile label="Lineup" value={battingOrderValue ? `${battingOrderValue}` : 'N/A'} detail={lineupContext(battingOrderValue)} />
         </section>
+
+        {hasSegmentCalibration ? (
+          <section className="pick-evidence-section">
+            <div className="pick-evidence-section-title">
+              <h3>Segment Calibration</h3>
+              <span className={segmentAdjustment !== null && segmentAdjustment >= 0 ? 'status-badge ok' : 'status-badge warn'}>
+                {formatSignedPercent(segmentAdjustment)} adjustment
+              </span>
+            </div>
+            <div className="pick-evidence-grid pick-evidence-grid-four">
+              <MetricTile label="Segment Prob" value={formatPercent(pick.segment_calibrated_probability_pct)} detail="historical fit" />
+              <MetricTile
+                label="Segment Edge"
+                value={formatSignedPercent(pick.segment_calibrated_edge_pct)}
+                detail="vs market"
+                tone={(pick.segment_calibrated_edge_pct ?? 0) >= 0 ? 'positive' : 'negative'}
+              />
+              <MetricTile label="Actual Rate" value={formatPercent(pick.segment_actual_hit_rate_pct)} detail="past results" />
+              <MetricTile label="Sample" value={pick.segment_calibration_sample_size ? String(Math.round(Number(pick.segment_calibration_sample_size))) : 'N/A'} detail="matched rows" />
+            </div>
+            <div className="pick-context-grid compact-context-grid">
+              <div>
+                <span>Scope</span>
+                <strong>{formatCalibrationScope(pick.segment_calibration_scope)}</strong>
+              </div>
+              <div>
+                <span>Lineup segment</span>
+                <strong>{formatSegmentValue(pick.lineup_bucket)}</strong>
+              </div>
+              <div>
+                <span>Probability band</span>
+                <strong>{pick.probability_bucket ?? 'Unknown'}</strong>
+              </div>
+              <div>
+                <span>Data segment</span>
+                <strong>{formatSegmentValue(pick.data_quality_bucket)}</strong>
+              </div>
+            </div>
+          </section>
+        ) : null}
 
         <section className="pick-evidence-section">
           <div className="pick-evidence-section-title">

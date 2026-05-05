@@ -10,6 +10,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 from backend.project_paths import MODEL_MARKET_BLEND_MODEL_WEIGHT, PROJECT_ROOT, REPORTS_PATH
 from scripts.model_feature_engineering import EXPECTED_STAT_DELTA_FEATURES
 from scripts.odds_quality import add_odds_quality_flags
+from scripts.segment_calibration import apply_segment_calibration
 
 project_root = PROJECT_ROOT
 
@@ -165,6 +166,15 @@ OUTPUT_COLUMNS = [
     "raw_hit_probability_pct",
     "raw_model_edge_pct",
     "model_edge_pct",
+    "segment_calibrated_probability_pct",
+    "segment_calibrated_edge_pct",
+    "segment_calibration_adjustment_pct",
+    "segment_calibration_scope",
+    "segment_calibration_sample_size",
+    "segment_actual_hit_rate_pct",
+    "lineup_bucket",
+    "probability_bucket",
+    "data_quality_bucket",
     "data_quality_flag",
     "missing_batter_features",
     "missing_pitcher_features",
@@ -537,6 +547,12 @@ def add_odds_to_predictions(prediction_date, odds_file):
         joined_df["missing_pitcher_features"] & joined_df["missing_pitcher_split_features"],
         "data_quality_flag",
     ] = "missing_pitcher_history_and_split"
+
+    joined_df = apply_segment_calibration(joined_df)
+    joined_df["segment_calibrated_edge_pct"] = (
+        joined_df["segment_calibrated_probability_pct"]
+        - joined_df["sportsbook_implied_probability_pct"]
+    ).round(1)
 
     available_output_columns = [column for column in OUTPUT_COLUMNS if column in joined_df.columns]
     missing_output_columns = [column for column in OUTPUT_COLUMNS if column not in joined_df.columns]

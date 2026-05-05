@@ -2007,6 +2007,10 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+.compact-context-grid {
+  margin-top: 9px;
+}
+
 .bet-story-drawer {
   background:
     linear-gradient(180deg, #ffffff 0%, #fbfdff 100%),
