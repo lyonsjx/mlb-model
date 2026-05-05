@@ -49,6 +49,8 @@ ARTIFACTS = [
     ("pa_adjusted_model_backtest_csv", "csv", REPORTS_PATH / "plate_appearance_adjusted_model_backtest.csv"),
     ("model_family_comparison_md", "markdown", REPORTS_PATH / "latest_batter_hit_model_family_comparison.md"),
     ("model_family_comparison_csv", "csv", REPORTS_PATH / "batter_hit_model_family_comparison.csv"),
+    ("lineup_bucket_model_comparison_md", "markdown", REPORTS_PATH / "latest_lineup_bucket_model_comparison.md"),
+    ("lineup_bucket_model_comparison_csv", "csv", REPORTS_PATH / "lineup_bucket_model_comparison.csv"),
     ("feature_audit_md", "markdown", REPORTS_PATH / "latest_batter_hit_feature_audit.md"),
     ("feature_audit_csv", "csv", REPORTS_PATH / "batter_hit_feature_audit.csv"),
     ("closing_line_value_md", "markdown", REPORTS_PATH / "latest_closing_line_value.md"),

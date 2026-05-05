@@ -24,6 +24,7 @@ export default function ReportsPage() {
     { key: 'weekly-model-retrain', label: 'Weekly Model Retrain' },
     { key: 'pa-adjusted-model', label: 'PA-Adjusted Model' },
     { key: 'model-family-comparison', label: 'Model Family Comparison' },
+    { key: 'lineup-bucket-models', label: 'Lineup Bucket Models' },
     { key: 'feature-audit', label: 'Feature Audit' },
     { key: 'closing-line-value', label: 'Closing Line Value' },
   ]

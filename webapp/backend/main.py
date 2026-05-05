@@ -96,6 +96,8 @@ LATEST_FILES = {
     "pa_adjusted_model_backtest_csv": REPORTS_PATH / "plate_appearance_adjusted_model_backtest.csv",
     "model_family_comparison_md": REPORTS_PATH / "latest_batter_hit_model_family_comparison.md",
     "model_family_comparison_csv": REPORTS_PATH / "batter_hit_model_family_comparison.csv",
+    "lineup_bucket_model_comparison_md": REPORTS_PATH / "latest_lineup_bucket_model_comparison.md",
+    "lineup_bucket_model_comparison_csv": REPORTS_PATH / "lineup_bucket_model_comparison.csv",
     "feature_audit_md": REPORTS_PATH / "latest_batter_hit_feature_audit.md",
     "feature_audit_csv": REPORTS_PATH / "batter_hit_feature_audit.csv",
     "closing_line_value_md": REPORTS_PATH / "latest_closing_line_value.md",
@@ -139,6 +141,8 @@ ARTIFACT_KEYS_BY_PATH = {
     str(LATEST_FILES["pa_adjusted_model_backtest_csv"]): "pa_adjusted_model_backtest_csv",
     str(LATEST_FILES["model_family_comparison_md"]): "model_family_comparison_md",
     str(LATEST_FILES["model_family_comparison_csv"]): "model_family_comparison_csv",
+    str(LATEST_FILES["lineup_bucket_model_comparison_md"]): "lineup_bucket_model_comparison_md",
+    str(LATEST_FILES["lineup_bucket_model_comparison_csv"]): "lineup_bucket_model_comparison_csv",
     str(LATEST_FILES["feature_audit_md"]): "feature_audit_md",
     str(LATEST_FILES["feature_audit_csv"]): "feature_audit_csv",
     str(LATEST_FILES["closing_line_value_md"]): "closing_line_value_md",
@@ -4904,6 +4908,7 @@ def report_markdown(report_name: str):
         "weekly-model-retrain": LATEST_FILES["weekly_model_retrain_md"],
         "pa-adjusted-model": LATEST_FILES["pa_adjusted_model_backtest_md"],
         "model-family-comparison": LATEST_FILES["model_family_comparison_md"],
+        "lineup-bucket-models": LATEST_FILES["lineup_bucket_model_comparison_md"],
         "feature-audit": LATEST_FILES["feature_audit_md"],
         "closing-line-value": LATEST_FILES["closing_line_value_md"],
     }
@@ -4916,6 +4921,7 @@ def report_markdown(report_name: str):
         "odds-quality-timing": ".venv/bin/python scripts/create_odds_quality_timing_report.py --include-live-odds",
         "pa-adjusted-model": ".venv/bin/python scripts/backtest_plate_appearance_adjusted_model.py",
         "model-family-comparison": ".venv/bin/python scripts/compare_batter_hit_model_families.py",
+        "lineup-bucket-models": ".venv/bin/python scripts/compare_lineup_bucket_models.py",
         "feature-audit": ".venv/bin/python scripts/create_batter_hit_feature_audit.py --max-permutation-rows 1000",
         "closing-line-value": ".venv/bin/python scripts/create_closing_line_value_report.py",
     }
