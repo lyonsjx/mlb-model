@@ -25,6 +25,7 @@ sys.path.append(str(PROJECT_ROOT))
 
 from backend.db import engine
 from scripts.model_feature_engineering import (
+    add_expected_stat_delta_features,
     add_park_weather_interaction_features,
     direct_database_feature_columns,
 )
@@ -139,6 +140,7 @@ def load_matchup_rows(feature_columns: list[str]) -> pd.DataFrame:
     rows["join_team"] = rows["team"].apply(normalize_team)
     rows["join_opponent"] = rows["opponent"].apply(normalize_team)
     rows["target_had_hit"] = pd.to_numeric(rows["target_had_hit"], errors="coerce")
+    rows = add_expected_stat_delta_features(rows)
     rows = add_park_weather_interaction_features(rows)
     return rows.dropna(subset=["game_date", "target_had_hit"]).copy()
 

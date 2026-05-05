@@ -2827,6 +2827,21 @@ PICK_EVIDENCE_COLUMNS = [
     "pitcher_split_barrel_rate_allowed_before",
     "pitcher_split_avg_exit_velocity_allowed_before",
     "pitcher_split_avg_launch_angle_allowed_before",
+    "expected_delta_batter_season_xba_minus_avg",
+    "expected_delta_batter_season_xslg_minus_slg",
+    "expected_delta_batter_season_xwoba_minus_woba",
+    "expected_delta_batter_split_xba_minus_avg",
+    "expected_delta_batter_split_xslg_minus_slg",
+    "expected_delta_batter_split_xwoba_minus_woba",
+    "expected_delta_pitcher_season_xba_allowed_minus_avg",
+    "expected_delta_pitcher_season_xslg_allowed_minus_slg",
+    "expected_delta_pitcher_season_xwoba_allowed_minus_woba",
+    "expected_delta_pitcher_split_xba_allowed_minus_avg",
+    "expected_delta_pitcher_split_xslg_allowed_minus_slg",
+    "expected_delta_pitcher_split_xwoba_allowed_minus_woba",
+    "expected_delta_batter_positive_regression_index",
+    "expected_delta_pitcher_contact_regression_index",
+    "expected_delta_matchup_regression_pressure",
 ]
 
 

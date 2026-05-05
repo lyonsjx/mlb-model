@@ -3,8 +3,11 @@ import unittest
 import pandas as pd
 
 from scripts.model_feature_engineering import (
+    EXPECTED_STAT_DELTA_FEATURES,
     PARK_WEATHER_INTERACTION_FEATURES,
+    add_expected_stat_delta_features,
     add_park_weather_interaction_features,
+    direct_database_feature_columns,
 )
 
 
@@ -44,6 +47,46 @@ class ModelFeatureEngineeringTest(unittest.TestCase):
         self.assertEqual(output.iloc[0]["park_weather_pull_side_line_ft"], 302)
         self.assertEqual(output.iloc[0]["park_weather_pull_side_shortness_ft"], 28)
         self.assertGreater(output.iloc[0]["park_weather_wind_out_x_air_contact"], 0)
+
+    def test_add_expected_stat_delta_features_creates_regression_signals(self):
+        df = pd.DataFrame(
+            [
+                {
+                    "batter_season_at_bats_before": 100,
+                    "batter_season_hits_before": 20,
+                    "batter_season_total_bases_before": 35,
+                    "batter_season_woba_before": 0.290,
+                    "batter_season_xba_before": 0.260,
+                    "batter_season_xslg_before": 0.430,
+                    "batter_season_xwoba_before": 0.340,
+                    "opp_pitcher_season_at_bats_against_before": 100,
+                    "opp_pitcher_season_hits_allowed_before": 22,
+                    "opp_pitcher_season_total_bases_allowed_before": 38,
+                    "opp_pitcher_season_woba_allowed_before": 0.300,
+                    "opp_pitcher_season_xba_allowed_before": 0.280,
+                    "opp_pitcher_season_xslg_allowed_before": 0.460,
+                    "opp_pitcher_season_xwoba_allowed_before": 0.360,
+                }
+            ]
+        )
+
+        output = add_expected_stat_delta_features(df)
+
+        for column in EXPECTED_STAT_DELTA_FEATURES:
+            self.assertIn(column, output.columns)
+
+        self.assertAlmostEqual(output.iloc[0]["expected_delta_batter_season_xba_minus_avg"], 0.060)
+        self.assertAlmostEqual(output.iloc[0]["expected_delta_batter_season_xslg_minus_slg"], 0.080)
+        self.assertAlmostEqual(output.iloc[0]["expected_delta_batter_season_xwoba_minus_woba"], 0.050)
+        self.assertAlmostEqual(output.iloc[0]["expected_delta_pitcher_season_xba_allowed_minus_avg"], 0.060)
+        self.assertGreater(output.iloc[0]["expected_delta_matchup_regression_pressure"], 0)
+
+    def test_direct_database_feature_columns_maps_expected_delta_sources(self):
+        columns = direct_database_feature_columns(["expected_delta_batter_season_xwoba_minus_woba"])
+
+        self.assertNotIn("expected_delta_batter_season_xwoba_minus_woba", columns)
+        self.assertIn("batter_season_xwoba_before", columns)
+        self.assertIn("batter_season_woba_before", columns)
 
 
 if __name__ == "__main__":

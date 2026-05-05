@@ -14,7 +14,11 @@ project_root = Path(__file__).resolve().parents[1]
 sys.path.append(str(project_root))
 
 from backend.db import engine
-from scripts.model_feature_engineering import add_park_weather_interaction_features
+from scripts.model_feature_engineering import (
+    EXPECTED_STAT_DELTA_FEATURES,
+    add_expected_stat_delta_features,
+    add_park_weather_interaction_features,
+)
 
 
 model_path = project_root / "models" / "batter_hit_combined_matchup_logistic_regression.joblib"
@@ -115,6 +119,7 @@ REPORT_COLUMNS = [
     "batter_split_avg_exit_velocity_before",
     "batter_split_avg_launch_angle_before",
     "pitcher_split_avg_launch_angle_allowed_before",
+    *EXPECTED_STAT_DELTA_FEATURES,
 ]
 
 
@@ -530,6 +535,7 @@ def predict_batter_hit_probabilities(prediction_date):
         )
         return
 
+    df = add_expected_stat_delta_features(df)
     df = add_park_weather_interaction_features(df)
 
     missing_columns = [column for column in feature_columns if column not in df.columns]

@@ -8,6 +8,7 @@ import pandas as pd
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from backend.project_paths import MODEL_MARKET_BLEND_MODEL_WEIGHT, PROJECT_ROOT, REPORTS_PATH
+from scripts.model_feature_engineering import EXPECTED_STAT_DELTA_FEATURES
 from scripts.odds_quality import add_odds_quality_flags
 
 project_root = PROJECT_ROOT
@@ -224,6 +225,7 @@ OUTPUT_COLUMNS = [
     "pitcher_split_barrel_rate_allowed_before",
     "pitcher_split_avg_exit_velocity_allowed_before",
     "pitcher_split_avg_launch_angle_allowed_before",
+    *EXPECTED_STAT_DELTA_FEATURES,
 ]
 
 

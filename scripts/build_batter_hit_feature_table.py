@@ -12,6 +12,7 @@ sys.path.append(str(PROJECT_ROOT))
 
 from scripts.model_feature_engineering import (
     PARK_WEATHER_CONTEXT_COLUMNS,
+    add_expected_stat_delta_features,
     add_park_weather_interaction_features,
 )
 
@@ -764,6 +765,7 @@ def build_feature_table(input_path: Path, include_history: bool, input_glob: str
     feature_df = add_pitcher_features(feature_df)
     feature_df = add_matchup_interaction_features(feature_df)
     feature_df = add_context_features(feature_df)
+    feature_df = add_expected_stat_delta_features(feature_df)
     feature_df = add_park_weather_interaction_features(feature_df)
     feature_df = drop_non_baseball_columns(feature_df)
     feature_df = select_output_columns(feature_df)

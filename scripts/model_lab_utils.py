@@ -33,6 +33,7 @@ from scripts.backtest_historical_sgo_model_market import (
     score_matchup_rows,
 )
 from scripts.model_feature_engineering import (
+    add_expected_stat_delta_features,
     add_park_weather_interaction_features,
     direct_database_feature_columns,
 )
@@ -298,6 +299,7 @@ def load_training_rows(feature_columns: Iterable[str] | None = None, start_date:
     if "batting_order" not in df.columns and "actual_batting_order" in df.columns:
         df["batting_order"] = df["actual_batting_order"]
 
+    df = add_expected_stat_delta_features(df)
     df = add_park_weather_interaction_features(df)
     df["game_date"] = pd.to_datetime(df["game_date"], errors="coerce")
     df["target_had_hit"] = pd.to_numeric(df["target_had_hit"], errors="coerce")

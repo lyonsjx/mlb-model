@@ -59,6 +59,7 @@ PARK_WEATHER_INTERACTION_FEATURES = [
 ]
 
 PARK_WEATHER_ENGINEERED_PREFIX = "park_weather_"
+EXPECTED_STAT_DELTA_PREFIX = "expected_delta_"
 
 PARK_WEATHER_SOURCE_FEATURE_COLUMNS = [
     *PARK_WEATHER_CONTEXT_COLUMNS,
@@ -92,6 +93,59 @@ PARK_WEATHER_SOURCE_FEATURE_COLUMNS = [
     "opp_pitcher_season_hard_hit_rate_allowed_before",
 ]
 
+EXPECTED_STAT_DELTA_FEATURES = [
+    "expected_delta_batter_season_xba_minus_avg",
+    "expected_delta_batter_season_xslg_minus_slg",
+    "expected_delta_batter_season_xwoba_minus_woba",
+    "expected_delta_batter_split_xba_minus_avg",
+    "expected_delta_batter_split_xslg_minus_slg",
+    "expected_delta_batter_split_xwoba_minus_woba",
+    "expected_delta_pitcher_season_xba_allowed_minus_avg",
+    "expected_delta_pitcher_season_xslg_allowed_minus_slg",
+    "expected_delta_pitcher_season_xwoba_allowed_minus_woba",
+    "expected_delta_pitcher_split_xba_allowed_minus_avg",
+    "expected_delta_pitcher_split_xslg_allowed_minus_slg",
+    "expected_delta_pitcher_split_xwoba_allowed_minus_woba",
+    "expected_delta_batter_positive_regression_index",
+    "expected_delta_pitcher_contact_regression_index",
+    "expected_delta_matchup_regression_pressure",
+]
+
+EXPECTED_STAT_DELTA_SOURCE_FEATURE_COLUMNS = [
+    "batter_season_at_bats_before",
+    "batter_season_hits_before",
+    "batter_season_total_bases_before",
+    "batter_season_batting_avg_before",
+    "batter_season_woba_before",
+    "batter_season_xba_before",
+    "batter_season_xslg_before",
+    "batter_season_xwoba_before",
+    "batter_split_at_bats_before",
+    "batter_split_hits_before",
+    "batter_split_total_bases_before",
+    "batter_split_batting_avg_before",
+    "batter_split_woba_before",
+    "batter_split_xba_before",
+    "batter_split_xslg_before",
+    "batter_split_xwoba_before",
+    "opp_pitcher_season_at_bats_against_before",
+    "opp_pitcher_season_hits_allowed_before",
+    "opp_pitcher_season_total_bases_allowed_before",
+    "opp_pitcher_season_batting_avg_allowed_before",
+    "opp_pitcher_season_woba_allowed_before",
+    "opp_pitcher_season_xba_allowed_before",
+    "opp_pitcher_season_xslg_allowed_before",
+    "opp_pitcher_season_xwoba_allowed_before",
+    "pitcher_split_at_bats_against_before",
+    "pitcher_split_hits_allowed_before",
+    "pitcher_split_total_bases_allowed_before",
+    "pitcher_split_batting_avg_allowed_before",
+    "pitcher_split_woba_allowed_before",
+    "pitcher_split_xba_allowed_before",
+    "pitcher_split_xslg_allowed_before",
+    "pitcher_split_xwoba_allowed_before",
+]
+
 
 def direct_database_feature_columns(feature_columns: list[str]) -> list[str]:
     """
@@ -108,10 +162,18 @@ def direct_database_feature_columns(feature_columns: list[str]) -> list[str]:
     if has_engineered_park_weather:
         requested = list(dict.fromkeys([*requested, *PARK_WEATHER_SOURCE_FEATURE_COLUMNS]))
 
+    has_expected_stat_delta = any(
+        column.startswith(EXPECTED_STAT_DELTA_PREFIX)
+        for column in requested
+    )
+    if has_expected_stat_delta:
+        requested = list(dict.fromkeys([*requested, *EXPECTED_STAT_DELTA_SOURCE_FEATURE_COLUMNS]))
+
     return [
         column
         for column in requested
         if not column.startswith(PARK_WEATHER_ENGINEERED_PREFIX)
+        and not column.startswith(EXPECTED_STAT_DELTA_PREFIX)
     ]
 
 
@@ -138,6 +200,154 @@ def _string_lower(df: pd.DataFrame, column: str) -> pd.Series:
 
 def _flag_from_string(df: pd.DataFrame, column: str, pattern: str) -> pd.Series:
     return _string_lower(df, column).str.contains(pattern, regex=True).astype(float)
+
+
+def _safe_divide(numerator: pd.Series, denominator: pd.Series) -> pd.Series:
+    numerator = pd.to_numeric(numerator, errors="coerce")
+    denominator = pd.to_numeric(denominator, errors="coerce")
+    return numerator.where(denominator > 0) / denominator.where(denominator > 0)
+
+
+def _rate_or_fallback(df: pd.DataFrame, numerator_col: str, denominator_col: str, fallback_col: str) -> pd.Series:
+    computed_rate = _safe_divide(_numeric(df, numerator_col), _numeric(df, denominator_col))
+    return computed_rate.combine_first(_numeric(df, fallback_col))
+
+
+def _positive_part(value: pd.Series) -> pd.Series:
+    return pd.to_numeric(value, errors="coerce").clip(lower=0)
+
+
+def add_expected_stat_delta_features(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Adds expected-minus-actual deltas that capture possible regression pressure.
+
+    Positive batter deltas mean the hitter's expected contact quality is better than the
+    actual results so far. Positive pitcher deltas mean the pitcher has allowed more
+    expected damage than actual damage, which can be a vulnerability signal.
+    """
+    working = df.copy()
+
+    batter_season_avg = _rate_or_fallback(
+        working,
+        "batter_season_hits_before",
+        "batter_season_at_bats_before",
+        "batter_season_batting_avg_before",
+    )
+    batter_season_slg = _safe_divide(
+        _numeric(working, "batter_season_total_bases_before"),
+        _numeric(working, "batter_season_at_bats_before"),
+    )
+    batter_split_avg = _rate_or_fallback(
+        working,
+        "batter_split_hits_before",
+        "batter_split_at_bats_before",
+        "batter_split_batting_avg_before",
+    )
+    batter_split_slg = _safe_divide(
+        _numeric(working, "batter_split_total_bases_before"),
+        _numeric(working, "batter_split_at_bats_before"),
+    )
+
+    pitcher_season_avg_allowed = _rate_or_fallback(
+        working,
+        "opp_pitcher_season_hits_allowed_before",
+        "opp_pitcher_season_at_bats_against_before",
+        "opp_pitcher_season_batting_avg_allowed_before",
+    )
+    pitcher_season_slg_allowed = _safe_divide(
+        _numeric(working, "opp_pitcher_season_total_bases_allowed_before"),
+        _numeric(working, "opp_pitcher_season_at_bats_against_before"),
+    )
+    pitcher_split_avg_allowed = _rate_or_fallback(
+        working,
+        "pitcher_split_hits_allowed_before",
+        "pitcher_split_at_bats_against_before",
+        "pitcher_split_batting_avg_allowed_before",
+    )
+    pitcher_split_slg_allowed = _safe_divide(
+        _numeric(working, "pitcher_split_total_bases_allowed_before"),
+        _numeric(working, "pitcher_split_at_bats_against_before"),
+    )
+
+    working["expected_delta_batter_season_xba_minus_avg"] = (
+        _numeric(working, "batter_season_xba_before") - batter_season_avg
+    )
+    working["expected_delta_batter_season_xslg_minus_slg"] = (
+        _numeric(working, "batter_season_xslg_before") - batter_season_slg
+    )
+    working["expected_delta_batter_season_xwoba_minus_woba"] = (
+        _numeric(working, "batter_season_xwoba_before") - _numeric(working, "batter_season_woba_before")
+    )
+    working["expected_delta_batter_split_xba_minus_avg"] = (
+        _numeric(working, "batter_split_xba_before") - batter_split_avg
+    )
+    working["expected_delta_batter_split_xslg_minus_slg"] = (
+        _numeric(working, "batter_split_xslg_before") - batter_split_slg
+    )
+    working["expected_delta_batter_split_xwoba_minus_woba"] = (
+        _numeric(working, "batter_split_xwoba_before") - _numeric(working, "batter_split_woba_before")
+    )
+
+    working["expected_delta_pitcher_season_xba_allowed_minus_avg"] = (
+        _numeric(working, "opp_pitcher_season_xba_allowed_before") - pitcher_season_avg_allowed
+    )
+    working["expected_delta_pitcher_season_xslg_allowed_minus_slg"] = (
+        _numeric(working, "opp_pitcher_season_xslg_allowed_before") - pitcher_season_slg_allowed
+    )
+    working["expected_delta_pitcher_season_xwoba_allowed_minus_woba"] = (
+        _numeric(working, "opp_pitcher_season_xwoba_allowed_before") - _numeric(working, "opp_pitcher_season_woba_allowed_before")
+    )
+    working["expected_delta_pitcher_split_xba_allowed_minus_avg"] = (
+        _numeric(working, "pitcher_split_xba_allowed_before") - pitcher_split_avg_allowed
+    )
+    working["expected_delta_pitcher_split_xslg_allowed_minus_slg"] = (
+        _numeric(working, "pitcher_split_xslg_allowed_before") - pitcher_split_slg_allowed
+    )
+    working["expected_delta_pitcher_split_xwoba_allowed_minus_woba"] = (
+        _numeric(working, "pitcher_split_xwoba_allowed_before") - _numeric(working, "pitcher_split_woba_allowed_before")
+    )
+
+    batter_xba_gap = _first_available_numeric(
+        working,
+        ["expected_delta_batter_split_xba_minus_avg", "expected_delta_batter_season_xba_minus_avg"],
+    )
+    batter_xslg_gap = _first_available_numeric(
+        working,
+        ["expected_delta_batter_split_xslg_minus_slg", "expected_delta_batter_season_xslg_minus_slg"],
+    )
+    batter_xwoba_gap = _first_available_numeric(
+        working,
+        ["expected_delta_batter_split_xwoba_minus_woba", "expected_delta_batter_season_xwoba_minus_woba"],
+    )
+    pitcher_xba_gap = _first_available_numeric(
+        working,
+        ["expected_delta_pitcher_split_xba_allowed_minus_avg", "expected_delta_pitcher_season_xba_allowed_minus_avg"],
+    )
+    pitcher_xslg_gap = _first_available_numeric(
+        working,
+        ["expected_delta_pitcher_split_xslg_allowed_minus_slg", "expected_delta_pitcher_season_xslg_allowed_minus_slg"],
+    )
+    pitcher_xwoba_gap = _first_available_numeric(
+        working,
+        ["expected_delta_pitcher_split_xwoba_allowed_minus_woba", "expected_delta_pitcher_season_xwoba_allowed_minus_woba"],
+    )
+
+    working["expected_delta_batter_positive_regression_index"] = (
+        _positive_part(batter_xba_gap)
+        + _positive_part(batter_xwoba_gap)
+        + (0.35 * _positive_part(batter_xslg_gap))
+    )
+    working["expected_delta_pitcher_contact_regression_index"] = (
+        _positive_part(pitcher_xba_gap)
+        + _positive_part(pitcher_xwoba_gap)
+        + (0.35 * _positive_part(pitcher_xslg_gap))
+    )
+    working["expected_delta_matchup_regression_pressure"] = (
+        working["expected_delta_batter_positive_regression_index"]
+        + working["expected_delta_pitcher_contact_regression_index"]
+    )
+
+    return working
 
 
 def _ensure_roof_flags(df: pd.DataFrame) -> pd.DataFrame:

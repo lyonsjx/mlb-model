@@ -21,7 +21,9 @@ sys.path.append(str(project_root))
 from backend.db import engine
 from backend.model_artifacts import persist_production_model_artifact
 from scripts.model_feature_engineering import (
+    EXPECTED_STAT_DELTA_FEATURES,
     PARK_WEATHER_INTERACTION_FEATURES,
+    add_expected_stat_delta_features,
     add_park_weather_interaction_features,
 )
 
@@ -49,6 +51,11 @@ parser.add_argument(
     "--include-park-weather-interactions",
     action="store_true",
     help="Include experimental engineered park/weather interaction features in the trained model.",
+)
+parser.add_argument(
+    "--include-expected-stat-deltas",
+    action="store_true",
+    help="Include expected-minus-actual regression delta features in the trained model.",
 )
 args = parser.parse_args()
 
@@ -414,12 +421,17 @@ feature_columns = [
     "pitcher_split_avg_launch_angle_allowed_before",
 ]
 
+if args.include_expected_stat_deltas:
+    feature_columns.extend(EXPECTED_STAT_DELTA_FEATURES)
+
 if args.include_park_weather_interactions:
     feature_columns.extend(PARK_WEATHER_INTERACTION_FEATURES)
 
 target_column = "target_had_hit"
 
 df = df.sort_values(["game_date", "batter_id"]).reset_index(drop=True)
+if args.include_expected_stat_deltas:
+    df = add_expected_stat_delta_features(df)
 df = add_park_weather_interaction_features(df)
 
 X = df[feature_columns]
