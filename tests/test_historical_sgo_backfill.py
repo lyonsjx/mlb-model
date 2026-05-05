@@ -15,7 +15,10 @@ from scripts.backfill_sgo_historical_batter_hit_odds import (
 
 class HistoricalSgoBackfillTest(unittest.TestCase):
     def test_one_day_window(self):
-        self.assertEqual(one_day_window("2025-06-01"), ("2025-06-01", "2025-06-02"))
+        self.assertEqual(
+            one_day_window("2025-06-01"),
+            ("2025-06-01T04:00:00Z", "2025-06-02T04:00:00Z"),
+        )
 
     def test_parse_events_for_date_filters_to_requested_date(self):
         events = [
@@ -54,6 +57,38 @@ class HistoricalSgoBackfillTest(unittest.TestCase):
         self.assertEqual(len(odds_df), 1)
         self.assertEqual(odds_df.iloc[0]["batter_name"], "Test Hitter")
         self.assertEqual(odds_df.iloc[0]["team"], "TOR")
+
+    def test_parse_events_for_date_keeps_late_games_after_midnight_utc(self):
+        events = [
+            {
+                "eventID": "late-game",
+                "status": {"startsAt": "2026-05-05T01:40:00Z"},
+                "teams": {"home": {"names": {"short": "SEA"}}, "away": {"names": {"short": "ATL"}}},
+                "players": {"tester_MLB": {"names": {"long": "Late Hitter"}, "teamID": "SEATTLE_MARINERS_MLB"}},
+                "odds": {
+                    "batting_hits-tester_MLB-game-ou-over": {
+                        "statID": "batting_hits",
+                        "statEntityID": "tester_MLB",
+                        "periodID": "game",
+                        "betTypeID": "ou",
+                        "sideID": "over",
+                        "byBookmaker": {
+                            "betmgm": {
+                                "available": True,
+                                "overUnder": 0.5,
+                                "odds": -125,
+                                "lastUpdatedAt": "2026-05-04T23:30:00Z",
+                            }
+                        },
+                    }
+                },
+            },
+        ]
+
+        odds_df = parse_events_for_date(events, "2026-05-04", require_pregame_odds=True)
+
+        self.assertEqual(len(odds_df), 1)
+        self.assertEqual(odds_df.iloc[0]["batter_name"], "Late Hitter")
 
     def test_summarize_outputs_returns_expected_columns_for_empty(self):
         summary_df = summarize_outputs([])
@@ -99,8 +134,8 @@ class HistoricalSgoBackfillTest(unittest.TestCase):
             finally:
                 live_sgo_import.project_root = original_project_root
 
-        self.assertEqual(captured_kwargs["starts_after"], "2026-05-04")
-        self.assertEqual(captured_kwargs["starts_before"], "2026-05-05")
+        self.assertEqual(captured_kwargs["starts_after"], "2026-05-04T04:00:00Z")
+        self.assertEqual(captured_kwargs["starts_before"], "2026-05-05T04:00:00Z")
 
     def test_live_import_carries_forward_still_pregame_cached_odds(self):
         with TemporaryDirectory() as temp_dir:

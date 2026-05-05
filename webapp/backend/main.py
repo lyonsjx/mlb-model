@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import uuid
 from datetime import date, datetime, timezone
 from typing import Any
@@ -3847,6 +3848,29 @@ def logout():
 
 @app.get("/api/recommended-picks")
 def recommended_picks(request: Request = None):
+    try:
+        return build_recommended_picks_payload(request)
+    except Exception as error:
+        print("Recommended picks payload failed.")
+        print(traceback.format_exc())
+        try:
+            preferences = read_dashboard_preferences(current_username(request))
+            strategy = strategy_thresholds(preferences)
+        except Exception:
+            strategy = strategy_thresholds(DEFAULT_DASHBOARD_PREFERENCES)
+
+        return {
+            "rows": [],
+            "watchlist_rows": [],
+            "radar_rows": [],
+            "radar_bet_rows": [],
+            "strategy": strategy,
+            "error": str(error),
+            "degraded": True,
+        }
+
+
+def build_recommended_picks_payload(request: Request = None):
     username = current_username(request)
     settings = read_bankroll_settings(username)
     preferences = read_dashboard_preferences(username)

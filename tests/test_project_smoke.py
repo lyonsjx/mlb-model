@@ -136,6 +136,21 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertIn("markdown", feature_backtest_report)
         self.assertGreater(len(feature_backtest_report["markdown"]), 0)
 
+    def test_recommended_picks_endpoint_fails_soft(self):
+        original_builder = api.build_recommended_picks_payload
+
+        try:
+            api.build_recommended_picks_payload = lambda request=None: (_ for _ in ()).throw(RuntimeError("boom"))
+            payload = api.recommended_picks()
+        finally:
+            api.build_recommended_picks_payload = original_builder
+
+        self.assertEqual(payload["rows"], [])
+        self.assertEqual(payload["watchlist_rows"], [])
+        self.assertEqual(payload["radar_rows"], [])
+        self.assertEqual(payload["radar_bet_rows"], [])
+        self.assertTrue(payload["degraded"])
+
     def test_legacy_user_state_is_not_reinitialized(self):
         calls = []
         original_save_bet_log = api.save_bet_log

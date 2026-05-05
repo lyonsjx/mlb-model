@@ -17,6 +17,7 @@ from scripts.import_batter_hit_odds_sgo import (
     DEFAULT_LEAGUE,
     DEFAULT_ODD_ID,
     api_key_fingerprint,
+    event_mlb_game_date,
     get_all_events,
     get_api_key,
     one_day_window,
@@ -57,7 +58,7 @@ def empty_odds_df() -> pd.DataFrame:
 def parse_events_for_date(events: list[dict], game_date: str, require_pregame_odds: bool) -> pd.DataFrame:
     events_for_date = [
         event for event in events
-        if str((event.get("status") or {}).get("startsAt", ""))[:10] == str(game_date)
+        if event_mlb_game_date(event) == str(game_date)
     ]
 
     rows = parse_batter_hit_odds_from_events(

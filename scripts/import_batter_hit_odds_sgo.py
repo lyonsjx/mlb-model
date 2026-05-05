@@ -1,10 +1,11 @@
 
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import argparse
 import os
 import time
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 import requests
@@ -20,6 +21,7 @@ DEFAULT_MARKET = "over_hits"
 DEFAULT_USER_AGENT = "mlb-model/1.0 requests"
 DEFAULT_RATE_LIMIT_RETRIES = int(os.getenv("SGO_RATE_LIMIT_RETRIES", "1"))
 DEFAULT_RATE_LIMIT_SLEEP_SECONDS = float(os.getenv("SGO_RATE_LIMIT_SLEEP_SECONDS", "65"))
+DEFAULT_MLB_SCHEDULE_TIMEZONE = os.getenv("MLB_SCHEDULE_TIMEZONE", "America/Toronto")
 
 OUTPUT_COLUMNS = [
     "game_date",
@@ -89,11 +91,27 @@ TEAM_NAME_TO_ABBR = {
 
 def one_day_window(game_date: str) -> tuple[str, str]:
     """
-    Returns the inclusive/exclusive SportsGameOdds date window for one MLB game date.
+    Returns the inclusive/exclusive SportsGameOdds date window for one MLB slate date.
+
+    MLB slate dates are local baseball dates, not UTC calendar dates. A west-coast
+    first pitch can occur after midnight UTC while still belonging to the previous
+    MLB date.
     """
-    start = datetime.strptime(str(game_date), "%Y-%m-%d").date()
-    end = start + timedelta(days=1)
-    return start.isoformat(), end.isoformat()
+    slate_date = datetime.strptime(str(game_date), "%Y-%m-%d").date()
+    schedule_timezone = mlb_schedule_timezone()
+    start_local = datetime.combine(slate_date, datetime.min.time(), tzinfo=schedule_timezone)
+    end_local = start_local + timedelta(days=1)
+    return (
+        start_local.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        end_local.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+    )
+
+
+def mlb_schedule_timezone() -> ZoneInfo:
+    try:
+        return ZoneInfo(DEFAULT_MLB_SCHEDULE_TIMEZONE)
+    except ZoneInfoNotFoundError:
+        return ZoneInfo("UTC")
 
 
 def parse_bool_series(series):
@@ -290,6 +308,18 @@ def parse_iso_datetime(value):
         return None
 
     return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def event_mlb_game_date(event) -> str | None:
+    """
+    Returns the MLB slate date for an SGO event using the configured schedule timezone.
+    """
+    starts_at = (event.get("status") or {}).get("startsAt")
+    start_dt = parse_iso_datetime(starts_at)
+    if start_dt is None:
+        return None
+
+    return start_dt.astimezone(mlb_schedule_timezone()).date().isoformat()
 
 
 def normalize_team_abbreviation(team_object):
@@ -880,7 +910,7 @@ def import_batter_hit_odds_sgo(
 
     events_for_date = [
         event for event in events
-        if str((event.get("status") or {}).get("startsAt", ""))[:10] == str(prediction_date)
+        if event_mlb_game_date(event) == str(prediction_date)
     ]
 
     print(f"Events returned: {len(events)}")
