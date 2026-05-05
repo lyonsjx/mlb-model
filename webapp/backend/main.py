@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import base64
+import binascii
 import hashlib
 import hmac
 from io import StringIO
@@ -467,6 +468,25 @@ def request_has_valid_session(request: Request) -> bool:
     return str(session_payload.get("username", "")) in get_dashboard_users()
 
 
+def request_has_valid_basic_auth(request: Request) -> bool:
+    authorization = request.headers.get("authorization", "")
+    if not authorization.lower().startswith("basic "):
+        return False
+
+    try:
+        token = authorization.split(" ", 1)[1].strip()
+        decoded = base64.b64decode(token).decode("utf-8")
+        username, password = decoded.split(":", 1)
+    except (ValueError, UnicodeDecodeError, binascii.Error):
+        return False
+
+    configured_password = get_dashboard_users().get(username)
+    if configured_password is None:
+        return False
+
+    return secrets.compare_digest(password, configured_password)
+
+
 def current_username(request: Request | None = None) -> str:
     if not auth_is_enabled():
         return get_legacy_username()
@@ -524,7 +544,7 @@ async def basic_auth(request: Request, call_next):
     if request.url.path in PUBLIC_API_PATHS or not request.url.path.startswith("/api/"):
         return await call_next(request)
 
-    if not request_has_valid_session(request):
+    if not (request_has_valid_session(request) or request_has_valid_basic_auth(request)):
         return unauthorized_response()
 
     return await call_next(request)
@@ -3224,6 +3244,53 @@ def recompute_data_quality_flag(df: pd.DataFrame) -> pd.DataFrame:
     return working
 
 
+BatterEvidenceColumns = [
+    "batter_season_at_bats_before",
+    "batter_season_hits_before",
+    "batter_season_batting_avg_before",
+    "batter_season_woba_before",
+    "batter_season_xba_before",
+    "batter_season_xslg_before",
+    "batter_season_xwoba_before",
+    "batter_season_hard_hit_rate_before",
+    "batter_season_barrel_rate_before",
+    "batter_season_avg_exit_velocity_before",
+    "batter_season_avg_launch_angle_before",
+    "batter_last_7_games_hit_rate",
+    "batter_last_14_games_hit_rate",
+]
+
+PitcherEvidenceColumns = [
+    "opp_pitcher_season_batting_avg_allowed_before",
+    "opp_pitcher_season_woba_allowed_before",
+    "opp_pitcher_season_xba_allowed_before",
+    "opp_pitcher_season_xslg_allowed_before",
+    "opp_pitcher_season_xwoba_allowed_before",
+    "opp_pitcher_season_hard_hit_rate_allowed_before",
+    "opp_pitcher_season_barrel_rate_allowed_before",
+    "opp_pitcher_season_avg_exit_velocity_allowed_before",
+    "opp_pitcher_season_avg_launch_angle_allowed_before",
+    "opp_pitcher_last_3_games_xba_allowed",
+    "opp_pitcher_last_3_games_xslg_allowed",
+    "opp_pitcher_last_3_games_xwoba_allowed",
+    "opp_pitcher_last_3_games_hard_hit_rate_allowed",
+    "opp_pitcher_last_3_games_barrel_rate_allowed",
+    "pitcher_split_xba_allowed_before",
+    "pitcher_split_xslg_allowed_before",
+    "pitcher_split_xwoba_allowed_before",
+    "pitcher_split_hard_hit_rate_allowed_before",
+    "pitcher_split_barrel_rate_allowed_before",
+]
+
+
+def clear_evidence_columns(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
+    working = df.copy()
+    for column in columns:
+        if column in working.columns:
+            working[column] = pd.NA
+    return working
+
+
 def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None = None) -> pd.DataFrame:
     """
     Recomputes drawer-facing evidence from regular-season Statcast rows.
@@ -3249,6 +3316,7 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
     pitcher_names = normalized_text_values(working.get("opposing_starting_pitcher_name", pd.Series(dtype=object)))
 
     if batter_ids:
+        working = clear_evidence_columns(working, BatterEvidenceColumns)
         batter_query = text(
             """
             WITH pa AS (
@@ -3331,34 +3399,27 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
             LEFT JOIN recent_stats r ON s.batter_id = r.batter_id
             """
         ).bindparams(bindparam("batter_ids", expanding=True))
-        with engine.connect() as conn:
-            batter_stats = pd.read_sql(
-                batter_query,
-                conn,
-                params={"season_year": season_year, "target_date": target_date, "batter_ids": batter_ids},
+        try:
+            with engine.connect() as conn:
+                batter_stats = pd.read_sql(
+                    batter_query,
+                    conn,
+                    params={"season_year": season_year, "target_date": target_date, "batter_ids": batter_ids},
+                )
+        except Exception:
+            print("Batter evidence enrichment failed.")
+            print(traceback.format_exc())
+            batter_stats = pd.DataFrame()
+        if len(batter_stats) > 0:
+            working = merge_evidence_stats(
+                working,
+                batter_stats,
+                "batter_id",
+                BatterEvidenceColumns,
             )
-        working = merge_evidence_stats(
-            working,
-            batter_stats,
-            "batter_id",
-            [
-                "batter_season_at_bats_before",
-                "batter_season_hits_before",
-                "batter_season_batting_avg_before",
-                "batter_season_woba_before",
-                "batter_season_xba_before",
-                "batter_season_xslg_before",
-                "batter_season_xwoba_before",
-                "batter_season_hard_hit_rate_before",
-                "batter_season_barrel_rate_before",
-                "batter_season_avg_exit_velocity_before",
-                "batter_season_avg_launch_angle_before",
-                "batter_last_7_games_hit_rate",
-                "batter_last_14_games_hit_rate",
-            ],
-        )
 
     if pitcher_names:
+        working = clear_evidence_columns(working, PitcherEvidenceColumns)
         pitcher_query = text(
             """
             WITH pa AS (
@@ -3464,12 +3525,17 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
             LEFT JOIN split_stats sp ON s.pitcher_key = sp.pitcher_key
             """
         ).bindparams(bindparam("pitcher_names", expanding=True))
-        with engine.connect() as conn:
-            pitcher_stats = pd.read_sql(
-                pitcher_query,
-                conn,
-                params={"season_year": season_year, "target_date": target_date, "pitcher_names": pitcher_names},
-            )
+        try:
+            with engine.connect() as conn:
+                pitcher_stats = pd.read_sql(
+                    pitcher_query,
+                    conn,
+                    params={"season_year": season_year, "target_date": target_date, "pitcher_names": pitcher_names},
+                )
+        except Exception:
+            print("Pitcher evidence enrichment failed.")
+            print(traceback.format_exc())
+            pitcher_stats = pd.DataFrame()
 
         if len(pitcher_stats) > 0:
             working["pitcher_key"] = working.get("opposing_starting_pitcher_name", pd.Series(dtype=object)).astype(str).str.strip().str.lower()
@@ -3487,34 +3553,13 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
             working["matchup_batter_stand"] = existing_stand.where(existing_stand.isin(["L", "R"]), computed_stand)
             pitcher_stats["pitcher_key"] = pitcher_stats["pitcher_key"].astype(str)
             pitcher_stats["matchup_batter_stand"] = pitcher_stats["matchup_batter_stand"].astype(str).str.upper()
-            pitcher_columns = [
-                "opp_pitcher_season_batting_avg_allowed_before",
-                "opp_pitcher_season_woba_allowed_before",
-                "opp_pitcher_season_xba_allowed_before",
-                "opp_pitcher_season_xslg_allowed_before",
-                "opp_pitcher_season_xwoba_allowed_before",
-                "opp_pitcher_season_hard_hit_rate_allowed_before",
-                "opp_pitcher_season_barrel_rate_allowed_before",
-                "opp_pitcher_season_avg_exit_velocity_allowed_before",
-                "opp_pitcher_season_avg_launch_angle_allowed_before",
-                "opp_pitcher_last_3_games_xba_allowed",
-                "opp_pitcher_last_3_games_xslg_allowed",
-                "opp_pitcher_last_3_games_xwoba_allowed",
-                "opp_pitcher_last_3_games_hard_hit_rate_allowed",
-                "opp_pitcher_last_3_games_barrel_rate_allowed",
-                "pitcher_split_xba_allowed_before",
-                "pitcher_split_xslg_allowed_before",
-                "pitcher_split_xwoba_allowed_before",
-                "pitcher_split_hard_hit_rate_allowed_before",
-                "pitcher_split_barrel_rate_allowed_before",
-            ]
             merged = working.merge(
-                pitcher_stats[["pitcher_key", "matchup_batter_stand", *pitcher_columns]],
+                pitcher_stats[["pitcher_key", "matchup_batter_stand", *PitcherEvidenceColumns]],
                 on=["pitcher_key", "matchup_batter_stand"],
                 how="left",
                 suffixes=("", "__fresh"),
             )
-            for column in pitcher_columns:
+            for column in PitcherEvidenceColumns:
                 fresh_column = f"{column}__fresh"
                 if fresh_column not in merged.columns:
                     continue
@@ -5478,6 +5523,94 @@ def run_weekly_model_retrain(force: bool = False):
     return {
         "status": "started",
         "force": force,
+        "job": job,
+    }
+
+
+@app.get("/api/data/statcast-history-health")
+def statcast_history_health(target_date: str | None = None):
+    run_date = target_date or current_mlb_date_string()
+    season_year = int(str(run_date)[:4])
+
+    query = text(
+        """
+        SELECT
+            COUNT(*) AS total_rows,
+            MIN(CAST(game_date AS date)) AS first_game_date,
+            MAX(CAST(game_date AS date)) AS latest_game_date,
+            COUNT(*) FILTER (WHERE game_year = :season_year) AS season_rows,
+            COUNT(DISTINCT CAST(game_date AS date)) FILTER (WHERE game_year = :season_year) AS season_game_dates,
+            COUNT(*) FILTER (WHERE game_year = :season_year AND game_type = 'R') AS regular_season_rows,
+            COUNT(DISTINCT CAST(game_date AS date)) FILTER (WHERE game_year = :season_year AND game_type = 'R') AS regular_season_game_dates
+        FROM raw_statcast;
+        """
+    )
+
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(query, {"season_year": season_year}).mappings().one()
+    except Exception as error:
+        raise HTTPException(status_code=500, detail=str(error)) from error
+
+    return {
+        "target_date": run_date,
+        "season_year": season_year,
+        "total_rows": int(row["total_rows"] or 0),
+        "first_game_date": str(row["first_game_date"]) if row["first_game_date"] else None,
+        "latest_game_date": str(row["latest_game_date"]) if row["latest_game_date"] else None,
+        "season_rows": int(row["season_rows"] or 0),
+        "season_game_dates": int(row["season_game_dates"] or 0),
+        "regular_season_rows": int(row["regular_season_rows"] or 0),
+        "regular_season_game_dates": int(row["regular_season_game_dates"] or 0),
+    }
+
+
+@app.post("/api/pipeline/backfill-current-season-statcast")
+def backfill_current_season_statcast(
+    max_dates: int | None = None,
+    rebuild_derived: bool = True,
+    retrain_model: bool = False,
+    force: bool = False,
+):
+    run_date = current_mlb_date_string()
+    season_year = int(run_date[:4])
+    extra_args = [
+        "--seasons",
+        str(season_year),
+        "--sleep-seconds",
+        "1",
+    ]
+
+    if max_dates is not None:
+        if max_dates <= 0:
+            raise HTTPException(status_code=400, detail="max_dates must be greater than zero.")
+        extra_args.extend(["--max-dates", str(max_dates)])
+
+    if force:
+        extra_args.append("--force")
+
+    if rebuild_derived:
+        extra_args.append("--rebuild-derived")
+
+    if retrain_model:
+        extra_args.append("--retrain-model")
+
+    job = start_pipeline_job(
+        "Backfill current-season Statcast",
+        "scripts/backfill_statcast_history.py",
+        extra_args,
+        {
+            "season_year": season_year,
+            "max_dates": max_dates,
+            "rebuild_derived": rebuild_derived,
+            "retrain_model": retrain_model,
+            "force": force,
+        },
+    )
+
+    return {
+        "status": "started",
+        "season_year": season_year,
         "job": job,
     }
 
