@@ -12,6 +12,10 @@ export type PickRow = {
   line?: number
   american_odds?: number
   sportsbook_implied_probability_pct?: number
+  prediction_model_variant?: string | null
+  lineup_bucket_model_used?: string | null
+  global_calibrated_hit_probability_pct?: number | null
+  global_raw_hit_probability_pct?: number | null
   calibrated_hit_probability_pct?: number
   blended_hit_probability_pct?: number
   raw_hit_probability_pct?: number
@@ -163,6 +167,10 @@ export type PickRadarRow = {
   sportsbook?: string
   american_odds?: number
   sportsbook_implied_probability_pct?: number
+  prediction_model_variant?: string | null
+  lineup_bucket_model_used?: string | null
+  global_calibrated_hit_probability_pct?: number | null
+  global_raw_hit_probability_pct?: number | null
   calibrated_hit_probability_pct?: number
   blended_hit_probability_pct?: number
   raw_hit_probability_pct?: number

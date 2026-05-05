@@ -102,6 +102,12 @@ function formatCalibrationScope(value?: string | null) {
     .join(' + ')
 }
 
+function formatModelVariant(value?: string | null) {
+  if (value === 'lineup_bucket_specialists') return 'Lineup specialists'
+  if (value === 'global') return 'Global model'
+  return formatContextValue(value)
+}
+
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
 }
@@ -452,6 +458,14 @@ export default function PickDetailDrawer({
             <div>
               <span>Raw model edge</span>
               <strong>{formatPercent(pick.raw_model_edge_pct)}</strong>
+            </div>
+            <div>
+              <span>Model used</span>
+              <strong>{formatModelVariant(pick.prediction_model_variant)}</strong>
+            </div>
+            <div>
+              <span>Global probability</span>
+              <strong>{formatPercent(pick.global_calibrated_hit_probability_pct)}</strong>
             </div>
           </div>
         </section>

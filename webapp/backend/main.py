@@ -54,7 +54,7 @@ from backend.dashboard_store import (
     upsert_artifact_text,
 )
 from backend.db import engine
-from backend.model_artifacts import restore_production_model_artifact
+from backend.model_artifacts import restore_lineup_bucket_model_artifact, restore_production_model_artifact
 
 BANKROLL_SETTINGS_PATH = CONFIG_PATH / "bankroll_settings.json"
 BET_LOG_PATH = DATA_PATH / "bet_log.csv"
@@ -287,6 +287,12 @@ def run_startup_migrations():
         print(f"Production model restore check: {restore_result.get('status')}")
     except Exception as error:
         print(f"Production model restore skipped: {error}")
+
+    try:
+        restore_result = restore_lineup_bucket_model_artifact()
+        print(f"Lineup bucket model restore check: {restore_result.get('status')}")
+    except Exception as error:
+        print(f"Lineup bucket model restore skipped: {error}")
 
     maybe_start_lineup_scheduler()
     maybe_start_weekly_model_retrain_scheduler()
@@ -2939,6 +2945,10 @@ def build_watchlist_rows(edge_df: pd.DataFrame, username: str, preferences: dict
         "sportsbook",
         "american_odds",
         "sportsbook_implied_probability_pct",
+        "prediction_model_variant",
+        "lineup_bucket_model_used",
+        "global_calibrated_hit_probability_pct",
+        "global_raw_hit_probability_pct",
         "calibrated_hit_probability_pct",
         "blended_hit_probability_pct",
         "raw_hit_probability_pct",
@@ -3162,6 +3172,10 @@ def build_pick_radar_rows(edge_df: pd.DataFrame, preferences: dict[str, Any] | N
     for column in [
         "american_odds",
         "sportsbook_implied_probability_pct",
+        "prediction_model_variant",
+        "lineup_bucket_model_used",
+        "global_calibrated_hit_probability_pct",
+        "global_raw_hit_probability_pct",
         "calibrated_hit_probability_pct",
         "blended_hit_probability_pct",
         "raw_hit_probability_pct",

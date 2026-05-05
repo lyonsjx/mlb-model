@@ -19,20 +19,10 @@ from scripts.model_feature_engineering import (
     add_expected_stat_delta_features,
     add_park_weather_interaction_features,
 )
+from scripts.lineup_bucket_models import DEFAULT_LINEUP_BUCKET_MODEL_PATH, predict_with_lineup_bucket_bundle
 
 
 model_path = project_root / "models" / "batter_hit_combined_matchup_logistic_regression.joblib"
-
-if not model_path.exists():
-    raise FileNotFoundError(
-        f"Model file not found: {model_path}. Run scripts/train_batter_hit_matchup_model.py first."
-    )
-
-model_bundle = joblib.load(model_path)
-model = model_bundle["model"]
-calibrated_model = model_bundle["calibrated_model"]
-feature_columns = model_bundle["feature_columns"]
-model_family = model_bundle.get("model_family", "unknown")
 
 REPORT_COLUMNS = [
     "game_date",
@@ -67,6 +57,10 @@ REPORT_COLUMNS = [
     "batter_stand",
     "matchup_batter_stand",
     "opposing_starting_pitcher_throws",
+    "prediction_model_variant",
+    "lineup_bucket_model_used",
+    "global_calibrated_hit_probability_pct",
+    "global_raw_hit_probability_pct",
     "calibrated_hit_probability_pct",
     "raw_hit_probability_pct",
     "batter_season_batting_avg_before",
@@ -175,7 +169,27 @@ def write_empty_prediction_report(prediction_date, reason):
     return output_path
 
 
-def predict_batter_hit_probabilities(prediction_date):
+def load_model_bundle(path):
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Model file not found: {path}. Run scripts/train_batter_hit_matchup_model.py first."
+        )
+    return joblib.load(path)
+
+
+def predict_batter_hit_probabilities(
+    prediction_date,
+    model_path=model_path,
+    use_lineup_bucket_models=False,
+    lineup_bucket_model_path=DEFAULT_LINEUP_BUCKET_MODEL_PATH,
+):
+    model_bundle = load_model_bundle(model_path)
+    model = model_bundle["model"]
+    calibrated_model = model_bundle["calibrated_model"]
+    feature_columns = model_bundle["feature_columns"]
+    model_family = model_bundle.get("model_family", "unknown")
+
     query = """
     WITH latest_batter_features AS (
         SELECT DISTINCT ON (player_id)
@@ -651,6 +665,7 @@ def predict_batter_hit_probabilities(prediction_date):
     print("Loaded prediction rows from daily_lineups.")
     print(f"Prediction date: {prediction_date}")
     print(f"Model family: {model_family}")
+    print(f"Lineup bucket specialists: {'enabled' if use_lineup_bucket_models else 'disabled'}")
     print(f"Rows: {len(df)}")
     print()
 
@@ -673,6 +688,27 @@ def predict_batter_hit_probabilities(prediction_date):
 
     df["raw_hit_probability"] = model.predict_proba(X)[:, 1]
     df["calibrated_hit_probability"] = calibrated_model.predict_proba(X)[:, 1]
+    df["global_raw_hit_probability"] = df["raw_hit_probability"]
+    df["global_calibrated_hit_probability"] = df["calibrated_hit_probability"]
+    df["prediction_model_variant"] = "global"
+    df["lineup_bucket_model_used"] = "global"
+
+    if use_lineup_bucket_models:
+        lineup_bucket_model_path = Path(lineup_bucket_model_path)
+        if not lineup_bucket_model_path.exists():
+            raise FileNotFoundError(
+                f"Lineup bucket model file not found: {lineup_bucket_model_path}. "
+                "Run scripts/train_lineup_bucket_models.py first."
+            )
+
+        lineup_bundle = joblib.load(lineup_bucket_model_path)
+        if lineup_bundle.get("feature_columns") != feature_columns:
+            raise ValueError("Lineup bucket model feature columns do not match the production model feature columns.")
+
+        lineup_predictions = predict_with_lineup_bucket_bundle(df, lineup_bundle, feature_columns)
+        df["calibrated_hit_probability"] = lineup_predictions["lineup_bucket_probability"]
+        df["prediction_model_variant"] = "lineup_bucket_specialists"
+        df["lineup_bucket_model_used"] = lineup_predictions["lineup_bucket_model_used"]
 
     df["calibrated_hit_probability_pct"] = (
         df["calibrated_hit_probability"] * 100
@@ -680,6 +716,14 @@ def predict_batter_hit_probabilities(prediction_date):
 
     df["raw_hit_probability_pct"] = (
         df["raw_hit_probability"] * 100
+    ).round(1)
+
+    df["global_calibrated_hit_probability_pct"] = (
+        df["global_calibrated_hit_probability"] * 100
+    ).round(1)
+
+    df["global_raw_hit_probability_pct"] = (
+        df["global_raw_hit_probability"] * 100
     ).round(1)
 
     report_df = (
@@ -709,6 +753,26 @@ if __name__ == "__main__":
         default=date.today().strftime("%Y-%m-%d"),
         help="Prediction date in YYYY-MM-DD format. Defaults to today.",
     )
+    parser.add_argument(
+        "--model-path",
+        default=str(model_path),
+        help="Path to the global model bundle.",
+    )
+    parser.add_argument(
+        "--lineup-bucket-model-path",
+        default=str(DEFAULT_LINEUP_BUCKET_MODEL_PATH),
+        help="Path to the optional lineup bucket specialist model bundle.",
+    )
+    parser.add_argument(
+        "--use-lineup-bucket-models",
+        action="store_true",
+        help="Use top/middle/bottom lineup specialist probabilities instead of global calibrated probabilities.",
+    )
     args = parser.parse_args()
 
-    predict_batter_hit_probabilities(args.date)
+    predict_batter_hit_probabilities(
+        args.date,
+        model_path=args.model_path,
+        use_lineup_bucket_models=args.use_lineup_bucket_models,
+        lineup_bucket_model_path=args.lineup_bucket_model_path,
+    )

@@ -28,6 +28,7 @@ reports/*.csv
 reports/*.md
 models/*.joblib
 !models/batter_hit_combined_matchup_logistic_regression.joblib
+!models/batter_hit_lineup_bucket_specialists.joblib
 
 # Exploratory notebooks may contain local debug output.
 notebooks/

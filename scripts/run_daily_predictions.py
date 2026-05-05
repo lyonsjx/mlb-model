@@ -45,6 +45,11 @@ if __name__ == "__main__":
         default=None,
         help="Optional path to odds CSV. If provided, the odds edge report will also be created.",
     )
+    parser.add_argument(
+        "--use-lineup-bucket-models",
+        action="store_true",
+        help="Use optional top/middle/bottom lineup specialist probabilities.",
+    )
     args = parser.parse_args()
 
     scripts_to_run = [
@@ -55,7 +60,8 @@ if __name__ == "__main__":
     ]
 
     for script_path in scripts_to_run:
-        run_script(script_path, args.date)
+        extra_args = ["--use-lineup-bucket-models"] if script_path.endswith("predict_batter_hit_probs.py") and args.use_lineup_bucket_models else None
+        run_script(script_path, args.date, extra_args=extra_args)
 
     if args.odds_file:
         run_script(

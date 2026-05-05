@@ -168,6 +168,7 @@ def run_daily_predictions_with_sgo_odds(
     force_odds_refresh=False,
     odds_cache_minutes=DEFAULT_SGO_ODDS_CACHE_MINUTES,
     odds_cache_min_coverage_ratio=DEFAULT_SGO_ODDS_CACHE_MIN_COVERAGE_RATIO,
+    use_lineup_bucket_models=False,
 ):
     """
     Runs the full daily MLB batter hit prediction workflow using SportsGameOdds odds.
@@ -218,14 +219,18 @@ def run_daily_predictions_with_sgo_odds(
         ],
     )
 
+    predict_command = [
+        python_executable,
+        "scripts/predict_batter_hit_probs.py",
+        "--date",
+        prediction_date,
+    ]
+    if use_lineup_bucket_models:
+        predict_command.append("--use-lineup-bucket-models")
+
     run_step(
         "4. Generate calibrated batter hit predictions",
-        [
-            python_executable,
-            "scripts/predict_batter_hit_probs.py",
-            "--date",
-            prediction_date,
-        ],
+        predict_command,
     )
 
     odds_path = project_root / odds_file
@@ -393,6 +398,12 @@ if __name__ == "__main__":
         default=DEFAULT_SGO_ODDS_CACHE_MIN_COVERAGE_RATIO,
         help="Only reuse cached odds when they cover this share of lineup games. Defaults to SGO_ODDS_CACHE_MIN_COVERAGE_RATIO or 0.75.",
     )
+    parser.add_argument(
+        "--use-lineup-bucket-models",
+        action="store_true",
+        default=os.getenv("USE_LINEUP_BUCKET_MODELS", "").strip().lower() in {"1", "true", "yes"},
+        help="Use optional top/middle/bottom lineup specialist probabilities. Also enabled by USE_LINEUP_BUCKET_MODELS=true.",
+    )
     args = parser.parse_args()
 
     run_daily_predictions_with_sgo_odds(
@@ -403,4 +414,5 @@ if __name__ == "__main__":
         force_odds_refresh=args.force_odds_refresh,
         odds_cache_minutes=args.odds_cache_minutes,
         odds_cache_min_coverage_ratio=args.odds_cache_min_coverage_ratio,
+        use_lineup_bucket_models=args.use_lineup_bucket_models,
     )

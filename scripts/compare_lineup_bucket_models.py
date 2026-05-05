@@ -4,15 +4,9 @@ import argparse
 from pathlib import Path
 import sys
 
-import joblib
 import pandas as pd
-from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
+import joblib
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(PROJECT_ROOT))
@@ -25,26 +19,7 @@ from scripts.model_lab_utils import (
     probability_metrics,
     write_report,
 )
-
-
-LINEUP_BUCKETS = ["top_1_3", "middle_4_6", "bottom_7_9"]
-
-
-def lineup_bucket(value) -> str:
-    numeric = pd.to_numeric(pd.Series([value]), errors="coerce").iloc[0]
-    if pd.isna(numeric):
-        return "unknown"
-    if numeric <= 3:
-        return "top_1_3"
-    if numeric <= 6:
-        return "middle_4_6"
-    return "bottom_7_9"
-
-
-def add_lineup_bucket(df: pd.DataFrame) -> pd.DataFrame:
-    rows = df.copy()
-    rows["lineup_bucket"] = rows.get("batting_order", pd.Series(index=rows.index, dtype="object")).apply(lineup_bucket)
-    return rows
+from scripts.lineup_bucket_models import LINEUP_BUCKETS, add_lineup_bucket, build_estimator
 
 
 def time_split(df: pd.DataFrame, holdout_start: str | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -54,32 +29,6 @@ def time_split(df: pd.DataFrame, holdout_start: str | None = None) -> tuple[pd.D
         return rows[rows["game_date"] < holdout_ts].copy(), rows[rows["game_date"] >= holdout_ts].copy()
     split_index = int(len(rows) * 0.75)
     return rows.iloc[:split_index].copy(), rows.iloc[split_index:].copy()
-
-
-def build_estimator(model_family: str):
-    if model_family == "hist_gradient_boosting":
-        return Pipeline(
-            steps=[
-                ("imputer", SimpleImputer(strategy="median")),
-                (
-                    "classifier",
-                    HistGradientBoostingClassifier(
-                        max_iter=150,
-                        learning_rate=0.04,
-                        random_state=42,
-                    ),
-                ),
-            ]
-        )
-
-    base = Pipeline(
-        steps=[
-            ("imputer", SimpleImputer(strategy="median")),
-            ("scaler", StandardScaler()),
-            ("classifier", LogisticRegression(max_iter=1000)),
-        ]
-    )
-    return CalibratedClassifierCV(estimator=base, method="sigmoid", cv=5)
 
 
 def score_frame(

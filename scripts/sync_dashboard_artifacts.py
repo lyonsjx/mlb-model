@@ -9,7 +9,12 @@ project_root = Path(__file__).resolve().parents[1]
 sys.path.append(str(project_root))
 
 from backend.dashboard_store import read_artifact_text, upsert_artifact_file
-from backend.model_artifacts import PRODUCTION_MODEL_PATH, persist_production_model_artifact
+from backend.model_artifacts import (
+    LINEUP_BUCKET_MODEL_PATH,
+    PRODUCTION_MODEL_PATH,
+    persist_lineup_bucket_model_artifact,
+    persist_production_model_artifact,
+)
 from backend.project_paths import CONFIG_PATH, DATA_PATH, LOGS_PATH, REPORTS_PATH
 
 
@@ -194,6 +199,16 @@ def sync_dashboard_artifacts(include_user_state=False):
     else:
         required_missing.append("production_model_joblib")
         print(f"Missing production_model_joblib: {PRODUCTION_MODEL_PATH}")
+
+    if LINEUP_BUCKET_MODEL_PATH.exists():
+        artifact_result = persist_lineup_bucket_model_artifact(LINEUP_BUCKET_MODEL_PATH)
+        saved_count += 1
+        print(
+            "Saved lineup_bucket_model_joblib: "
+            f"{LINEUP_BUCKET_MODEL_PATH} ({artifact_result['size_bytes']} bytes)"
+        )
+    else:
+        optional_unavailable.append("lineup_bucket_model_joblib")
 
     optional_summary = format_optional_artifact_summary(optional_unavailable)
     if optional_summary:

@@ -12,6 +12,8 @@ from backend.project_paths import MODELS_PATH
 
 PRODUCTION_MODEL_ARTIFACT_KEY = "production_batter_hit_model_joblib"
 PRODUCTION_MODEL_PATH = MODELS_PATH / "batter_hit_combined_matchup_logistic_regression.joblib"
+LINEUP_BUCKET_MODEL_ARTIFACT_KEY = "production_lineup_bucket_model_joblib"
+LINEUP_BUCKET_MODEL_PATH = MODELS_PATH / "batter_hit_lineup_bucket_specialists.joblib"
 
 
 def load_local_model_metadata(model_path: Path = PRODUCTION_MODEL_PATH) -> dict[str, Any]:
@@ -66,11 +68,11 @@ def durable_model_is_newer(local_metadata: dict[str, Any], durable_metadata: dic
     return False
 
 
-def persist_production_model_artifact(model_path: Path = PRODUCTION_MODEL_PATH) -> dict[str, Any]:
+def persist_model_artifact(artifact_key: str, model_path: Path) -> dict[str, Any]:
     metadata = load_local_model_metadata(model_path)
     content_bytes = model_path.read_bytes()
     upsert_binary_artifact(
-        artifact_key=PRODUCTION_MODEL_ARTIFACT_KEY,
+        artifact_key=artifact_key,
         artifact_type="joblib",
         content_bytes=content_bytes,
         source_path=model_path,
@@ -78,19 +80,19 @@ def persist_production_model_artifact(model_path: Path = PRODUCTION_MODEL_PATH) 
     )
     return {
         "status": "persisted",
-        "artifact_key": PRODUCTION_MODEL_ARTIFACT_KEY,
+        "artifact_key": artifact_key,
         "size_bytes": len(content_bytes),
         "metadata": metadata,
     }
 
 
-def restore_production_model_artifact(model_path: Path = PRODUCTION_MODEL_PATH) -> dict[str, Any]:
-    artifact = read_binary_artifact(PRODUCTION_MODEL_ARTIFACT_KEY)
+def restore_model_artifact(artifact_key: str, model_path: Path) -> dict[str, Any]:
+    artifact = read_binary_artifact(artifact_key)
 
     if artifact is None:
         return {
             "status": "missing",
-            "artifact_key": PRODUCTION_MODEL_ARTIFACT_KEY,
+            "artifact_key": artifact_key,
             "restored": False,
         }
 
@@ -101,7 +103,7 @@ def restore_production_model_artifact(model_path: Path = PRODUCTION_MODEL_PATH) 
     if not should_restore:
         return {
             "status": "local_current",
-            "artifact_key": PRODUCTION_MODEL_ARTIFACT_KEY,
+            "artifact_key": artifact_key,
             "restored": False,
             "metadata": local_metadata,
         }
@@ -110,8 +112,24 @@ def restore_production_model_artifact(model_path: Path = PRODUCTION_MODEL_PATH) 
     model_path.write_bytes(artifact["content_bytes"])
     return {
         "status": "restored",
-        "artifact_key": PRODUCTION_MODEL_ARTIFACT_KEY,
+        "artifact_key": artifact_key,
         "restored": True,
         "metadata": durable_metadata,
         "size_bytes": artifact.get("size_bytes"),
     }
+
+
+def persist_production_model_artifact(model_path: Path = PRODUCTION_MODEL_PATH) -> dict[str, Any]:
+    return persist_model_artifact(PRODUCTION_MODEL_ARTIFACT_KEY, model_path)
+
+
+def restore_production_model_artifact(model_path: Path = PRODUCTION_MODEL_PATH) -> dict[str, Any]:
+    return restore_model_artifact(PRODUCTION_MODEL_ARTIFACT_KEY, model_path)
+
+
+def persist_lineup_bucket_model_artifact(model_path: Path = LINEUP_BUCKET_MODEL_PATH) -> dict[str, Any]:
+    return persist_model_artifact(LINEUP_BUCKET_MODEL_ARTIFACT_KEY, model_path)
+
+
+def restore_lineup_bucket_model_artifact(model_path: Path = LINEUP_BUCKET_MODEL_PATH) -> dict[str, Any]:
+    return restore_model_artifact(LINEUP_BUCKET_MODEL_ARTIFACT_KEY, model_path)
