@@ -46,8 +46,14 @@ export type PickRow = {
   opposing_starting_pitcher_throws?: string
   batter_season_batting_avg_before?: number | null
   batter_season_woba_before?: number | null
+  batter_season_babip_before?: number | null
+  batter_season_k_rate_before?: number | null
+  batter_season_walk_rate_before?: number | null
   batter_last_7_games_hit_rate?: number | null
   batter_last_14_games_hit_rate?: number | null
+  batter_last_7_games_k_rate?: number | null
+  batter_last_7_games_walk_rate?: number | null
+  batter_last_7_games_babip?: number | null
   batter_season_xba_before?: number | null
   batter_last_7_games_xba?: number | null
   batter_season_xslg_before?: number | null
@@ -58,6 +64,20 @@ export type PickRow = {
   batter_last_7_games_hard_hit_rate?: number | null
   batter_season_barrel_rate_before?: number | null
   batter_last_7_games_barrel_rate?: number | null
+  batter_season_line_drive_rate_before?: number | null
+  batter_last_7_games_line_drive_rate?: number | null
+  batter_season_ground_ball_rate_before?: number | null
+  batter_last_7_games_ground_ball_rate?: number | null
+  batter_season_fly_ball_rate_before?: number | null
+  batter_last_7_games_fly_ball_rate?: number | null
+  batter_season_popup_rate_before?: number | null
+  batter_last_7_games_popup_rate?: number | null
+  batter_season_chase_rate_before?: number | null
+  batter_last_7_games_chase_rate?: number | null
+  batter_season_swing_rate_before?: number | null
+  batter_last_7_games_swing_rate?: number | null
+  batter_season_whiff_rate_before?: number | null
+  batter_last_7_games_whiff_rate?: number | null
   batter_season_avg_exit_velocity_before?: number | null
   batter_last_7_games_avg_exit_velocity?: number | null
   batter_season_avg_launch_angle_before?: number | null
@@ -76,6 +96,20 @@ export type PickRow = {
   opp_pitcher_last_3_games_hard_hit_rate_allowed?: number | null
   opp_pitcher_season_barrel_rate_allowed_before?: number | null
   opp_pitcher_last_3_games_barrel_rate_allowed?: number | null
+  opp_pitcher_season_line_drive_rate_allowed_before?: number | null
+  opp_pitcher_last_3_games_line_drive_rate_allowed?: number | null
+  opp_pitcher_season_ground_ball_rate_allowed_before?: number | null
+  opp_pitcher_last_3_games_ground_ball_rate_allowed?: number | null
+  opp_pitcher_season_fly_ball_rate_allowed_before?: number | null
+  opp_pitcher_last_3_games_fly_ball_rate_allowed?: number | null
+  opp_pitcher_season_popup_rate_allowed_before?: number | null
+  opp_pitcher_last_3_games_popup_rate_allowed?: number | null
+  opp_pitcher_season_chase_rate_allowed_before?: number | null
+  opp_pitcher_last_3_games_chase_rate_allowed?: number | null
+  opp_pitcher_season_swing_rate_allowed_before?: number | null
+  opp_pitcher_last_3_games_swing_rate_allowed?: number | null
+  opp_pitcher_season_whiff_rate_allowed_before?: number | null
+  opp_pitcher_last_3_games_whiff_rate_allowed?: number | null
   opp_pitcher_season_avg_exit_velocity_allowed_before?: number | null
   opp_pitcher_last_3_games_avg_exit_velocity_allowed?: number | null
   opp_pitcher_season_avg_launch_angle_allowed_before?: number | null
@@ -85,6 +119,10 @@ export type PickRow = {
   batter_split_xwoba_before?: number | null
   batter_split_hard_hit_rate_before?: number | null
   batter_split_barrel_rate_before?: number | null
+  batter_split_line_drive_rate_before?: number | null
+  batter_split_ground_ball_rate_before?: number | null
+  batter_split_fly_ball_rate_before?: number | null
+  batter_split_popup_rate_before?: number | null
   batter_split_avg_exit_velocity_before?: number | null
   batter_split_avg_launch_angle_before?: number | null
   pitcher_split_xba_allowed_before?: number | null
@@ -92,6 +130,10 @@ export type PickRow = {
   pitcher_split_xwoba_allowed_before?: number | null
   pitcher_split_hard_hit_rate_allowed_before?: number | null
   pitcher_split_barrel_rate_allowed_before?: number | null
+  pitcher_split_line_drive_rate_allowed_before?: number | null
+  pitcher_split_ground_ball_rate_allowed_before?: number | null
+  pitcher_split_fly_ball_rate_allowed_before?: number | null
+  pitcher_split_popup_rate_allowed_before?: number | null
   pitcher_split_avg_exit_velocity_allowed_before?: number | null
   pitcher_split_avg_launch_angle_allowed_before?: number | null
 }

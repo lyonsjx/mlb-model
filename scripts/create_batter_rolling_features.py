@@ -14,7 +14,54 @@ create_table_sql = """
 DROP TABLE IF EXISTS batter_rolling_features;
 
 CREATE TABLE batter_rolling_features AS
-WITH batter_game_advanced AS (
+WITH batter_game_discipline AS (
+    SELECT
+        game_date,
+        game_pk,
+        batter AS player_id,
+        COUNT(*) AS game_pitches_seen,
+        SUM(
+            CASE
+                WHEN description IN (
+                    'swinging_strike',
+                    'swinging_strike_blocked',
+                    'foul',
+                    'foul_tip',
+                    'foul_bunt',
+                    'hit_into_play',
+                    'missed_bunt'
+                )
+                THEN 1 ELSE 0
+            END
+        ) AS game_swings,
+        SUM(
+            CASE
+                WHEN description IN ('swinging_strike', 'swinging_strike_blocked', 'missed_bunt')
+                THEN 1 ELSE 0
+            END
+        ) AS game_whiffs,
+        SUM(CASE WHEN zone IS NOT NULL AND zone NOT BETWEEN 1 AND 9 THEN 1 ELSE 0 END) AS game_out_of_zone_pitches,
+        SUM(
+            CASE
+                WHEN zone IS NOT NULL
+                  AND zone NOT BETWEEN 1 AND 9
+                  AND description IN (
+                    'swinging_strike',
+                    'swinging_strike_blocked',
+                    'foul',
+                    'foul_tip',
+                    'foul_bunt',
+                    'hit_into_play',
+                    'missed_bunt'
+                  )
+                THEN 1 ELSE 0
+            END
+        ) AS game_chases
+    FROM raw_statcast
+    WHERE batter IS NOT NULL
+    GROUP BY game_date, game_pk, batter
+),
+batter_game_advanced AS (
     SELECT
         b.game_date,
         b.game_pk,
@@ -40,6 +87,11 @@ WITH batter_game_advanced AS (
         AVG(r.launch_angle) AS game_avg_launch_angle,
         SUM(CASE WHEN r.launch_speed >= 95 THEN 1 ELSE 0 END) AS game_hard_hit_balls,
         SUM(CASE WHEN r.launch_speed >= 98 AND r.launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END) AS game_barrels,
+        SUM(CASE WHEN r.bb_type = 'line_drive' THEN 1 ELSE 0 END) AS game_line_drives,
+        SUM(CASE WHEN r.bb_type = 'ground_ball' THEN 1 ELSE 0 END) AS game_ground_balls,
+        SUM(CASE WHEN r.bb_type = 'fly_ball' THEN 1 ELSE 0 END) AS game_fly_balls,
+        SUM(CASE WHEN r.bb_type = 'popup' THEN 1 ELSE 0 END) AS game_popups,
+        SUM(CASE WHEN r.events = 'sac_fly' THEN 1 ELSE 0 END) AS game_sac_flies,
         COUNT(r.launch_speed) AS game_batted_balls
     FROM batter_hit_training b
     LEFT JOIN raw_statcast r
@@ -62,6 +114,19 @@ WITH batter_game_advanced AS (
         b.total_bases,
         b.target_had_hit
 ),
+batter_game_features AS (
+    SELECT
+        a.*,
+        COALESCE(d.game_pitches_seen, 0) AS game_pitches_seen,
+        COALESCE(d.game_swings, 0) AS game_swings,
+        COALESCE(d.game_whiffs, 0) AS game_whiffs,
+        COALESCE(d.game_out_of_zone_pitches, 0) AS game_out_of_zone_pitches,
+        COALESCE(d.game_chases, 0) AS game_chases
+    FROM batter_game_advanced a
+    LEFT JOIN batter_game_discipline d
+        ON a.game_pk = d.game_pk
+        AND a.player_id = d.player_id
+),
 ordered_games AS (
     SELECT
         *,
@@ -69,7 +134,7 @@ ordered_games AS (
             PARTITION BY player_id
             ORDER BY game_date, game_pk
         ) AS player_game_number
-    FROM batter_game_advanced
+    FROM batter_game_features
 ),
 rolling AS (
     SELECT
@@ -117,6 +182,18 @@ rolling AS (
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_total_bases_before,
 
+        SUM(plate_appearances) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_plate_appearances_before,
+
+        SUM(game_sac_flies) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_sac_flies_before,
+
         SUM(game_woba_numerator) OVER (
             PARTITION BY player_id
             ORDER BY game_date, game_pk
@@ -146,6 +223,60 @@ rolling AS (
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_batted_balls_before,
+
+        SUM(game_line_drives) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_line_drives_before,
+
+        SUM(game_ground_balls) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_ground_balls_before,
+
+        SUM(game_fly_balls) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_fly_balls_before,
+
+        SUM(game_popups) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_popups_before,
+
+        SUM(game_pitches_seen) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_pitches_seen_before,
+
+        SUM(game_swings) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_swings_before,
+
+        SUM(game_whiffs) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_whiffs_before,
+
+        SUM(game_out_of_zone_pitches) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_out_of_zone_pitches_before,
+
+        SUM(game_chases) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_chases_before,
 
         AVG(game_xba) OVER (
             PARTITION BY player_id
@@ -261,6 +392,186 @@ rolling AS (
             ELSE NULL
         END AS last_7_games_barrel_rate,
 
+        CASE
+            WHEN SUM(game_batted_balls) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_line_drives) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_batted_balls) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_7_games_line_drive_rate,
+
+        CASE
+            WHEN SUM(game_batted_balls) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_ground_balls) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_batted_balls) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_7_games_ground_ball_rate,
+
+        CASE
+            WHEN SUM(game_batted_balls) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_fly_balls) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_batted_balls) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_7_games_fly_ball_rate,
+
+        CASE
+            WHEN SUM(game_batted_balls) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_popups) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_batted_balls) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_7_games_popup_rate,
+
+        CASE
+            WHEN SUM(plate_appearances) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(strikeouts) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(plate_appearances) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_7_games_k_rate,
+
+        CASE
+            WHEN SUM(plate_appearances) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(walks) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(plate_appearances) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_7_games_walk_rate,
+
+        CASE
+            WHEN SUM(at_bats - strikeouts - home_runs + game_sac_flies) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(hits - home_runs) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(at_bats - strikeouts - home_runs + game_sac_flies) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_7_games_babip,
+
+        CASE
+            WHEN SUM(game_out_of_zone_pitches) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_chases) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_out_of_zone_pitches) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_7_games_chase_rate,
+
+        CASE
+            WHEN SUM(game_pitches_seen) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_swings) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_pitches_seen) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_7_games_swing_rate,
+
+        CASE
+            WHEN SUM(game_swings) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_whiffs) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_swings) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_7_games_whiff_rate,
+
         AVG(game_avg_exit_velocity) OVER (
             PARTITION BY player_id
             ORDER BY game_date, game_pk
@@ -290,11 +601,22 @@ SELECT
     COALESCE(season_walks_before, 0) AS season_walks_before,
     COALESCE(season_strikeouts_before, 0) AS season_strikeouts_before,
     COALESCE(season_total_bases_before, 0) AS season_total_bases_before,
+    COALESCE(season_plate_appearances_before, 0) AS season_plate_appearances_before,
+    COALESCE(season_sac_flies_before, 0) AS season_sac_flies_before,
     COALESCE(season_woba_numerator_before, 0) AS season_woba_numerator_before,
     COALESCE(season_woba_denom_before, 0) AS season_woba_denom_before,
     COALESCE(season_hard_hit_balls_before, 0) AS season_hard_hit_balls_before,
     COALESCE(season_barrels_before, 0) AS season_barrels_before,
     COALESCE(season_batted_balls_before, 0) AS season_batted_balls_before,
+    COALESCE(season_line_drives_before, 0) AS season_line_drives_before,
+    COALESCE(season_ground_balls_before, 0) AS season_ground_balls_before,
+    COALESCE(season_fly_balls_before, 0) AS season_fly_balls_before,
+    COALESCE(season_popups_before, 0) AS season_popups_before,
+    COALESCE(season_pitches_seen_before, 0) AS season_pitches_seen_before,
+    COALESCE(season_swings_before, 0) AS season_swings_before,
+    COALESCE(season_whiffs_before, 0) AS season_whiffs_before,
+    COALESCE(season_out_of_zone_pitches_before, 0) AS season_out_of_zone_pitches_before,
+    COALESCE(season_chases_before, 0) AS season_chases_before,
 
     CASE
         WHEN season_at_bats_before > 0
@@ -307,6 +629,25 @@ SELECT
         THEN season_woba_numerator_before::numeric / season_woba_denom_before
         ELSE NULL
     END AS season_woba_before,
+
+    CASE
+        WHEN (season_at_bats_before - season_strikeouts_before - season_home_runs_before + season_sac_flies_before) > 0
+        THEN (season_hits_before - season_home_runs_before)::numeric
+             / (season_at_bats_before - season_strikeouts_before - season_home_runs_before + season_sac_flies_before)
+        ELSE NULL
+    END AS season_babip_before,
+
+    CASE
+        WHEN season_plate_appearances_before > 0
+        THEN season_strikeouts_before::numeric / season_plate_appearances_before
+        ELSE NULL
+    END AS season_k_rate_before,
+
+    CASE
+        WHEN season_plate_appearances_before > 0
+        THEN season_walks_before::numeric / season_plate_appearances_before
+        ELSE NULL
+    END AS season_walk_rate_before,
 
     season_xba_before,
     season_xslg_before,
@@ -323,6 +664,48 @@ SELECT
         THEN season_barrels_before::numeric / season_batted_balls_before
         ELSE NULL
     END AS season_barrel_rate_before,
+
+    CASE
+        WHEN season_batted_balls_before > 0
+        THEN season_line_drives_before::numeric / season_batted_balls_before
+        ELSE NULL
+    END AS season_line_drive_rate_before,
+
+    CASE
+        WHEN season_batted_balls_before > 0
+        THEN season_ground_balls_before::numeric / season_batted_balls_before
+        ELSE NULL
+    END AS season_ground_ball_rate_before,
+
+    CASE
+        WHEN season_batted_balls_before > 0
+        THEN season_fly_balls_before::numeric / season_batted_balls_before
+        ELSE NULL
+    END AS season_fly_ball_rate_before,
+
+    CASE
+        WHEN season_batted_balls_before > 0
+        THEN season_popups_before::numeric / season_batted_balls_before
+        ELSE NULL
+    END AS season_popup_rate_before,
+
+    CASE
+        WHEN season_out_of_zone_pitches_before > 0
+        THEN season_chases_before::numeric / season_out_of_zone_pitches_before
+        ELSE NULL
+    END AS season_chase_rate_before,
+
+    CASE
+        WHEN season_pitches_seen_before > 0
+        THEN season_swings_before::numeric / season_pitches_seen_before
+        ELSE NULL
+    END AS season_swing_rate_before,
+
+    CASE
+        WHEN season_swings_before > 0
+        THEN season_whiffs_before::numeric / season_swings_before
+        ELSE NULL
+    END AS season_whiff_rate_before,
 
     season_avg_exit_velocity_before,
     season_avg_launch_angle_before,
@@ -361,6 +744,16 @@ SELECT
     last_7_games_xwoba,
     last_7_games_hard_hit_rate,
     last_7_games_barrel_rate,
+    last_7_games_line_drive_rate,
+    last_7_games_ground_ball_rate,
+    last_7_games_fly_ball_rate,
+    last_7_games_popup_rate,
+    last_7_games_k_rate,
+    last_7_games_walk_rate,
+    last_7_games_babip,
+    last_7_games_chase_rate,
+    last_7_games_swing_rate,
+    last_7_games_whiff_rate,
     last_7_games_avg_exit_velocity,
     last_7_games_avg_launch_angle,
 

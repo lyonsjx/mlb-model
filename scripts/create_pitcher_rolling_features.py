@@ -14,7 +14,54 @@ create_table_sql = """
 DROP TABLE IF EXISTS pitcher_rolling_features;
 
 CREATE TABLE pitcher_rolling_features AS
-WITH pitcher_game_advanced AS (
+WITH pitcher_game_discipline AS (
+    SELECT
+        game_date,
+        game_pk,
+        pitcher AS player_id,
+        COUNT(*) AS game_pitches_thrown,
+        SUM(
+            CASE
+                WHEN description IN (
+                    'swinging_strike',
+                    'swinging_strike_blocked',
+                    'foul',
+                    'foul_tip',
+                    'foul_bunt',
+                    'hit_into_play',
+                    'missed_bunt'
+                )
+                THEN 1 ELSE 0
+            END
+        ) AS game_swings_against,
+        SUM(
+            CASE
+                WHEN description IN ('swinging_strike', 'swinging_strike_blocked', 'missed_bunt')
+                THEN 1 ELSE 0
+            END
+        ) AS game_whiffs_induced,
+        SUM(CASE WHEN zone IS NOT NULL AND zone NOT BETWEEN 1 AND 9 THEN 1 ELSE 0 END) AS game_out_of_zone_pitches,
+        SUM(
+            CASE
+                WHEN zone IS NOT NULL
+                  AND zone NOT BETWEEN 1 AND 9
+                  AND description IN (
+                    'swinging_strike',
+                    'swinging_strike_blocked',
+                    'foul',
+                    'foul_tip',
+                    'foul_bunt',
+                    'hit_into_play',
+                    'missed_bunt'
+                  )
+                THEN 1 ELSE 0
+            END
+        ) AS game_chases_induced
+    FROM raw_statcast
+    WHERE pitcher IS NOT NULL
+    GROUP BY game_date, game_pk, pitcher
+),
+pitcher_game_advanced AS (
     SELECT
         p.game_date,
         p.game_pk,
@@ -47,6 +94,10 @@ WITH pitcher_game_advanced AS (
         AVG(r.launch_angle) AS game_avg_launch_angle_allowed,
         SUM(CASE WHEN r.launch_speed >= 95 THEN 1 ELSE 0 END) AS game_hard_hit_balls_allowed,
         SUM(CASE WHEN r.launch_speed >= 98 AND r.launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END) AS game_barrels_allowed,
+        SUM(CASE WHEN r.bb_type = 'line_drive' THEN 1 ELSE 0 END) AS game_line_drives_allowed,
+        SUM(CASE WHEN r.bb_type = 'ground_ball' THEN 1 ELSE 0 END) AS game_ground_balls_allowed,
+        SUM(CASE WHEN r.bb_type = 'fly_ball' THEN 1 ELSE 0 END) AS game_fly_balls_allowed,
+        SUM(CASE WHEN r.bb_type = 'popup' THEN 1 ELSE 0 END) AS game_popups_allowed,
         COUNT(r.launch_speed) AS game_batted_balls_allowed
     FROM pitcher_game_view p
     LEFT JOIN raw_statcast r
@@ -76,6 +127,19 @@ WITH pitcher_game_advanced AS (
         p.had_6_plus_strikeouts,
         p.had_7_plus_strikeouts
 ),
+pitcher_game_features AS (
+    SELECT
+        a.*,
+        COALESCE(d.game_pitches_thrown, 0) AS game_pitches_tracked,
+        COALESCE(d.game_swings_against, 0) AS game_swings_against,
+        COALESCE(d.game_whiffs_induced, 0) AS game_whiffs_induced,
+        COALESCE(d.game_out_of_zone_pitches, 0) AS game_out_of_zone_pitches,
+        COALESCE(d.game_chases_induced, 0) AS game_chases_induced
+    FROM pitcher_game_advanced a
+    LEFT JOIN pitcher_game_discipline d
+        ON a.game_pk = d.game_pk
+        AND a.player_id = d.player_id
+),
 ordered_games AS (
     SELECT
         *,
@@ -83,7 +147,7 @@ ordered_games AS (
             PARTITION BY player_id
             ORDER BY game_date, game_pk
         ) AS pitcher_game_number
-    FROM pitcher_game_advanced
+    FROM pitcher_game_features
 ),
 rolling AS (
     SELECT
@@ -178,6 +242,60 @@ rolling AS (
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_batted_balls_allowed_before,
+
+        SUM(game_line_drives_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_line_drives_allowed_before,
+
+        SUM(game_ground_balls_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_ground_balls_allowed_before,
+
+        SUM(game_fly_balls_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_fly_balls_allowed_before,
+
+        SUM(game_popups_allowed) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_popups_allowed_before,
+
+        SUM(game_pitches_tracked) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_pitches_tracked_before,
+
+        SUM(game_swings_against) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_swings_against_before,
+
+        SUM(game_whiffs_induced) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_whiffs_induced_before,
+
+        SUM(game_out_of_zone_pitches) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_out_of_zone_pitches_before,
+
+        SUM(game_chases_induced) OVER (
+            PARTITION BY player_id
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS season_chases_induced_before,
 
         AVG(game_xba_allowed) OVER (
             PARTITION BY player_id
@@ -305,6 +423,132 @@ rolling AS (
             ELSE NULL
         END AS last_3_games_barrel_rate_allowed,
 
+        CASE
+            WHEN SUM(game_batted_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_line_drives_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_batted_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_3_games_line_drive_rate_allowed,
+
+        CASE
+            WHEN SUM(game_batted_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_ground_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_batted_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_3_games_ground_ball_rate_allowed,
+
+        CASE
+            WHEN SUM(game_batted_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_fly_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_batted_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_3_games_fly_ball_rate_allowed,
+
+        CASE
+            WHEN SUM(game_batted_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_popups_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_batted_balls_allowed) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_3_games_popup_rate_allowed,
+
+        CASE
+            WHEN SUM(game_out_of_zone_pitches) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_chases_induced) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_out_of_zone_pitches) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_3_games_chase_rate_allowed,
+
+        CASE
+            WHEN SUM(game_pitches_tracked) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_swings_against) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_pitches_tracked) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_3_games_swing_rate_allowed,
+
+        CASE
+            WHEN SUM(game_swings_against) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_whiffs_induced) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_swings_against) OVER (
+                PARTITION BY player_id
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_3_games_whiff_rate_allowed,
+
         AVG(game_avg_exit_velocity_allowed) OVER (
             PARTITION BY player_id
             ORDER BY game_date, game_pk
@@ -368,6 +612,15 @@ SELECT
     COALESCE(season_hard_hit_balls_allowed_before, 0) AS season_hard_hit_balls_allowed_before,
     COALESCE(season_barrels_allowed_before, 0) AS season_barrels_allowed_before,
     COALESCE(season_batted_balls_allowed_before, 0) AS season_batted_balls_allowed_before,
+    COALESCE(season_line_drives_allowed_before, 0) AS season_line_drives_allowed_before,
+    COALESCE(season_ground_balls_allowed_before, 0) AS season_ground_balls_allowed_before,
+    COALESCE(season_fly_balls_allowed_before, 0) AS season_fly_balls_allowed_before,
+    COALESCE(season_popups_allowed_before, 0) AS season_popups_allowed_before,
+    COALESCE(season_pitches_tracked_before, 0) AS season_pitches_tracked_before,
+    COALESCE(season_swings_against_before, 0) AS season_swings_against_before,
+    COALESCE(season_whiffs_induced_before, 0) AS season_whiffs_induced_before,
+    COALESCE(season_out_of_zone_pitches_before, 0) AS season_out_of_zone_pitches_before,
+    COALESCE(season_chases_induced_before, 0) AS season_chases_induced_before,
 
     CASE
         WHEN season_batters_faced_before > 0
@@ -416,6 +669,48 @@ SELECT
         ELSE NULL
     END AS season_barrel_rate_allowed_before,
 
+    CASE
+        WHEN season_batted_balls_allowed_before > 0
+        THEN season_line_drives_allowed_before::numeric / season_batted_balls_allowed_before
+        ELSE NULL
+    END AS season_line_drive_rate_allowed_before,
+
+    CASE
+        WHEN season_batted_balls_allowed_before > 0
+        THEN season_ground_balls_allowed_before::numeric / season_batted_balls_allowed_before
+        ELSE NULL
+    END AS season_ground_ball_rate_allowed_before,
+
+    CASE
+        WHEN season_batted_balls_allowed_before > 0
+        THEN season_fly_balls_allowed_before::numeric / season_batted_balls_allowed_before
+        ELSE NULL
+    END AS season_fly_ball_rate_allowed_before,
+
+    CASE
+        WHEN season_batted_balls_allowed_before > 0
+        THEN season_popups_allowed_before::numeric / season_batted_balls_allowed_before
+        ELSE NULL
+    END AS season_popup_rate_allowed_before,
+
+    CASE
+        WHEN season_out_of_zone_pitches_before > 0
+        THEN season_chases_induced_before::numeric / season_out_of_zone_pitches_before
+        ELSE NULL
+    END AS season_chase_rate_allowed_before,
+
+    CASE
+        WHEN season_pitches_tracked_before > 0
+        THEN season_swings_against_before::numeric / season_pitches_tracked_before
+        ELSE NULL
+    END AS season_swing_rate_allowed_before,
+
+    CASE
+        WHEN season_swings_against_before > 0
+        THEN season_whiffs_induced_before::numeric / season_swings_against_before
+        ELSE NULL
+    END AS season_whiff_rate_allowed_before,
+
     season_avg_exit_velocity_allowed_before,
     season_avg_launch_angle_allowed_before,
 
@@ -461,6 +756,13 @@ SELECT
     last_3_games_xwoba_allowed,
     last_3_games_hard_hit_rate_allowed,
     last_3_games_barrel_rate_allowed,
+    last_3_games_line_drive_rate_allowed,
+    last_3_games_ground_ball_rate_allowed,
+    last_3_games_fly_ball_rate_allowed,
+    last_3_games_popup_rate_allowed,
+    last_3_games_chase_rate_allowed,
+    last_3_games_swing_rate_allowed,
+    last_3_games_whiff_rate_allowed,
     last_3_games_avg_exit_velocity_allowed,
     last_3_games_avg_launch_angle_allowed,
     last_3_games_babip_allowed,

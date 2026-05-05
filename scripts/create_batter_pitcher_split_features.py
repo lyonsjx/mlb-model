@@ -29,6 +29,7 @@ WITH batter_pa AS (
         estimated_ba_using_speedangle,
         estimated_slg_using_speedangle,
         estimated_woba_using_speedangle,
+        bb_type,
         launch_speed,
         launch_angle
     FROM raw_statcast
@@ -71,6 +72,10 @@ batter_game_splits AS (
         AVG(launch_angle) AS avg_launch_angle,
         SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END) AS hard_hit_balls,
         SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END) AS barrels,
+        SUM(CASE WHEN bb_type = 'line_drive' THEN 1 ELSE 0 END) AS line_drives,
+        SUM(CASE WHEN bb_type = 'ground_ball' THEN 1 ELSE 0 END) AS ground_balls,
+        SUM(CASE WHEN bb_type = 'fly_ball' THEN 1 ELSE 0 END) AS fly_balls,
+        SUM(CASE WHEN bb_type = 'popup' THEN 1 ELSE 0 END) AS popups,
         COUNT(launch_speed) AS batted_balls
     FROM batter_pa
     GROUP BY
@@ -142,6 +147,26 @@ batter_split_rolling AS (
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS batter_split_batted_balls_before,
+        SUM(line_drives) OVER (
+            PARTITION BY batter_id, pitcher_throws
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS batter_split_line_drives_before,
+        SUM(ground_balls) OVER (
+            PARTITION BY batter_id, pitcher_throws
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS batter_split_ground_balls_before,
+        SUM(fly_balls) OVER (
+            PARTITION BY batter_id, pitcher_throws
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS batter_split_fly_balls_before,
+        SUM(popups) OVER (
+            PARTITION BY batter_id, pitcher_throws
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS batter_split_popups_before,
         AVG(xba) OVER (
             PARTITION BY batter_id, pitcher_throws
             ORDER BY game_date, game_pk
@@ -182,6 +207,7 @@ pitcher_pa AS (
         estimated_ba_using_speedangle,
         estimated_slg_using_speedangle,
         estimated_woba_using_speedangle,
+        bb_type,
         launch_speed,
         launch_angle
     FROM raw_statcast
@@ -225,6 +251,10 @@ pitcher_game_splits AS (
         AVG(launch_angle) AS avg_launch_angle_allowed,
         SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END) AS hard_hit_balls_allowed,
         SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END) AS barrels_allowed,
+        SUM(CASE WHEN bb_type = 'line_drive' THEN 1 ELSE 0 END) AS line_drives_allowed,
+        SUM(CASE WHEN bb_type = 'ground_ball' THEN 1 ELSE 0 END) AS ground_balls_allowed,
+        SUM(CASE WHEN bb_type = 'fly_ball' THEN 1 ELSE 0 END) AS fly_balls_allowed,
+        SUM(CASE WHEN bb_type = 'popup' THEN 1 ELSE 0 END) AS popups_allowed,
         COUNT(launch_speed) AS batted_balls_allowed
     FROM pitcher_pa
     GROUP BY
@@ -306,6 +336,26 @@ pitcher_split_rolling AS (
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS pitcher_split_batted_balls_allowed_before,
+        SUM(line_drives_allowed) OVER (
+            PARTITION BY pitcher_id, batter_stand
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS pitcher_split_line_drives_allowed_before,
+        SUM(ground_balls_allowed) OVER (
+            PARTITION BY pitcher_id, batter_stand
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS pitcher_split_ground_balls_allowed_before,
+        SUM(fly_balls_allowed) OVER (
+            PARTITION BY pitcher_id, batter_stand
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS pitcher_split_fly_balls_allowed_before,
+        SUM(popups_allowed) OVER (
+            PARTITION BY pitcher_id, batter_stand
+            ORDER BY game_date, game_pk
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS pitcher_split_popups_allowed_before,
         AVG(xba_allowed) OVER (
             PARTITION BY pitcher_id, batter_stand
             ORDER BY game_date, game_pk
@@ -357,6 +407,10 @@ SELECT
     COALESCE(b.batter_split_hard_hit_balls_before, 0) AS batter_split_hard_hit_balls_before,
     COALESCE(b.batter_split_barrels_before, 0) AS batter_split_barrels_before,
     COALESCE(b.batter_split_batted_balls_before, 0) AS batter_split_batted_balls_before,
+    COALESCE(b.batter_split_line_drives_before, 0) AS batter_split_line_drives_before,
+    COALESCE(b.batter_split_ground_balls_before, 0) AS batter_split_ground_balls_before,
+    COALESCE(b.batter_split_fly_balls_before, 0) AS batter_split_fly_balls_before,
+    COALESCE(b.batter_split_popups_before, 0) AS batter_split_popups_before,
     CASE
         WHEN b.batter_split_at_bats_before > 0
         THEN b.batter_split_hits_before::numeric / b.batter_split_at_bats_before
@@ -380,6 +434,26 @@ SELECT
         THEN b.batter_split_barrels_before::numeric / b.batter_split_batted_balls_before
         ELSE NULL
     END AS batter_split_barrel_rate_before,
+    CASE
+        WHEN b.batter_split_batted_balls_before > 0
+        THEN b.batter_split_line_drives_before::numeric / b.batter_split_batted_balls_before
+        ELSE NULL
+    END AS batter_split_line_drive_rate_before,
+    CASE
+        WHEN b.batter_split_batted_balls_before > 0
+        THEN b.batter_split_ground_balls_before::numeric / b.batter_split_batted_balls_before
+        ELSE NULL
+    END AS batter_split_ground_ball_rate_before,
+    CASE
+        WHEN b.batter_split_batted_balls_before > 0
+        THEN b.batter_split_fly_balls_before::numeric / b.batter_split_batted_balls_before
+        ELSE NULL
+    END AS batter_split_fly_ball_rate_before,
+    CASE
+        WHEN b.batter_split_batted_balls_before > 0
+        THEN b.batter_split_popups_before::numeric / b.batter_split_batted_balls_before
+        ELSE NULL
+    END AS batter_split_popup_rate_before,
     b.batter_split_avg_exit_velocity_before,
     b.batter_split_avg_launch_angle_before,
 
@@ -397,6 +471,10 @@ SELECT
     COALESCE(p.pitcher_split_hard_hit_balls_allowed_before, 0) AS pitcher_split_hard_hit_balls_allowed_before,
     COALESCE(p.pitcher_split_barrels_allowed_before, 0) AS pitcher_split_barrels_allowed_before,
     COALESCE(p.pitcher_split_batted_balls_allowed_before, 0) AS pitcher_split_batted_balls_allowed_before,
+    COALESCE(p.pitcher_split_line_drives_allowed_before, 0) AS pitcher_split_line_drives_allowed_before,
+    COALESCE(p.pitcher_split_ground_balls_allowed_before, 0) AS pitcher_split_ground_balls_allowed_before,
+    COALESCE(p.pitcher_split_fly_balls_allowed_before, 0) AS pitcher_split_fly_balls_allowed_before,
+    COALESCE(p.pitcher_split_popups_allowed_before, 0) AS pitcher_split_popups_allowed_before,
     CASE
         WHEN p.pitcher_split_batters_faced_before > 0
         THEN p.pitcher_split_strikeouts_before::numeric / p.pitcher_split_batters_faced_before
@@ -436,6 +514,26 @@ SELECT
         THEN p.pitcher_split_barrels_allowed_before::numeric / p.pitcher_split_batted_balls_allowed_before
         ELSE NULL
     END AS pitcher_split_barrel_rate_allowed_before,
+    CASE
+        WHEN p.pitcher_split_batted_balls_allowed_before > 0
+        THEN p.pitcher_split_line_drives_allowed_before::numeric / p.pitcher_split_batted_balls_allowed_before
+        ELSE NULL
+    END AS pitcher_split_line_drive_rate_allowed_before,
+    CASE
+        WHEN p.pitcher_split_batted_balls_allowed_before > 0
+        THEN p.pitcher_split_ground_balls_allowed_before::numeric / p.pitcher_split_batted_balls_allowed_before
+        ELSE NULL
+    END AS pitcher_split_ground_ball_rate_allowed_before,
+    CASE
+        WHEN p.pitcher_split_batted_balls_allowed_before > 0
+        THEN p.pitcher_split_fly_balls_allowed_before::numeric / p.pitcher_split_batted_balls_allowed_before
+        ELSE NULL
+    END AS pitcher_split_fly_ball_rate_allowed_before,
+    CASE
+        WHEN p.pitcher_split_batted_balls_allowed_before > 0
+        THEN p.pitcher_split_popups_allowed_before::numeric / p.pitcher_split_batted_balls_allowed_before
+        ELSE NULL
+    END AS pitcher_split_popup_rate_allowed_before,
     p.pitcher_split_avg_exit_velocity_allowed_before,
     p.pitcher_split_avg_launch_angle_allowed_before,
 
