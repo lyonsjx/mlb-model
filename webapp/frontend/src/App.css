@@ -871,29 +871,255 @@ h3 {
   color: var(--green);
 }
 
-.performance-hero-panel,
-.performance-panel,
+.performance-command-panel,
+.performance-chart-panel,
+.performance-table-panel,
+.performance-market-panel,
+.performance-segment-panel,
 .performance-audit-panel {
   display: grid;
   gap: 14px;
 }
 
-.performance-hero-header {
+.performance-command-header {
   display: flex;
   justify-content: space-between;
   gap: 16px;
   align-items: flex-start;
 }
 
-.performance-hero-header h2 {
+.performance-command-header h2 {
   margin: 4px 0 4px;
-  font-size: 2rem;
+  font-size: 2.35rem;
   letter-spacing: 0;
 }
 
-.performance-hero-header p {
+.performance-command-header p {
   margin: 0;
   color: var(--text-muted);
+}
+
+.performance-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.performance-kpi-strip div {
+  min-width: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background:
+    linear-gradient(180deg, #ffffff, #fbfcfe),
+    #ffffff;
+  box-shadow: var(--shadow-subtle);
+  padding: 12px;
+}
+
+.performance-kpi-strip span,
+.market-timing-grid span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 850;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.performance-kpi-strip strong,
+.market-timing-grid strong {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-strong);
+  font-size: 1.12rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.performance-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(330px, 0.72fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.performance-chart-panel {
+  min-height: 390px;
+}
+
+.performance-chart-tooltip {
+  display: grid;
+  gap: 7px;
+  min-width: 170px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.15);
+  padding: 10px 12px;
+}
+
+.performance-chart-tooltip > span {
+  color: var(--text-strong);
+  font-size: 0.78rem;
+  font-weight: 850;
+}
+
+.performance-chart-tooltip div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.performance-chart-tooltip small {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 820;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.performance-chart-tooltip strong {
+  color: var(--text-strong);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.market-timing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.market-timing-grid div {
+  min-width: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  padding: 11px;
+}
+
+.market-timing-grid strong.is-good,
+.segment-result.is-good strong,
+.table-number.is-good {
+  color: var(--green);
+}
+
+.market-timing-grid strong.is-bad,
+.segment-result.is-bad strong,
+.table-number.is-bad {
+  color: var(--red);
+}
+
+.market-note {
+  margin: 0;
+  border: 1px solid rgba(23, 92, 211, 0.12);
+  border-radius: var(--radius-sm);
+  background: rgba(239, 248, 255, 0.7);
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  padding: 11px 12px;
+}
+
+.performance-strategy-table table {
+  min-width: 820px;
+}
+
+.performance-strategy-table strong {
+  color: var(--text-strong);
+}
+
+.table-number {
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+
+.performance-segment-panel {
+  min-width: 0;
+}
+
+.segment-tabs {
+  display: inline-flex;
+  gap: 4px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--bg-muted);
+  padding: 4px;
+}
+
+.segment-tabs button {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 820;
+  padding: 7px 12px;
+}
+
+.segment-tabs button.is-active {
+  background: #ffffff;
+  color: var(--text-strong);
+  box-shadow: var(--shadow-subtle);
+}
+
+.performance-segment-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(320px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.performance-segment-chart {
+  min-width: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: #ffffff;
+  padding: 10px;
+}
+
+.performance-segment-list {
+  display: grid;
+  gap: 8px;
+}
+
+.performance-segment-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, auto);
+  gap: 10px;
+  align-items: center;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  box-shadow: var(--shadow-subtle);
+  padding: 10px 11px;
+}
+
+.performance-segment-row strong,
+.segment-result strong {
+  display: block;
+  color: var(--text-strong);
+  font-size: 0.9rem;
+}
+
+.performance-segment-row span,
+.segment-result span {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 720;
+}
+
+.segment-result {
+  text-align: right;
+}
+
+.audit-card.is-compact {
+  grid-template-columns: minmax(0, 1.15fr) minmax(150px, 0.62fr) minmax(190px, 0.9fr) auto;
 }
 
 .performance-stat-grid,
@@ -4311,6 +4537,15 @@ input[type='range']::-moz-range-thumb {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .performance-main-grid,
+  .performance-segment-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .performance-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .performance-rank-row {
     grid-template-columns: 34px minmax(0, 1fr);
   }
@@ -4563,7 +4798,7 @@ input[type='range']::-moz-range-thumb {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .performance-hero-header,
+  .performance-command-header,
   .pagination-row {
     flex-direction: column;
     align-items: stretch;
@@ -4571,8 +4806,25 @@ input[type='range']::-moz-range-thumb {
 
   .performance-stat-grid,
   .performance-insight-grid,
+  .performance-main-grid,
+  .performance-segment-layout,
   .audit-card {
     grid-template-columns: 1fr;
+  }
+
+  .performance-kpi-strip,
+  .market-timing-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .segment-tabs {
+    width: 100%;
+    overflow-x: auto;
+    justify-content: flex-start;
+  }
+
+  .segment-tabs button {
+    flex: 1 0 auto;
   }
 
   .performance-stat-card,

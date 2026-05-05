@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { BarChart3, ChevronLeft, ChevronRight, CircleDollarSign, Target, TrendingUp } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -20,6 +20,7 @@ import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import type { ClvGroupRow, PerformanceBetDetail, PerformanceGroupRow, PerformancePayload } from '../types/dashboard'
 
 const AUDIT_PAGE_SIZE = 8
+type SegmentTab = 'strategy' | 'book' | 'team' | 'date'
 
 function groupLabel(value?: string | null) {
   if (!value) return 'Untracked'
@@ -39,7 +40,7 @@ function performanceTone(value?: number | null) {
 function statusBadgeClass(value?: string | null) {
   const normalized = String(value ?? '').toLowerCase()
   if (normalized === 'win' || normalized === 'settled' || normalized === 'beat market') return 'status-badge ok'
-  if (normalized === 'loss' || normalized === 'missed market') return 'status-badge danger'
+  if (normalized === 'loss' || normalized === 'missed market' || normalized === 'moved against') return 'status-badge danger'
   if (normalized === 'pending') return 'status-badge warn'
   return 'status-badge'
 }
@@ -50,16 +51,6 @@ function sortPerformanceRows(rows: PerformanceGroupRow[]) {
     if (profitDelta !== 0) return profitDelta
     return (b.roi_pct ?? -999) - (a.roi_pct ?? -999)
   })
-}
-
-function topPerformanceRow(rows?: PerformanceGroupRow[]) {
-  const settledRows = (rows ?? []).filter((row) => row.settled_bets > 0)
-  return sortPerformanceRows(settledRows)[0]
-}
-
-function bottomPerformanceRow(rows?: PerformanceGroupRow[]) {
-  const settledRows = (rows ?? []).filter((row) => row.settled_bets > 0)
-  return [...settledRows].sort((a, b) => (a.profit_loss_dollars ?? 0) - (b.profit_loss_dollars ?? 0))[0]
 }
 
 function sortRowsByGroupDate(rows: PerformanceGroupRow[]) {
@@ -73,84 +64,176 @@ function shortDate(value?: string | null) {
   return value
 }
 
-function currencyTooltip(value?: unknown) {
-  return formatCurrency(Number(value))
+function normalizeStrategy(value?: string | null) {
+  return String(value || 'untracked').trim().toLowerCase()
 }
 
-function percentTooltip(value?: unknown) {
-  return formatPercent(Number(value))
+function buildStrategyMeta(bets: PerformanceBetDetail[], clvRows: ClvGroupRow[]) {
+  const meta = new Map<string, { avgOdds: number | null; avgClv: number | null }>()
+  const clvByStrategy = new Map(clvRows.map((row) => [normalizeStrategy(row.group), row.avg_clv_implied_probability_pct ?? null]))
+  const oddsByStrategy = new Map<string, number[]>()
+
+  bets.forEach((bet) => {
+    const key = normalizeStrategy(bet.strategy_mode)
+    const odds = Number(bet.american_odds)
+    if (!Number.isFinite(odds)) return
+    oddsByStrategy.set(key, [...(oddsByStrategy.get(key) ?? []), odds])
+  })
+
+  oddsByStrategy.forEach((odds, key) => {
+    meta.set(key, {
+      avgOdds: odds.length ? odds.reduce((total, value) => total + value, 0) / odds.length : null,
+      avgClv: clvByStrategy.get(key) ?? null,
+    })
+  })
+  clvByStrategy.forEach((avgClv, key) => {
+    if (!meta.has(key)) meta.set(key, { avgOdds: null, avgClv })
+  })
+
+  return meta
 }
 
-function DailyProfitChart({ rows }: { rows: PerformanceGroupRow[] }) {
+function buildDailyPerformance(rows: PerformanceGroupRow[], bets: PerformanceBetDetail[]) {
+  const resultByDate = new Map<string, { wins: number; losses: number; bets: number }>()
+  bets.forEach((bet) => {
+    if (String(bet.status).toLowerCase() !== 'settled') return
+    const date = bet.game_date || bet.bet_date
+    if (!date) return
+    const existing = resultByDate.get(date) ?? { wins: 0, losses: 0, bets: 0 }
+    existing.bets += 1
+    if (String(bet.result).toLowerCase() === 'win') existing.wins += 1
+    if (String(bet.result).toLowerCase() === 'loss') existing.losses += 1
+    resultByDate.set(date, existing)
+  })
+
   let cumulativeProfit = 0
-  const data = sortRowsByGroupDate(rows)
+  return sortRowsByGroupDate(rows)
     .filter((row) => row.settled_bets > 0)
     .map((row) => {
-      cumulativeProfit += Number(row.profit_loss_dollars ?? 0)
+      const date = String(row.group ?? '')
+      const dailyProfit = Number(row.profit_loss_dollars ?? 0)
+      cumulativeProfit += dailyProfit
+      const results = resultByDate.get(date)
       return {
-        date: shortDate(row.group),
-        profit: Number(row.profit_loss_dollars ?? 0),
+        date,
+        shortDate: shortDate(date),
+        dailyProfit,
         cumulativeProfit,
+        wins: results?.wins ?? row.wins ?? 0,
+        losses: results?.losses ?? Math.max(0, row.settled_bets - (row.wins ?? 0)),
+        bets: results?.bets ?? row.settled_bets,
       }
     })
+}
 
+function recordFromBets(bets: PerformanceBetDetail[]) {
+  const settled = bets.filter((bet) => String(bet.status).toLowerCase() === 'settled')
+  const wins = settled.filter((bet) => String(bet.result).toLowerCase() === 'win').length
+  const losses = settled.filter((bet) => String(bet.result).toLowerCase() === 'loss').length
+  return { wins, losses, settled: settled.length }
+}
+
+type PerformanceTooltipPayload = {
+  payload?: {
+    date?: string
+    dailyProfit?: number
+    cumulativeProfit?: number
+    wins?: number
+    losses?: number
+    bets?: number
+  }
+}
+
+function PerformanceChartTooltip({ active, payload }: { active?: boolean; payload?: PerformanceTooltipPayload[] }) {
+  if (!active || !payload?.length) return null
+  const point = payload[0]?.payload
+  if (!point) return null
+
+  return (
+    <div className="performance-chart-tooltip">
+      <span>{point.date}</span>
+      <div><small>Daily P/L</small><strong>{formatCurrency(point.dailyProfit)}</strong></div>
+      <div><small>Cumulative</small><strong>{formatCurrency(point.cumulativeProfit)}</strong></div>
+      <div><small>Record</small><strong>{point.wins ?? 0}-{point.losses ?? 0}</strong></div>
+    </div>
+  )
+}
+
+function PerformanceProfitChart({ rows, bets }: { rows: PerformanceGroupRow[]; bets: PerformanceBetDetail[] }) {
+  const data = buildDailyPerformance(rows, bets)
   if (!data.length) return <span className="chart-empty">No settled bets yet</span>
 
   return (
-    <ResponsiveContainer width="100%" height={120}>
-      <LineChart data={data} margin={{ top: 8, right: 6, bottom: 0, left: -18 }}>
-        <CartesianGrid stroke="#eef2f6" vertical={false} />
-        <XAxis dataKey="date" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} minTickGap={18} />
-        <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
-        <Tooltip formatter={currencyTooltip} labelFormatter={(label) => `Date ${label}`} />
-        <Line type="monotone" dataKey="cumulativeProfit" stroke="#175cd3" strokeWidth={2.4} dot={false} name="Cumulative P/L" />
-      </LineChart>
+    <ResponsiveContainer width="100%" height={292}>
+      <AreaChart data={data} margin={{ top: 16, right: 24, bottom: 6, left: 0 }}>
+        <defs>
+          <linearGradient id="performanceProfitFill" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor="#175cd3" stopOpacity={0.2} />
+            <stop offset="100%" stopColor="#175cd3" stopOpacity={0.02} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid stroke="#e8eef6" vertical={false} />
+        <XAxis dataKey="shortDate" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={20} />
+        <YAxis tick={{ fontSize: 12 }} tickLine={false} axisLine={false} tickFormatter={(value) => `$${value}`} />
+        <Tooltip content={<PerformanceChartTooltip />} cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3' }} />
+        <Area
+          type="monotone"
+          dataKey="cumulativeProfit"
+          name="Cumulative P/L"
+          stroke="#175cd3"
+          strokeWidth={3}
+          fill="url(#performanceProfitFill)"
+          dot={{ r: 3.5, fill: '#ffffff', strokeWidth: 2 }}
+          activeDot={{ r: 6 }}
+        />
+      </AreaChart>
     </ResponsiveContainer>
   )
 }
 
-function DailyWinRateChart({ rows }: { rows: PerformanceGroupRow[] }) {
+function DailyProfitBars({ rows }: { rows: PerformanceGroupRow[] }) {
   const data = sortRowsByGroupDate(rows)
     .filter((row) => row.settled_bets > 0)
     .map((row) => ({
       date: shortDate(row.group),
-      winRate: Number(row.win_rate_pct ?? 0),
+      profit: Number(row.profit_loss_dollars ?? 0),
     }))
 
-  if (!data.length) return <span className="chart-empty">No win-rate trend yet</span>
+  if (!data.length) return <span className="chart-empty">No daily P/L yet</span>
 
   return (
-    <ResponsiveContainer width="100%" height={120}>
-      <BarChart data={data} margin={{ top: 8, right: 6, bottom: 0, left: -18 }}>
+    <ResponsiveContainer width="100%" height={180}>
+      <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
         <CartesianGrid stroke="#eef2f6" vertical={false} />
-        <XAxis dataKey="date" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} minTickGap={18} />
-        <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} domain={[0, 100]} />
-        <Tooltip formatter={percentTooltip} labelFormatter={(label) => `Date ${label}`} />
-        <Bar dataKey="winRate" name="Win rate" radius={[4, 4, 0, 0]} fill="#12b76a" />
+        <XAxis dataKey="date" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} minTickGap={18} />
+        <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+        <Tooltip formatter={(value) => formatCurrency(Number(value))} />
+        <Bar dataKey="profit" name="Daily P/L" radius={[5, 5, 0, 0]}>
+          {data.map((entry) => (
+            <Cell key={entry.date} fill={entry.profit >= 0 ? '#12b76a' : '#d92d20'} />
+          ))}
+        </Bar>
       </BarChart>
     </ResponsiveContainer>
   )
 }
 
-function SegmentProfitChart({ rows }: { rows: PerformanceGroupRow[] }) {
+function SegmentBarChart({ rows }: { rows: PerformanceGroupRow[] }) {
   const data = sortPerformanceRows(rows)
     .filter((row) => row.settled_bets > 0)
     .slice(0, 6)
-    .map((row) => ({
-      group: groupLabel(row.group),
-      profit: Number(row.profit_loss_dollars ?? 0),
-    }))
+    .map((row) => ({ group: groupLabel(row.group), profit: Number(row.profit_loss_dollars ?? 0) }))
 
-  if (!data.length) return <span className="chart-empty">No segment results yet</span>
+  if (!data.length) return <span className="chart-empty">No segment data yet</span>
 
   return (
-    <ResponsiveContainer width="100%" height={120}>
-      <BarChart data={data} margin={{ top: 8, right: 6, bottom: 0, left: -12 }}>
+    <ResponsiveContainer width="100%" height={180}>
+      <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
         <CartesianGrid stroke="#eef2f6" vertical={false} />
-        <XAxis dataKey="group" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} interval={0} />
-        <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
-        <Tooltip formatter={currencyTooltip} />
-        <Bar dataKey="profit" name="P/L" radius={[4, 4, 0, 0]}>
+        <XAxis dataKey="group" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} interval={0} />
+        <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+        <Tooltip formatter={(value) => formatCurrency(Number(value))} />
+        <Bar dataKey="profit" name="P/L" radius={[5, 5, 0, 0]}>
           {data.map((entry) => (
             <Cell key={entry.group} fill={entry.profit >= 0 ? '#12b76a' : '#d92d20'} />
           ))}
@@ -160,172 +243,167 @@ function SegmentProfitChart({ rows }: { rows: PerformanceGroupRow[] }) {
   )
 }
 
-function ClvRateChart({ rows }: { rows: ClvGroupRow[] }) {
-  const data = [...rows]
-    .filter((row) => row.matched_bets > 0)
-    .sort((a, b) => (b.positive_clv_rate_pct ?? 0) - (a.positive_clv_rate_pct ?? 0))
-    .slice(0, 6)
-    .map((row) => ({
-      group: groupLabel(row.group),
-      rate: Number(row.positive_clv_rate_pct ?? 0),
-    }))
-
-  if (!data.length) return <span className="chart-empty">No line-movement chart yet</span>
-
-  return (
-    <ResponsiveContainer width="100%" height={120}>
-      <BarChart data={data} margin={{ top: 8, right: 6, bottom: 0, left: -18 }}>
-        <CartesianGrid stroke="#eef2f6" vertical={false} />
-        <XAxis dataKey="group" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} interval={0} />
-        <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} domain={[0, 100]} />
-        <Tooltip formatter={percentTooltip} />
-        <Bar dataKey="rate" name="Beat market rate" radius={[4, 4, 0, 0]} fill="#175cd3" />
-      </BarChart>
-    </ResponsiveContainer>
-  )
-}
-
-function PerformanceStat({
-  label,
-  value,
-  detail,
-  icon,
-  chart,
-  tone = 'neutral',
-}: {
-  label: string
-  value: string | number
-  detail: string
-  icon: ReactNode
-  chart?: ReactNode
-  tone?: 'neutral' | 'good' | 'bad' | 'watch'
-}) {
-  const [isChartVisible, setIsChartVisible] = useState(false)
-
-  return (
-    <button
-      className={`performance-stat-card is-${tone}${chart ? ' has-chart' : ''}${isChartVisible ? ' is-flipped' : ''}`}
-      onClick={() => chart && setIsChartVisible((current) => !current)}
-      type="button"
-    >
-      {isChartVisible && chart ? (
-        <div className="performance-stat-chart">{chart}</div>
-      ) : (
-        <>
-          <div className="performance-stat-icon">{icon}</div>
-          <div>
-            <span>{label}</span>
-            <strong>{value}</strong>
-            <p>{detail}</p>
-          </div>
-        </>
-      )}
-      {chart ? <span className="flip-hint">{isChartVisible ? 'Show stat' : 'Show chart'}</span> : null}
-    </button>
-  )
-}
-
-function PerformanceInsight({
-  label,
-  value,
-  detail,
-  tone = 'neutral',
-}: {
-  label: string
-  value: string
-  detail: string
-  tone?: 'neutral' | 'good' | 'bad' | 'watch'
-}) {
-  return (
-    <div className={`performance-insight-card is-${tone}`}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-      <p>{detail}</p>
-    </div>
-  )
-}
-
-function PerformanceLeaderboard({
-  title,
-  subtitle,
+function StrategyPerformanceTable({
   rows,
-  emptyBody,
-  labelFormatter = groupLabel,
+  meta,
 }: {
-  title: string
-  subtitle: string
   rows: PerformanceGroupRow[]
-  emptyBody: string
-  labelFormatter?: (value?: string | null) => string
+  meta: Map<string, { avgOdds: number | null; avgClv: number | null }>
 }) {
-  const rankedRows = sortPerformanceRows(rows).slice(0, 6)
+  const sortedRows = sortPerformanceRows(rows).filter((row) => row.bets > 0)
 
   return (
-    <section className="panel performance-panel">
+    <section className="panel performance-table-panel">
       <div className="panel-header">
         <div>
-          <h2>{title}</h2>
-          <p>{subtitle}</p>
+          <h2>Strategy Performance</h2>
+          <p>Which betting styles are actually driving the bankroll.</p>
         </div>
       </div>
-
-      {rankedRows.length ? (
-        <div className="performance-rank-list">
-          {rankedRows.map((row, index) => (
-            <div className="performance-rank-row" key={`${title}-${row.group ?? index}`}>
-              <div className="rank-index">{index + 1}</div>
-              <div className="rank-main">
-                <strong>{labelFormatter(row.group)}</strong>
-                <span>{row.settled_bets}/{row.bets} settled, {formatPercent(row.win_rate_pct)} win rate</span>
-              </div>
-              <div className={`rank-result is-${performanceTone(row.profit_loss_dollars)}`}>
-                <strong>{formatCurrency(row.profit_loss_dollars)}</strong>
-                <span>{formatPercent(row.roi_pct)} ROI</span>
-              </div>
-            </div>
-          ))}
+      {sortedRows.length ? (
+        <div className="table-card performance-strategy-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Strategy</th>
+                <th>Bets</th>
+                <th>Record</th>
+                <th>Win Rate</th>
+                <th>P/L</th>
+                <th>ROI</th>
+                <th>Avg Odds</th>
+                <th>Avg CLV</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sortedRows.map((row) => {
+                const strategyMeta = meta.get(normalizeStrategy(row.group))
+                const losses = Math.max(0, row.settled_bets - row.wins)
+                return (
+                  <tr key={row.group ?? 'untracked'}>
+                    <td><strong>{groupLabel(row.group)}</strong></td>
+                    <td>{row.bets}</td>
+                    <td>{row.settled_bets ? `${row.wins}-${losses}` : 'N/A'}</td>
+                    <td>{formatPercent(row.win_rate_pct)}</td>
+                    <td className={`table-number is-${performanceTone(row.profit_loss_dollars)}`}>{formatCurrency(row.profit_loss_dollars)}</td>
+                    <td>{formatPercent(row.roi_pct)}</td>
+                    <td>{strategyMeta?.avgOdds !== null && strategyMeta?.avgOdds !== undefined ? formatOdds(Math.round(strategyMeta.avgOdds)) : 'N/A'}</td>
+                    <td>{formatPercent(strategyMeta?.avgClv)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       ) : (
-        <EmptyState title="No settled data yet" body={emptyBody} />
+        <EmptyState title="No strategy results yet" body="Settled bets will show which strategy is pulling its weight." />
       )}
     </section>
   )
 }
 
-function ClvStrategyPanel({ rows }: { rows: ClvGroupRow[] }) {
-  const rankedRows = [...rows]
+function MarketTimingPanel({ summary, rows }: { summary: PerformancePayload['clv_summary'] | undefined; rows: ClvGroupRow[] }) {
+  const best = [...rows]
     .filter((row) => row.matched_bets > 0)
-    .sort((a, b) => (b.avg_clv_implied_probability_pct ?? -999) - (a.avg_clv_implied_probability_pct ?? -999))
-    .slice(0, 5)
+    .sort((a, b) => (b.avg_clv_implied_probability_pct ?? -999) - (a.avg_clv_implied_probability_pct ?? -999))[0]
+  const sampleIsThin = (summary?.matched_bets ?? 0) < 25
 
   return (
-    <section className="panel performance-panel">
+    <section className="panel performance-market-panel">
       <div className="panel-header">
         <div>
           <h2>Market Timing</h2>
-          <p>Whether logged prices improved or got worse compared with the latest matched odds.</p>
+          <p>Whether your logged prices improved or got worse after entry.</p>
         </div>
       </div>
+      <div className="market-timing-grid">
+        <div>
+          <span>Avg Line Move</span>
+          <strong className={`is-${performanceTone(summary?.avg_clv_implied_probability_pct)}`}>
+            {formatPercent(summary?.avg_clv_implied_probability_pct)}
+          </strong>
+        </div>
+        <div>
+          <span>Matched Bets</span>
+          <strong>{summary?.matched_bets ?? 0}/{summary?.tracked_bets ?? 0}</strong>
+        </div>
+        <div>
+          <span>Beat Market</span>
+          <strong>{formatPercent(summary?.positive_clv_rate_pct)}</strong>
+        </div>
+        <div>
+          <span>Best Segment</span>
+          <strong>{best ? groupLabel(best.group) : 'N/A'}</strong>
+        </div>
+      </div>
+      <p className="market-note">
+        {sampleIsThin
+          ? 'Line movement is being tracked, but the matched sample is still thin.'
+          : 'Use this as a timing check, not a pick-quality score.'}
+      </p>
+    </section>
+  )
+}
 
-      {rankedRows.length ? (
-        <div className="performance-rank-list">
-          {rankedRows.map((row, index) => (
-            <div className="performance-rank-row" key={`clv-${row.group ?? index}`}>
-              <div className="rank-index">{index + 1}</div>
-              <div className="rank-main">
-                <strong>{groupLabel(row.group)}</strong>
-                <span>{row.positive_clv_bets}/{row.matched_bets} moved your way</span>
-              </div>
-              <div className={`rank-result is-${performanceTone(row.avg_clv_implied_probability_pct)}`}>
-                <strong>{formatPercent(row.avg_clv_implied_probability_pct)}</strong>
-                <span>{formatPercent(row.positive_clv_rate_pct)} favorable</span>
-              </div>
-            </div>
+function SegmentExplorer({
+  activeTab,
+  onTabChange,
+  performance,
+}: {
+  activeTab: SegmentTab
+  onTabChange: (tab: SegmentTab) => void
+  performance: PerformancePayload | null
+}) {
+  const tabConfig: Record<SegmentTab, { label: string; rows: PerformanceGroupRow[]; chartRows: PerformanceGroupRow[] }> = {
+    strategy: { label: 'Strategy', rows: performance?.by_strategy ?? [], chartRows: performance?.by_strategy ?? [] },
+    book: { label: 'Sportsbook', rows: performance?.by_book ?? [], chartRows: performance?.by_book ?? [] },
+    team: { label: 'Team', rows: performance?.by_team ?? [], chartRows: performance?.by_team ?? [] },
+    date: { label: 'Date', rows: performance?.by_day ?? [], chartRows: performance?.by_day ?? [] },
+  }
+  const active = tabConfig[activeTab]
+  const rows = activeTab === 'date'
+    ? [...active.rows].sort((a, b) => String(b.group ?? '').localeCompare(String(a.group ?? ''))).slice(0, 8)
+    : sortPerformanceRows(active.rows).slice(0, 8)
+
+  return (
+    <section className="panel performance-segment-panel">
+      <div className="panel-header">
+        <div>
+          <h2>Segment Explorer</h2>
+          <p>Slice results without turning the page into four separate spreadsheets.</p>
+        </div>
+        <div className="segment-tabs">
+          {(Object.keys(tabConfig) as SegmentTab[]).map((tab) => (
+            <button
+              className={activeTab === tab ? 'is-active' : ''}
+              key={tab}
+              onClick={() => onTabChange(tab)}
+              type="button"
+            >
+              {tabConfig[tab].label}
+            </button>
           ))}
         </div>
-      ) : (
-        <EmptyState title="No line-movement matches yet" body="Line movement appears when a logged bet can be matched to the latest odds report." />
-      )}
+      </div>
+      <div className="performance-segment-layout">
+        <div className="performance-segment-chart">
+          {activeTab === 'date' ? <DailyProfitBars rows={active.chartRows} /> : <SegmentBarChart rows={active.chartRows} />}
+        </div>
+        <div className="performance-segment-list">
+          {rows.length ? rows.map((row, index) => (
+            <div className="performance-segment-row" key={`${activeTab}-${row.group ?? index}`}>
+              <div>
+                <strong>{activeTab === 'date' ? row.group : groupLabel(row.group)}</strong>
+                <span>{row.settled_bets}/{row.bets} settled, {formatPercent(row.win_rate_pct)} win rate</span>
+              </div>
+              <div className={`segment-result is-${performanceTone(row.profit_loss_dollars)}`}>
+                <strong>{formatCurrency(row.profit_loss_dollars)}</strong>
+                <span>{formatPercent(row.roi_pct)} ROI</span>
+              </div>
+            </div>
+          )) : <EmptyState title="No segment data yet" body="Results will appear once matching bets settle." />}
+        </div>
+      </div>
     </section>
   )
 }
@@ -334,6 +412,7 @@ export default function PerformancePage({ performance }: { performance: Performa
   const [selectedBet, setSelectedBet] = useState<PerformanceBetDetail | null>(null)
   const [auditDate, setAuditDate] = useState('All')
   const [auditPage, setAuditPage] = useState(1)
+  const [segmentTab, setSegmentTab] = useState<SegmentTab>('strategy')
   const summary = performance?.summary
   const clvSummary = performance?.clv_summary
   const betDetails = useMemo(
@@ -357,14 +436,12 @@ export default function PerformancePage({ performance }: { performance: Performa
     : betDetails.filter((bet) => (bet.game_date || bet.bet_date) === auditDate)
   const auditPageCount = Math.max(1, Math.ceil(filteredAuditRows.length / AUDIT_PAGE_SIZE))
   const auditRows = filteredAuditRows.slice((auditPage - 1) * AUDIT_PAGE_SIZE, auditPage * AUDIT_PAGE_SIZE)
-  const settledBets = summary?.settled_bets ?? 0
-  const winRate = settledBets
-    ? ((performance?.bet_details ?? []).filter((bet) => bet.status === 'Settled' && bet.result === 'Win').length / settledBets) * 100
-    : null
-  const bestStrategy = topPerformanceRow(performance?.by_strategy)
-  const bestBook = topPerformanceRow(performance?.by_book)
-  const drag = bottomPerformanceRow(performance?.by_strategy)
-  const bestTeam = topPerformanceRow(performance?.by_team)
+  const record = useMemo(() => recordFromBets(betDetails), [betDetails])
+  const latestDay = useMemo(() => buildDailyPerformance(performance?.by_day ?? [], betDetails).at(-1), [betDetails, performance?.by_day])
+  const strategyMeta = useMemo(
+    () => buildStrategyMeta(betDetails, performance?.clv_by_strategy ?? []),
+    [betDetails, performance?.clv_by_strategy],
+  )
 
   useEffect(() => {
     setAuditPage(1)
@@ -372,122 +449,48 @@ export default function PerformancePage({ performance }: { performance: Performa
 
   return (
     <>
-      <section className="panel performance-hero-panel">
-        <div className="performance-hero-header">
+      <section className="panel performance-command-panel">
+        <div className="performance-command-header">
           <div>
             <span className="label-text">Performance Summary</span>
             <h2>{formatCurrency(summary?.settled_profit_loss)}</h2>
-            <p>
-              {settledBets} settled bets, {summary?.pending_bets ?? 0} open, {formatCurrency(summary?.pending_exposure)} currently at risk.
-            </p>
+            <p>{record.settled} settled bets, {summary?.pending_bets ?? 0} open, {formatCurrency(summary?.pending_exposure)} currently at risk.</p>
           </div>
           <span className={performanceTone(summary?.settled_profit_loss) === 'bad' ? 'status-badge danger' : 'status-badge ok'}>
             {formatPercent(summary?.settled_roi_pct)} ROI
           </span>
         </div>
-
-        <div className="performance-stat-grid">
-          <PerformanceStat
-            label="Win Rate"
-            value={formatPercent(winRate)}
-            detail={`${settledBets} settled decisions`}
-            icon={<Target size={18} />}
-            chart={<DailyWinRateChart rows={performance?.by_day ?? []} />}
-            tone={(winRate ?? 0) >= 55 ? 'good' : 'watch'}
-          />
-          <PerformanceStat
-            label="Avg Line Move"
-            value={formatPercent(clvSummary?.avg_clv_implied_probability_pct)}
-            detail={`${clvSummary?.matched_bets ?? 0}/${clvSummary?.tracked_bets ?? 0} matched bets`}
-            icon={<TrendingUp size={18} />}
-            chart={<DailyProfitChart rows={performance?.by_day ?? []} />}
-            tone={performanceTone(clvSummary?.avg_clv_implied_probability_pct)}
-          />
-          <PerformanceStat
-            label="Better Than Close"
-            value={formatPercent(clvSummary?.positive_clv_rate_pct)}
-            detail={`${clvSummary?.positive_clv_bets ?? 0} bets moved your way`}
-            icon={<BarChart3 size={18} />}
-            chart={<ClvRateChart rows={performance?.clv_by_strategy ?? []} />}
-            tone={(clvSummary?.positive_clv_rate_pct ?? 0) >= 50 ? 'good' : 'watch'}
-          />
-          <PerformanceStat
-            label="Pending Exposure"
-            value={formatCurrency(summary?.pending_exposure)}
-            detail={`${summary?.pending_bets ?? 0} open bets`}
-            icon={<CircleDollarSign size={18} />}
-            chart={<SegmentProfitChart rows={performance?.by_strategy ?? []} />}
-            tone="watch"
-          />
+        <div className="performance-kpi-strip">
+          <div><span>Record</span><strong>{record.wins}-{record.losses}</strong></div>
+          <div><span>Settled Bets</span><strong>{summary?.settled_bets ?? 0}</strong></div>
+          <div><span>Pending Exposure</span><strong>{formatCurrency(summary?.pending_exposure)}</strong></div>
+          <div><span>Latest Day P/L</span><strong>{formatCurrency(latestDay?.dailyProfit)}</strong></div>
         </div>
       </section>
 
-      <section className="performance-insight-grid">
-        <PerformanceInsight
-          label="Best Strategy"
-          value={bestStrategy ? groupLabel(bestStrategy.group) : 'Not enough settled bets'}
-          detail={bestStrategy ? `${formatCurrency(bestStrategy.profit_loss_dollars)} at ${formatPercent(bestStrategy.roi_pct)} ROI` : 'Settled bets will show which strategy is working best.'}
-          tone={performanceTone(bestStrategy?.profit_loss_dollars)}
-        />
-        <PerformanceInsight
-          label="Best Book"
-          value={bestBook?.group ?? 'Not enough settled bets'}
-          detail={bestBook ? `${bestBook.settled_bets} settled bets, ${formatPercent(bestBook.win_rate_pct)} win rate` : 'Sportsbook trends will appear after more bets settle.'}
-          tone={performanceTone(bestBook?.profit_loss_dollars)}
-        />
-        <PerformanceInsight
-          label="Biggest Drag"
-          value={drag ? groupLabel(drag.group) : 'No drag yet'}
-          detail={drag ? `${formatCurrency(drag.profit_loss_dollars)} at ${formatPercent(drag.roi_pct)} ROI` : 'No negative settled segment yet.'}
-          tone={drag && drag.profit_loss_dollars < 0 ? 'bad' : 'neutral'}
-        />
-        <PerformanceInsight
-          label="Best Team"
-          value={bestTeam?.group ?? 'Not enough settled bets'}
-          detail={bestTeam ? `${formatCurrency(bestTeam.profit_loss_dollars)} net P/L` : 'Team-level results will appear with settled volume.'}
-          tone={performanceTone(bestTeam?.profit_loss_dollars)}
-        />
+      <section className="performance-main-grid">
+        <section className="panel performance-chart-panel">
+          <div className="panel-header">
+            <div>
+              <h2>Cumulative P/L</h2>
+              <p>Daily settled results rolled into the bankroll curve.</p>
+            </div>
+            <span className="status-badge">Hover for daily result</span>
+          </div>
+          <PerformanceProfitChart rows={performance?.by_day ?? []} bets={betDetails} />
+        </section>
+        <MarketTimingPanel summary={clvSummary} rows={performance?.clv_by_strategy ?? []} />
       </section>
 
-      <section className="content-grid two-column-main">
-        <PerformanceLeaderboard
-          title="Strategy Results"
-          subtitle="Ranked by profit first, then ROI."
-          rows={performance?.by_strategy ?? []}
-          emptyBody="Newly logged bets will carry a strategy tag automatically."
-        />
-        <ClvStrategyPanel rows={performance?.clv_by_strategy ?? []} />
-      </section>
+      <StrategyPerformanceTable rows={performance?.by_strategy ?? []} meta={strategyMeta} />
 
-      <section className="content-grid three-column">
-        <PerformanceLeaderboard
-          title="Books"
-          subtitle="Where your logged prices are paying off."
-          rows={performance?.by_book ?? []}
-          emptyBody="Sportsbook results will populate after bets settle."
-          labelFormatter={(value) => value ?? 'Unknown'}
-        />
-        <PerformanceLeaderboard
-          title="Teams"
-          subtitle="Team exposure ranked by net result."
-          rows={performance?.by_team ?? []}
-          emptyBody="Team results will populate after bets settle."
-          labelFormatter={(value) => value ?? 'Unknown'}
-        />
-        <PerformanceLeaderboard
-          title="Recent Dates"
-          subtitle="Recent results by game date."
-          rows={performance?.by_day ?? []}
-          emptyBody="Daily results will populate after bets settle."
-          labelFormatter={(value) => value ?? 'Unknown'}
-        />
-      </section>
+      <SegmentExplorer activeTab={segmentTab} onTabChange={setSegmentTab} performance={performance} />
 
       <section className="panel performance-audit-panel">
         <div className="panel-header">
           <div>
             <h2>Bet Result Audit</h2>
-            <p>Review saved bets by game date. Open any card for model context, result, stake, P/L, and line movement.</p>
+            <p>Review saved bets by game date. Open a row for stake, result, model context, and line movement.</p>
           </div>
           <div className="audit-controls">
             <label className="filter-control compact-filter-control">
@@ -508,14 +511,14 @@ export default function PerformancePage({ performance }: { performance: Performa
           <>
             <div className="audit-card-list">
               {auditRows.map((bet) => (
-                <button className="audit-card" key={`${bet.row_index}-${bet.batter_name}`} onClick={() => setSelectedBet(bet)} type="button">
+                <button className="audit-card is-compact" key={`${bet.row_index}-${bet.batter_name}`} onClick={() => setSelectedBet(bet)} type="button">
                   <div className="audit-card-player">
                     <PlayerIdentity playerId={bet.batter_id} name={bet.batter_name} />
                     <span className="team-matchup-inline"><TeamBadge team={bet.team} /> vs <TeamBadge team={bet.opponent} /></span>
                   </div>
                   <div className="audit-card-market">
                     <strong>{bet.sportsbook} {formatOdds(Number(bet.american_odds))}</strong>
-                    <span>{bet.game_date || bet.bet_date} - {groupLabel(bet.strategy_mode)}</span>
+                    <span>{bet.game_date || bet.bet_date} · {groupLabel(bet.strategy_mode)}</span>
                   </div>
                   <div className="audit-card-badges">
                     <span className={statusBadgeClass(bet.status)}>{bet.status}</span>
