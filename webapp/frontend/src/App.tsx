@@ -473,8 +473,8 @@ function App() {
 
   const pageTitleMap: Record<PageKey, { title: string; description: string }> = {
     overview: {
-      title: 'MLB Picks',
-      description: 'A daily view of picks, lineups, bet tracking, bankroll, and model performance.',
+      title: 'Overview',
+      description: "Today's schedule, data readiness, and bankroll snapshot.",
     },
     'recommended-picks': {
       title: 'Recommended Picks',
@@ -531,9 +531,10 @@ function App() {
             overview={overview}
             pipelineStatus={pipelineStatus}
             fileStatus={fileStatus}
-            alertsPayload={alertsPayload}
             automationStatus={automationStatus}
-            onRefresh={() => loadDashboard({ showFullScreen: false })}
+            lineupCoverage={lineupCoverage}
+            betRows={betRows}
+            opportunityPicks={betTrackingPicks}
           />
         ) : null}
 

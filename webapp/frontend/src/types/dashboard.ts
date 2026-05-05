@@ -445,6 +445,11 @@ export type LineupCoverageRow = {
   game_status?: string
   away_team?: string
   home_team?: string
+  venue_name?: string | null
+  weather_condition?: string | null
+  temperature_f?: number | string | null
+  wind_text?: string | null
+  wind_speed_mph?: number | string | null
   away_lineup_posted?: boolean
   home_lineup_posted?: boolean
   any_lineup_posted?: boolean

@@ -1,224 +1,490 @@
-
-import { useState } from 'react'
-import { Activity, CircleDollarSign, ShieldCheck, TrendingUp } from 'lucide-react'
-import AlertsPanel from '../components/AlertsPanel'
-import AutomationHealthBanner from '../components/AutomationHealthBanner'
-import DataFreshnessPanel from '../components/DataFreshnessPanel'
+import { useMemo, useState } from 'react'
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
+import {
+  CalendarDays,
+  CheckCircle2,
+  Clock3,
+  CloudSun,
+  RadioTower,
+  ShieldCheck,
+} from 'lucide-react'
 import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
 import PickCard from '../components/PickCard'
 import PickDetailDrawer from '../components/PickDetailDrawer'
 import TeamBadge from '../components/TeamBadge'
-import { formatCurrency, formatDateTime, formatPercent, formatTime } from '../lib/formatters'
-import type { AlertsPayload, AutomationStatusPayload, FileStatusPayload, OverviewPayload, PickRow, PipelineStatus } from '../types/dashboard'
+import { formatCurrency, formatPercent, formatTime } from '../lib/formatters'
+import type {
+  AutomationStatusPayload,
+  BetLogRow,
+  FileStatusPayload,
+  LineupCoveragePayload,
+  LineupCoverageRow,
+  OverviewPayload,
+  PickRow,
+  PipelineStatus,
+} from '../types/dashboard'
+
+type ScheduleGame = LineupCoverageRow & {
+  matchup?: string
+}
+
+function numericValue(value?: number | string | null) {
+  if (value === null || value === undefined || value === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function newestTimestamp(values: Array<string | null | undefined>) {
+  const timestamps = values
+    .map((value) => {
+      if (!value) return null
+      const parsed = new Date(value)
+      return Number.isNaN(parsed.getTime()) ? null : parsed
+    })
+    .filter((value): value is Date => Boolean(value))
+    .sort((a, b) => b.getTime() - a.getTime())
+
+  return timestamps[0]?.toISOString() ?? null
+}
+
+function gameHour(game: ScheduleGame) {
+  if (!game.first_pitch_time_utc) return 24
+  const parsed = new Date(game.first_pitch_time_utc)
+  if (Number.isNaN(parsed.getTime())) return 24
+  return parsed.getHours()
+}
+
+function gameWindow(game: ScheduleGame) {
+  const hour = gameHour(game)
+  if (hour < 13) return 'Early'
+  if (hour < 17) return 'Afternoon'
+  if (hour < 21) return 'Evening'
+  return 'Late'
+}
+
+function lineupStatus(game: ScheduleGame) {
+  if (game.both_lineups_posted) return { label: 'Lineups in', className: 'status-badge ok' }
+  if (game.any_lineup_posted) return { label: 'Partial', className: 'status-badge warn' }
+  return { label: 'No lineups', className: 'status-badge' }
+}
+
+const HOME_BALLPARK_BY_TEAM: Record<string, string> = {
+  ARI: 'Chase Field',
+  AZ: 'Chase Field',
+  ATL: 'Truist Park',
+  BAL: 'Camden Yards',
+  BOS: 'Fenway Park',
+  CHC: 'Wrigley Field',
+  CWS: 'Rate Field',
+  CIN: 'Great American Ball Park',
+  CLE: 'Progressive Field',
+  COL: 'Coors Field',
+  DET: 'Comerica Park',
+  HOU: 'Daikin Park',
+  KC: 'Kauffman Stadium',
+  LAA: 'Angel Stadium',
+  LAD: 'Dodger Stadium',
+  MIA: 'loanDepot park',
+  MIL: 'American Family Field',
+  MIN: 'Target Field',
+  NYM: 'Citi Field',
+  NYY: 'Yankee Stadium',
+  ATH: 'Sutter Health Park',
+  OAK: 'Sutter Health Park',
+  PHI: 'Citizens Bank Park',
+  PIT: 'PNC Park',
+  SD: 'Petco Park',
+  SEA: 'T-Mobile Park',
+  SF: 'Oracle Park',
+  STL: 'Busch Stadium',
+  TB: 'Tropicana Field',
+  TEX: 'Globe Life Field',
+  TOR: 'Rogers Centre',
+  WSH: 'Nationals Park',
+}
+
+function fallbackVenue(game: ScheduleGame) {
+  const homeTeam = String(game.home_team ?? '').trim().toUpperCase()
+  return HOME_BALLPARK_BY_TEAM[homeTeam] ?? 'Venue pending'
+}
+
+function contextText(game: ScheduleGame) {
+  const temperature = numericValue(game.temperature_f)
+  const weatherParts = [
+    game.venue_name || fallbackVenue(game),
+    temperature !== null ? `${Math.round(temperature)}°F` : null,
+    game.wind_text,
+  ].filter(Boolean)
+
+  return weatherParts.join(' · ')
+}
+
+function statusDotClass(status?: string) {
+  if (status === 'healthy') return 'overview-health-dot ok'
+  if (status === 'danger') return 'overview-health-dot danger'
+  return 'overview-health-dot warn'
+}
+
+function splitMatchup(matchup: string) {
+  const [awayTeam, homeTeam] = matchup.split(' vs ')
+  return { awayTeam: awayTeam || matchup, homeTeam: homeTeam || '' }
+}
+
+function shortDate(value?: string | null) {
+  if (!value) return 'Unknown'
+  const parts = value.split('-')
+  if (parts.length === 3) return `${parts[1]}/${parts[2]}`
+  return value
+}
+
+type MiniProfitTooltipProps = {
+  active?: boolean
+  label?: string | number
+  payload?: Array<{
+    payload?: {
+      date?: string
+      dailyProfit?: number
+      cumulativeProfit?: number
+    }
+  }>
+}
+
+function MiniProfitTooltip({ active, payload, label }: MiniProfitTooltipProps) {
+  if (!active || !payload?.length) return null
+
+  const point = payload[0]?.payload as { date?: string; dailyProfit?: number; cumulativeProfit?: number } | undefined
+
+  return (
+    <div className="mini-chart-tooltip">
+      <span>{point?.date ?? label}</span>
+      <strong>{formatCurrency(point?.cumulativeProfit)}</strong>
+      <small>{formatCurrency(point?.dailyProfit)} that day</small>
+    </div>
+  )
+}
+
+function buildProfitTrend(rows: BetLogRow[]) {
+  const byDate = new Map<string, number>()
+  rows
+    .filter((row) => String(row.status).toLowerCase() === 'settled')
+    .forEach((row) => {
+      const date = row.game_date || row.bet_date
+      if (!date) return
+      byDate.set(date, (byDate.get(date) ?? 0) + Number(row.profit_loss_dollars ?? 0))
+    })
+
+  let cumulativeProfit = 0
+  return [...byDate.entries()]
+    .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
+    .map(([date, profit]) => {
+      cumulativeProfit += profit
+      return {
+        date,
+        shortDate: shortDate(date),
+        dailyProfit: profit,
+        cumulativeProfit,
+      }
+    })
+}
+
+function BankrollProfitChart({ rows }: { rows: BetLogRow[] }) {
+  const data = buildProfitTrend(rows)
+
+  if (!data.length) {
+    return <span className="chart-empty">Settled P/L trend will appear here</span>
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height={112}>
+      <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
+        <CartesianGrid stroke="#eef2f6" vertical={false} />
+        <XAxis dataKey="shortDate" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} minTickGap={18} />
+        <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
+        <Tooltip content={<MiniProfitTooltip />} cursor={{ stroke: '#cbd5e1', strokeDasharray: '3 3' }} />
+        <Line
+          type="monotone"
+          dataKey="cumulativeProfit"
+          name="Cumulative P/L"
+          stroke="#175cd3"
+          strokeWidth={2.4}
+          dot={{ r: 3, strokeWidth: 2, fill: '#ffffff' }}
+          activeDot={{ r: 5 }}
+        />
+      </LineChart>
+    </ResponsiveContainer>
+  )
+}
+
+function opportunitySortValue(pick: PickRow) {
+  return Number(
+    pick.model_edge_pct ??
+      pick.raw_model_edge_pct ??
+      pick.segment_calibrated_edge_pct ??
+      -999,
+  )
+}
 
 export default function OverviewPage({
   overview,
   pipelineStatus,
   fileStatus,
-  alertsPayload,
   automationStatus,
-  onRefresh,
+  lineupCoverage,
+  betRows,
+  opportunityPicks,
 }: {
   overview: OverviewPayload
   pipelineStatus: PipelineStatus | null
   fileStatus: FileStatusPayload | null
-  alertsPayload: AlertsPayload | null
   automationStatus: AutomationStatusPayload | null
-  onRefresh: () => Promise<void>
+  lineupCoverage: LineupCoveragePayload | null
+  betRows: BetLogRow[]
+  opportunityPicks: PickRow[]
 }) {
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
-  const gamesWithPicks = overview.games_summary.filter((game) => game.recommended_picks > 0).length
 
-  const topGames = [...overview.games_summary]
-    .sort((a, b) => {
-      if (b.recommended_picks !== a.recommended_picks) {
-        return b.recommended_picks - a.recommended_picks
-      }
-      return (b.max_edge_pct ?? -999) - (a.max_edge_pct ?? -999)
-    })
-    .slice(0, 8)
-
-  function renderMatchup(matchup: string) {
-    const [team, opponent] = matchup.split(' vs ')
-
-    if (!team || !opponent) {
-      return matchup
+  const scheduleGames = useMemo<ScheduleGame[]>(() => {
+    if (lineupCoverage?.rows?.length) {
+      return [...lineupCoverage.rows].sort((a, b) => gameHour(a) - gameHour(b))
     }
 
-    return (
-      <span className="team-matchup-inline">
-        <TeamBadge team={team} />
-        <span>vs</span>
-        <TeamBadge team={opponent} />
-      </span>
-    )
-  }
+    return overview.games_summary
+      .map((game) => {
+        const { awayTeam, homeTeam } = splitMatchup(game.matchup)
+        return {
+          matchup: game.matchup,
+          away_team: awayTeam,
+          home_team: homeTeam,
+          first_pitch_time_utc: game.first_pitch_time_utc,
+          game_status: game.readiness_status,
+          both_lineups_posted: game.readiness_status !== 'Waiting for lineups',
+        }
+      })
+      .sort((a, b) => gameHour(a) - gameHour(b))
+  }, [lineupCoverage?.rows, overview.games_summary])
 
-  function gameStatusLabel(game: OverviewPayload['games_summary'][number]) {
-    if (game.recommended_picks > 0) return `${game.recommended_picks} pick${game.recommended_picks === 1 ? '' : 's'} ready`
-    if ((game.odds_matched_rows ?? game.edge_rows) > 0) return 'No qualifying picks'
-    if ((game.prediction_rows ?? 0) > 0) return 'Waiting on odds'
-    return 'Waiting on model'
-  }
+  const gamesByWindow = useMemo(() => {
+    return scheduleGames.reduce<Record<string, ScheduleGame[]>>((groups, game) => {
+      const window = gameWindow(game)
+      groups[window] = groups[window] ?? []
+      groups[window].push(game)
+      return groups
+    }, {})
+  }, [scheduleGames])
+
+  const lineupsReady = lineupCoverage?.summary.games_with_both_lineups ?? scheduleGames.filter((game) => game.both_lineups_posted).length
+  const oddsSynced = overview.games_summary.filter((game) => (game.odds_matched_rows ?? game.edge_rows) > 0).length
+  const latestRefresh = newestTimestamp([
+    fileStatus?.files.lineup_coverage_csv?.modified_at,
+    fileStatus?.files.edge_report_csv?.modified_at,
+    fileStatus?.files.recommended_picks_csv?.modified_at,
+    fileStatus?.files.bet_log_csv?.modified_at,
+  ])
+  const availableOpportunityPicks = opportunityPicks.length ? opportunityPicks : overview.top_picks
+  const topPreviewPicks = [...availableOpportunityPicks]
+    .sort((a, b) => opportunitySortValue(b) - opportunitySortValue(a))
+    .slice(0, 3)
+  const opportunityEmptyCopy =
+    scheduleGames.length > 0 && lineupsReady === 0
+      ? {
+          title: 'The slate is still forming',
+          body: "Today's games are loaded, but official lineups are not in yet. This section will fill once lineups and odds are matched.",
+        }
+      : oddsSynced === 0
+        ? {
+            title: 'Waiting on matched odds',
+            body: 'Lineups or predictions may be ready, but there are no matched hit-prop prices to review yet.',
+          }
+        : {
+            title: 'No playable spots right now',
+            body: 'The board has been checked, but nothing currently clears the recommendation, watchlist, or radar rules.',
+          }
 
   return (
     <>
-      <section className="metric-grid">
+      <section className="metric-grid overview-readiness-grid">
         <MetricCard
-          label="Recommended Picks"
-          value={overview.recommended_picks_count}
-          icon={<Activity size={22} />}
-          tone="green"
+          label="Games Today"
+          value={lineupCoverage?.summary.total_games ?? scheduleGames.length}
+          icon={<CalendarDays size={22} />}
+          tone="neutral"
         />
         <MetricCard
-          label="Max Edge"
-          value={formatPercent(overview.max_edge_pct)}
-          icon={<TrendingUp size={22} />}
-          tone="green"
-        />
-        <MetricCard
-          label="Pipeline"
-          value={pipelineStatus?.healthy ? 'Healthy' : 'Review'}
+          label="Lineups Ready"
+          value={lineupsReady}
           icon={<ShieldCheck size={22} />}
+          tone={lineupsReady === scheduleGames.length && scheduleGames.length > 0 ? 'green' : 'amber'}
+        />
+        <MetricCard
+          label="Odds Synced"
+          value={oddsSynced}
+          icon={<RadioTower size={22} />}
+          tone={oddsSynced > 0 ? 'green' : 'amber'}
+        />
+        <MetricCard
+          label="Model"
+          value={pipelineStatus?.healthy ? 'Current' : 'Review'}
+          icon={<CheckCircle2 size={22} />}
           tone={pipelineStatus?.healthy ? 'green' : 'amber'}
         />
         <MetricCard
-          label="Pending Exposure"
-          value={formatCurrency(overview.bet_summary.pending_exposure)}
-          icon={<CircleDollarSign size={22} />}
-          tone="amber"
+          label="Last Refresh"
+          value={formatTime(latestRefresh)}
+          icon={<Clock3 size={22} />}
+          tone="neutral"
         />
       </section>
 
-      <section className="freshness-strip" aria-label="Key data freshness">
-        <span>Lineups {formatDateTime(fileStatus?.files.lineup_coverage_csv?.modified_at)}</span>
-        <span>Odds {formatDateTime(fileStatus?.files.edge_report_csv?.modified_at)}</span>
-        <span>Picks {formatDateTime(fileStatus?.files.recommended_picks_csv?.modified_at)}</span>
-        <span>Bet log {formatDateTime(fileStatus?.files.bet_log_csv?.modified_at)}</span>
-      </section>
-
-      <AutomationHealthBanner automationStatus={automationStatus} compact />
-
-      <AlertsPanel alertsPayload={alertsPayload} onRefresh={onRefresh} />
-
-      <section className="content-grid two-column-main">
-        <div className="panel">
+      <section className="overview-command-grid">
+        <div className="panel overview-schedule-panel">
           <div className="panel-header">
             <div>
-              <h2>Top Recommended Picks</h2>
-              <p>Best current picks with stake sizes based on your bankroll settings.</p>
+              <h2>Today&apos;s Games</h2>
+              <p>First pitch, lineup status, venue, and game conditions for the current slate.</p>
             </div>
           </div>
 
-          <div className="pick-grid">
-            {overview.top_picks.length ? (
-              overview.top_picks.map((pick, index) => (
-                <PickCard key={`${pick.batter_name}-${index}`} pick={pick} onOpenDetails={setSelectedPick} />
-              ))
-            ) : (
-              <EmptyState
-                title="No recommended picks yet"
-                body="Generate picks after lineups and odds are ready, or open Today's Games to see what is still missing."
-              />
-            )}
-          </div>
+          {scheduleGames.length ? (
+            <div className="overview-schedule-windows">
+              {['Early', 'Afternoon', 'Evening', 'Late'].map((window) =>
+                gamesByWindow[window]?.length ? (
+                  <section className="overview-schedule-window" key={window}>
+                    <div className="overview-window-heading">
+                      <span>{window}</span>
+                      <strong>{gamesByWindow[window].length}</strong>
+                    </div>
+                    <div className="overview-schedule-list">
+                      {gamesByWindow[window].map((game, index) => {
+                        const status = lineupStatus(game)
+                        return (
+                          <article className="overview-schedule-card" key={`${game.game_pk ?? game.matchup ?? index}`}>
+                            <div className="overview-schedule-matchup">
+                              <TeamBadge team={game.away_team} />
+                              <span>at</span>
+                              <TeamBadge team={game.home_team} />
+                            </div>
+                            <div className="overview-schedule-time">
+                              <strong>{formatTime(game.first_pitch_time_utc)}</strong>
+                            </div>
+                            <div className="overview-schedule-context">
+                              <CloudSun size={15} />
+                              <span>{contextText(game)}</span>
+                            </div>
+                            <span className={status.className}>{status.label}</span>
+                          </article>
+                        )
+                      })}
+                    </div>
+                  </section>
+                ) : null,
+              )}
+            </div>
+          ) : (
+            <EmptyState title="No games loaded" body="Run the lineup check to import today&apos;s schedule and game context." />
+          )}
         </div>
 
-        <aside className="panel side-panel">
-          <h2>Bankroll</h2>
-          <div className="stacked-stat">
-            <span>Current bankroll</span>
-            <strong>{formatCurrency(overview.bankroll.settings.current_bankroll)}</strong>
-          </div>
-          <div className="stacked-stat">
-            <span>Unit size</span>
-            <strong>{formatCurrency(overview.bankroll.metrics.unit_size_dollars)}</strong>
-          </div>
-          <div className="stacked-stat">
-            <span>Net P/L</span>
-            <strong>{formatCurrency(overview.bankroll.metrics.profit_loss_dollars)}</strong>
-          </div>
-          <div className="stacked-stat">
-            <span>Bankroll ROI</span>
-            <strong>{formatPercent(overview.bankroll.metrics.roi_pct)}</strong>
-          </div>
+        <aside className="overview-side-rail">
+          <section className="panel overview-pulse-panel">
+            <div className="panel-header compact-header">
+              <div>
+                <h2>Betting Pulse</h2>
+                <p>Bankroll and exposure at a glance.</p>
+              </div>
+              <span className={overview.bet_summary.settled_roi_pct >= 0 ? 'status-badge ok' : 'status-badge danger'}>
+                {formatPercent(overview.bet_summary.settled_roi_pct)} ROI
+              </span>
+            </div>
+
+            <div className="overview-bankroll-hero">
+              <span>Current bankroll</span>
+              <strong>{formatCurrency(overview.bankroll.settings.current_bankroll)}</strong>
+              <div className="overview-profit-chart">
+                <BankrollProfitChart rows={betRows} />
+              </div>
+            </div>
+
+            <div className="overview-pulse-stats">
+              <div>
+                <span>Open bets</span>
+                <strong>{overview.bet_summary.pending_bets}</strong>
+              </div>
+              <div>
+                <span>Exposure</span>
+                <strong>{formatCurrency(overview.bet_summary.pending_exposure)}</strong>
+              </div>
+              <div>
+                <span>Settled P/L</span>
+                <strong>{formatCurrency(overview.bet_summary.settled_profit_loss)}</strong>
+              </div>
+              <div>
+                <span>Unit size</span>
+                <strong>{formatCurrency(overview.bankroll.metrics.unit_size_dollars)}</strong>
+              </div>
+            </div>
+          </section>
+
+          <section className="panel overview-health-panel">
+            <div className="panel-header compact-header">
+              <div>
+                <h2>System Health</h2>
+                <p>Core data services behind the slate.</p>
+              </div>
+            </div>
+            <div className="overview-health-list">
+              <div>
+                <span className={lineupsReady > 0 ? 'overview-health-dot ok' : 'overview-health-dot warn'} />
+                <span>Lineups</span>
+                <strong>{lineupsReady > 0 ? 'Live' : 'Waiting'}</strong>
+              </div>
+              <div>
+                <span className={oddsSynced > 0 ? 'overview-health-dot ok' : 'overview-health-dot warn'} />
+                <span>Odds API</span>
+                <strong>{oddsSynced > 0 ? 'Synced' : 'Pending'}</strong>
+              </div>
+              <div>
+                <span className={pipelineStatus?.healthy ? 'overview-health-dot ok' : 'overview-health-dot warn'} />
+                <span>Model</span>
+                <strong>{pipelineStatus?.healthy ? 'Current' : 'Review'}</strong>
+              </div>
+              <div>
+                <span className={statusDotClass(automationStatus?.health?.status)} />
+                <span>Automation</span>
+                <strong>{automationStatus?.health?.status ?? 'Unknown'}</strong>
+              </div>
+            </div>
+          </section>
         </aside>
       </section>
 
-      <DataFreshnessPanel fileStatus={fileStatus} />
-
-      <section className="content-grid three-column">
-        <div className="panel overview-digest-panel">
-          <h2>Today&apos;s Games</h2>
-          <div className="mini-metric-row">
-            <span>{overview.games_summary.length} games with predictions</span>
-            <span>{gamesWithPicks} with picks</span>
+      <section className="panel overview-opportunities-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Current Opportunities</h2>
+            <p>Best available picks from recommendations, watchlist, and radar.</p>
           </div>
-          <div className="overview-game-list">
-            {topGames.map((game) => (
-              <div className="overview-game-card" key={game.matchup}>
-                <div>
-                  {renderMatchup(game.matchup)}
-                  <span>{formatTime(game.first_pitch_time_utc)}</span>
-                </div>
-                <div>
-                  <strong>{formatPercent(game.max_edge_pct)}</strong>
-                  <span>{gameStatusLabel(game)}</span>
-                </div>
-              </div>
-            ))}
-          </div>
+          <span className="status-badge">{availableOpportunityPicks.length} tracked</span>
         </div>
-
-        <div className="panel overview-digest-panel">
-          <h2>Bet Log</h2>
-          <div className="overview-stat-hero">
-            <span>Settled P/L</span>
-            <strong>{formatCurrency(overview.bet_summary.settled_profit_loss)}</strong>
-            <p>{formatPercent(overview.bet_summary.settled_roi_pct)} ROI across {overview.bet_summary.settled_bets} settled bets</p>
-          </div>
-          <div className="overview-mini-stats">
-            <div>
-              <span>Logged</span>
-              <strong>{overview.bet_summary.logged_bets}</strong>
-            </div>
-            <div>
-              <span>Open</span>
-              <strong>{overview.bet_summary.pending_bets}</strong>
-            </div>
-            <div>
-              <span>Exposure</span>
-              <strong>{formatCurrency(overview.bet_summary.pending_exposure)}</strong>
-            </div>
-          </div>
-        </div>
-
-        <div className="panel overview-digest-panel">
-          <h2>Calibration</h2>
-          {overview.calibration_summary ? (
-            <>
-              <div className="overview-stat-hero">
-                <span>Calibration Error</span>
-                <strong>{formatPercent(overview.calibration_summary.calibration_error_pct)}</strong>
-                <p>{overview.calibration_summary.rows ?? 0} evaluated bets in the current audit set</p>
-              </div>
-              <div className="overview-mini-stats">
-                <div>
-                  <span>Actual Hit Rate</span>
-                  <strong>{formatPercent(overview.calibration_summary.actual_hit_rate_pct)}</strong>
-                </div>
-                <div>
-                  <span>Model Avg</span>
-                  <strong>{formatPercent(overview.calibration_summary.avg_model_probability_pct)}</strong>
-                </div>
-              </div>
-            </>
+        <div className="overview-opportunity-grid">
+          {topPreviewPicks.length ? (
+            topPreviewPicks.map((pick, index) => (
+              <PickCard key={`${pick.batter_name}-${index}`} pick={pick} onOpenDetails={setSelectedPick} />
+            ))
           ) : (
-            <p className="muted">Calibration will appear after predictions have been evaluated against final results.</p>
+            <EmptyState title={opportunityEmptyCopy.title} body={opportunityEmptyCopy.body} />
           )}
         </div>
       </section>
+
       <PickDetailDrawer pick={selectedPick} onClose={() => setSelectedPick(null)} />
     </>
   )

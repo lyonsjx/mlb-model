@@ -2569,6 +2569,52 @@ def load_game_ballpark_context(game_pk: str | int | None) -> dict[str, Any] | No
     }
 
 
+def load_lineup_game_context(game_pks: list[Any]) -> dict[str, dict[str, Any]]:
+    normalized_game_pks: list[int] = []
+    for game_pk in game_pks:
+        try:
+            normalized_game_pks.append(int(float(str(game_pk))))
+        except (TypeError, ValueError):
+            continue
+
+    if not normalized_game_pks:
+        return {}
+
+    query = text(
+        """
+        SELECT
+            game_pk,
+            venue_name,
+            weather_condition,
+            temperature_f,
+            wind_text,
+            wind_speed_mph
+        FROM game_context_features
+        WHERE game_pk = :game_pk
+        LIMIT 1;
+        """
+    )
+
+    context_by_game_pk: dict[str, dict[str, Any]] = {}
+    try:
+        with engine.connect() as conn:
+            for game_pk in normalized_game_pks:
+                row = conn.execute(query, {"game_pk": game_pk}).mappings().first()
+                if not row:
+                    continue
+                context_by_game_pk[str(game_pk)] = {
+                    "venue_name": clean_value(row.get("venue_name")),
+                    "weather_condition": clean_value(row.get("weather_condition")),
+                    "temperature_f": clean_value(row.get("temperature_f")),
+                    "wind_text": clean_value(row.get("wind_text")),
+                    "wind_speed_mph": clean_value(row.get("wind_speed_mph")),
+                }
+    except Exception:
+        return {}
+
+    return context_by_game_pk
+
+
 def find_bet_model_context(
     game_date: str,
     batter_id: str,
@@ -4149,6 +4195,26 @@ def lineup_coverage():
         imported_batters += int(pd.to_numeric(coverage_df["away_batters_imported"], errors="coerce").fillna(0).sum())
     if "home_batters_imported" in coverage_df.columns:
         imported_batters += int(pd.to_numeric(coverage_df["home_batters_imported"], errors="coerce").fillna(0).sum())
+
+    if "game_pk" in coverage_df.columns:
+        game_context = load_lineup_game_context(coverage_df["game_pk"].dropna().tolist())
+        if game_context:
+            def context_key(game_pk):
+                try:
+                    return str(int(float(str(game_pk))))
+                except (TypeError, ValueError):
+                    return ""
+
+            for context_column in [
+                "venue_name",
+                "weather_condition",
+                "temperature_f",
+                "wind_text",
+                "wind_speed_mph",
+            ]:
+                coverage_df[context_column] = coverage_df["game_pk"].apply(
+                    lambda game_pk: game_context.get(context_key(game_pk), {}).get(context_column)
+                )
 
     return {
         "available": True,
