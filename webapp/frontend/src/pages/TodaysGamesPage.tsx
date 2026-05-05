@@ -25,6 +25,39 @@ type SlateRow = {
   summary?: GameSummaryRow
 }
 
+const HOME_VENUES: Record<string, string> = {
+  ATH: 'Sutter Health Park',
+  AZ: 'Chase Field',
+  ATL: 'Truist Park',
+  BAL: 'Oriole Park at Camden Yards',
+  BOS: 'Fenway Park',
+  CHC: 'Wrigley Field',
+  CIN: 'Great American Ball Park',
+  CLE: 'Progressive Field',
+  COL: 'Coors Field',
+  CWS: 'Rate Field',
+  DET: 'Comerica Park',
+  HOU: 'Daikin Park',
+  KC: 'Kauffman Stadium',
+  LAA: 'Angel Stadium',
+  LAD: 'Dodger Stadium',
+  MIA: 'loanDepot park',
+  MIL: 'American Family Field',
+  MIN: 'Target Field',
+  NYM: 'Citi Field',
+  NYY: 'Yankee Stadium',
+  PHI: 'Citizens Bank Park',
+  PIT: 'PNC Park',
+  SD: 'Petco Park',
+  SEA: 'T-Mobile Park',
+  SF: 'Oracle Park',
+  STL: 'Busch Stadium',
+  TB: 'Tropicana Field',
+  TEX: 'Globe Life Field',
+  TOR: 'Rogers Centre',
+  WSH: 'Nationals Park',
+}
+
 function matchupKey(away?: string | null, home?: string | null) {
   return `${away ?? ''} vs ${home ?? ''}`
 }
@@ -42,6 +75,12 @@ function weatherText(row?: LineupCoverageRow | null) {
     row.wind_text ?? (row.wind_speed_mph ? `${row.wind_speed_mph} mph wind` : null),
   ].filter(Boolean)
   return parts.length ? parts.join(' · ') : 'Weather TBD'
+}
+
+function venueName(homeTeam?: string | null, venue?: string | null) {
+  const teamVenue = HOME_VENUES[String(homeTeam ?? '').trim().toUpperCase()]
+  const providedVenue = venue && !/tbd/i.test(venue) ? venue : null
+  return teamVenue || providedVenue || 'Venue unavailable'
 }
 
 function lineupClass(posted?: boolean) {
@@ -72,7 +111,6 @@ function gameAction(row: SlateRow) {
 }
 
 function actionPillClass(action: string) {
-  if (action === 'Review board') return 'slate-action-pill is-ready'
   if (action === 'Paused') return 'slate-action-pill is-paused'
   if (action === 'Refresh odds' || action === 'Generate picks') return 'slate-action-pill is-attention'
   return 'slate-action-pill'
@@ -111,7 +149,7 @@ export default function TodaysGamesPage({
           awayTeam: row.away_team,
           homeTeam: row.home_team,
           firstPitch: row.first_pitch_time_utc,
-          venue: row.venue_name,
+          venue: venueName(row.home_team, row.venue_name),
           weather: weatherText(row),
           gameStatus: row.game_status,
           awayLineupPosted: row.away_lineup_posted,
@@ -131,6 +169,7 @@ export default function TodaysGamesPage({
         awayTeam: team,
         homeTeam: opponent,
         firstPitch: game.first_pitch_time_utc,
+        venue: venueName(opponent),
         weather: 'Weather TBD',
         summary: game,
       }
@@ -189,6 +228,14 @@ export default function TodaysGamesPage({
 
         {slateRows.length ? (
           <div className="slate-game-list">
+            <div className="slate-game-header-row" aria-hidden="true">
+              <span>Game</span>
+              <span>Venue / Weather</span>
+              <span>Lineups</span>
+              <span>Model + Odds</span>
+              <span>Pick Status</span>
+              <span>Action</span>
+            </div>
             {slateRows.map((row) => {
               const action = gameAction(row)
               const summary = row.summary
@@ -211,7 +258,7 @@ export default function TodaysGamesPage({
                   </div>
 
                   <div className="slate-venue-cell">
-                    <strong>{row.venue ?? 'Venue TBD'}</strong>
+                    <strong>{row.venue}</strong>
                     <span>{String(row.gameStatus ?? '').toLowerCase().includes('postponed') ? 'Postponed' : row.weather}</span>
                   </div>
 
@@ -242,6 +289,8 @@ export default function TodaysGamesPage({
                     >
                       Review board
                     </button>
+                  ) : action === 'Waiting' || action === 'Quiet' ? (
+                    <span className="slate-action-empty" aria-hidden="true" />
                   ) : (
                     <span className={actionPillClass(action)}>{action}</span>
                   )}
