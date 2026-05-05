@@ -73,8 +73,8 @@ function gameWindow(game: ScheduleGame) {
 
 function teamLineupStatus(posted?: boolean | null) {
   return posted
-    ? { label: 'In', className: 'status-badge ok' }
-    : { label: 'Out', className: 'status-badge' }
+    ? { label: 'Posted', className: 'status-badge ok' }
+    : { label: 'Pending', className: 'status-badge' }
 }
 
 const HOME_BALLPARK_BY_TEAM: Record<string, string> = {
