@@ -234,10 +234,11 @@ function BankrollProfitChart({ rows }: { rows: BetLogRow[] }) {
         <XAxis dataKey="shortDate" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} minTickGap={20} />
         <YAxis hide domain={['dataMin - 15', 'dataMax + 15']} />
         <Tooltip
+          allowEscapeViewBox={{ y: true }}
           content={<MiniProfitTooltip />}
           cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3' }}
           offset={0}
-          position={{ y: 4 }}
+          position={{ y: -92 }}
           wrapperStyle={{ outline: 'none' }}
         />
         <Line
