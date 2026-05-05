@@ -52,26 +52,6 @@ function tierClass(pick: PickRow) {
   return 'status-badge warn'
 }
 
-function formatStat(value?: number | null, digits = 3) {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) return 'N/A'
-  return Number(value).toFixed(digits).replace(/^0(?=\.)/, '')
-}
-
-function formatRate(value?: number | null) {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) return 'N/A'
-  const numeric = Number(value)
-  return formatPercent(Math.abs(numeric) <= 1 ? numeric * 100 : numeric)
-}
-
-function dataQualityLabel(value?: string | null) {
-  if (!value) return 'Unknown'
-  return value
-    .split(/[_\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ')
-}
-
 function pickReason(pick: PickRow) {
   if (tierLabel(pick).toLowerCase().includes('recommended')) {
     if (pick.data_quality_flag === 'complete') return 'Official play with complete matchup data.'
@@ -103,7 +83,6 @@ export default function RecommendedPicksPage({
   const [maxImpliedProbability, setMaxImpliedProbability] = useState<number | null>(null)
   const [showRawTable, setShowRawTable] = useState(false)
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
-  const [selectedBoardKey, setSelectedBoardKey] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [savingPickKey, setSavingPickKey] = useState<string | null>(null)
   const [activePickTab, setActivePickTab] = useState<'recommended' | 'watchlist' | 'radar' | 'all'>('recommended')
@@ -163,7 +142,6 @@ export default function RecommendedPicksPage({
     ? Math.max(...filteredPicks.map((pick) => pick.model_edge_pct ?? -999))
     : null
 
-  const spotlightPick = filteredPicks[0] ?? filteredWatchlist[0] ?? filteredRadarBets[0] ?? null
   const recommendedEmptyBody = picks.length
     ? 'The current filters are hiding the official plays. Reset filters or loosen the edge and probability settings.'
     : "No official plays are on the board right now. That usually means lineups, matched odds, price, or model gates are not all lined up yet."
@@ -186,9 +164,6 @@ export default function RecommendedPicksPage({
           ? filteredRadarBets
           : allFilteredPicks
 
-  const selectedBoardPick =
-    allFilteredPicks.find((pick) => rowKey(pick) === selectedBoardKey) ?? spotlightPick
-
   const boardStatusText = allPickRows.length
     ? `${picks.length} official ${picks.length === 1 ? 'play' : 'plays'}, ${watchlistPicks.length} watchlist ${watchlistPicks.length === 1 ? 'candidate' : 'candidates'}, and ${radarBetPicks.length} radar ${radarBetPicks.length === 1 ? 'target' : 'targets'} from the latest board.`
     : 'No board is loaded yet. Generate picks after lineups and odds refresh to populate this page.'
@@ -199,18 +174,6 @@ export default function RecommendedPicksPage({
     setMinProbability(0)
     setMaxImpliedProbability(null)
   }, [preferences])
-
-  useEffect(() => {
-    if (!allFilteredPicks.length) {
-      setSelectedBoardKey(null)
-      return
-    }
-
-    const hasSelectedPick = allFilteredPicks.some((pick) => rowKey(pick) === selectedBoardKey)
-    if (!hasSelectedPick) {
-      setSelectedBoardKey(rowKey(allFilteredPicks[0]))
-    }
-  }, [allFilteredPicks, selectedBoardKey])
 
   const strategyLabel = preferences?.strategy_mode
     ? preferences.strategy_mode.charAt(0).toUpperCase() + preferences.strategy_mode.slice(1)
@@ -367,12 +330,11 @@ export default function RecommendedPicksPage({
             <div className="pick-board-list">
               {boardRows.map((pick, index) => {
                 const key = `${rowKey(pick)}-${index}`
-                const isSelected = selectedBoardPick && rowKey(selectedBoardPick) === rowKey(pick)
                 return (
                   <article
-                    className={isSelected ? 'pick-board-row is-selected' : 'pick-board-row'}
+                    className="pick-board-row"
                     key={key}
-                    onClick={() => setSelectedBoardKey(rowKey(pick))}
+                    onClick={() => setSelectedPick(pick)}
                   >
                     <div className="pick-board-player">
                       <PlayerHeadshot playerId={pick.batter_id} name={pick.batter_name} size="md" />
@@ -508,83 +470,6 @@ export default function RecommendedPicksPage({
           ) : null}
         </div>
 
-        <aside className="panel pick-evidence-rail">
-          {selectedBoardPick ? (
-            <>
-              <div className="pick-evidence-rail-player">
-                <PlayerHeadshot playerId={selectedBoardPick.batter_id} name={selectedBoardPick.batter_name} size="lg" />
-                <div>
-                  <span className={tierClass(selectedBoardPick)}>{tierLabel(selectedBoardPick)}</span>
-                  <h2>{selectedBoardPick.batter_name ?? 'Selected pick'}</h2>
-                  <div className="pick-board-matchup">
-                    <TeamBadge team={selectedBoardPick.team} />
-                    <span>vs</span>
-                    <TeamBadge team={selectedBoardPick.opponent} />
-                  </div>
-                </div>
-              </div>
-
-              <div className="pick-evidence-callout">
-                <span>Why this row matters</span>
-                <strong>{pickReason(selectedBoardPick)}</strong>
-                <button className="primary-button compact-button" onClick={() => setSelectedPick(selectedBoardPick)} type="button">
-                  Open full evidence
-                </button>
-              </div>
-
-              <div className="pick-evidence-mini-grid">
-                <div>
-                  <span>Model</span>
-                  <strong>{formatPercent(pickProbability(selectedBoardPick))}</strong>
-                </div>
-                <div>
-                  <span>Market</span>
-                  <strong>{formatPercent(selectedBoardPick.sportsbook_implied_probability_pct)}</strong>
-                </div>
-                <div>
-                  <span>Edge</span>
-                  <strong>{formatPercent(selectedBoardPick.model_edge_pct)}</strong>
-                </div>
-                <div>
-                  <span>Stake</span>
-                  <strong>{selectedBoardPick.suggested_units?.toFixed(2) ?? '0.00'}u</strong>
-                </div>
-              </div>
-
-              <section className="pick-rail-section">
-                <h3>Hitter Form</h3>
-                <div className="pick-rail-stat-list">
-                  <div><span>Last 7 hit rate</span><strong>{formatRate(selectedBoardPick.batter_last_7_games_hit_rate)}</strong></div>
-                  <div><span>wOBA</span><strong>{formatStat(selectedBoardPick.batter_season_woba_before)}</strong></div>
-                  <div><span>xwOBA</span><strong>{formatStat(selectedBoardPick.batter_season_xwoba_before)}</strong></div>
-                  <div><span>Avg EV</span><strong>{selectedBoardPick.batter_season_avg_exit_velocity_before?.toFixed(1) ?? 'N/A'}</strong></div>
-                </div>
-              </section>
-
-              <section className="pick-rail-section">
-                <h3>Pitcher Vulnerability</h3>
-                <div className="pick-rail-stat-list">
-                  <div><span>xwOBA allowed</span><strong>{formatStat(selectedBoardPick.opp_pitcher_season_xwoba_allowed_before)}</strong></div>
-                  <div><span>Hard-hit allowed</span><strong>{formatRate(selectedBoardPick.opp_pitcher_season_hard_hit_rate_allowed_before)}</strong></div>
-                  <div><span>Barrel allowed</span><strong>{formatRate(selectedBoardPick.opp_pitcher_season_barrel_rate_allowed_before)}</strong></div>
-                  <div><span>Data quality</span><strong>{dataQualityLabel(selectedBoardPick.data_quality_flag)}</strong></div>
-                </div>
-              </section>
-
-              <section className="pick-rail-section">
-                <h3>Market Check</h3>
-                <div className="pick-rail-stat-list">
-                  <div><span>Best book</span><strong>{selectedBoardPick.sportsbook ?? selectedBoardPick.best_book ?? 'Unknown'}</strong></div>
-                  <div><span>Price</span><strong>{formatOdds(selectedBoardPick.american_odds ?? selectedBoardPick.best_odds)}</strong></div>
-                  <div><span>Books found</span><strong>{selectedBoardPick.available_books_count ?? 'Unknown'}</strong></div>
-                  <div><span>Target</span><strong>{selectedBoardPick.price_target ?? 'Playable now'}</strong></div>
-                </div>
-              </section>
-            </>
-          ) : (
-            <EmptyState title="No pick selected" body="The board will explain the strongest current row once picks are available." />
-          )}
-        </aside>
       </section>
 
       <section className="panel compact-radar-panel">

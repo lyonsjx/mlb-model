@@ -98,6 +98,18 @@ function hasCoverageRowsForDate(payload: LineupCoveragePayload | null, gameDate:
   )
 }
 
+function lineupCoverageCompleteness(payload: LineupCoveragePayload | null) {
+  if (!payload?.rows?.length) return 0
+
+  return payload.rows.reduce((score, row) => {
+    const awayPosted = row.away_lineup_posted ? 1 : 0
+    const homePosted = row.home_lineup_posted ? 1 : 0
+    const awayBatters = Number(row.away_batters_imported ?? 0)
+    const homeBatters = Number(row.home_batters_imported ?? 0)
+    return score + awayPosted + homePosted + awayBatters + homeBatters
+  }, 0)
+}
+
 function pipelineStatusLabel(status: PipelineJob['status']) {
   if (status === 'running') return 'Running'
   if (status === 'complete') return 'Complete'
@@ -327,10 +339,15 @@ function App() {
       setBetRows(betLogPayload.rows ?? [])
 
       const lineupCoveragePayload = (await lineupCoverageResponse.json()) as LineupCoveragePayload
+      const currentCoverageScore = lineupCoverageCompleteness(lineupCoverage)
+      const incomingCoverageScore = lineupCoverageCompleteness(lineupCoveragePayload)
       const preserveCurrentCoverage =
-        !lineupCoveragePayload.rows?.length &&
         Boolean(lineupCoverage?.rows?.length) &&
-        hasCoverageRowsForDate(lineupCoverage, currentDashboardDate())
+        hasCoverageRowsForDate(lineupCoverage, currentDashboardDate()) &&
+        (
+          !lineupCoveragePayload.rows?.length ||
+          incomingCoverageScore < currentCoverageScore
+        )
       if (!preserveCurrentCoverage) {
         setLineupCoverage(lineupCoveragePayload)
       }
