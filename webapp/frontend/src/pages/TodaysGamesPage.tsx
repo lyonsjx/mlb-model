@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react'
 import { Activity, BarChart3, CalendarDays, Clock3, ShieldCheck, Target } from 'lucide-react'
 import AutomationHealthBanner from '../components/AutomationHealthBanner'
 import EmptyState from '../components/EmptyState'
-import GameDrilldownDrawer from '../components/GameDrilldownDrawer'
 import MetricCard from '../components/MetricCard'
 import TeamBadge from '../components/TeamBadge'
 import { formatPercent, formatTime } from '../lib/formatters'
@@ -87,33 +86,53 @@ function lineupClass(posted?: boolean) {
   return posted ? 'status-badge ok' : 'status-badge warn'
 }
 
-function lineupLabel(team?: string, posted?: boolean, batters?: number) {
-  if (posted) return `${team ?? 'Team'} posted${batters ? ` · ${batters}` : ''}`
+function lineupLabel(team?: string, posted?: boolean) {
+  if (posted) return `${team ?? 'Team'} in`
   return `${team ?? 'Team'} pending`
 }
 
-function readinessClass(status?: string) {
-  if (status === 'Picks available') return 'status-badge ok'
-  if (status === 'Predictions ready') return 'status-badge pick-board-radar-badge'
-  if (status === 'No qualifying picks' || status === 'Lineups imported' || status === 'Partial lineups') return 'status-badge warn'
-  if (status === 'Review') return 'status-badge danger'
-  return 'status-badge'
-}
-
-function gameAction(row: SlateRow) {
+function modelOddsStatus(row: SlateRow) {
   const summary = row.summary
-  if (String(row.gameStatus ?? '').toLowerCase().includes('postponed')) return 'Paused'
-  if ((summary?.recommended_picks ?? 0) > 0 || (summary?.watchlist_rows ?? 0) > 0) return 'Review board'
-  if ((summary?.prediction_rows ?? 0) > 0 && (summary?.odds_matched_rows ?? 0) === 0) return 'Refresh odds'
-  if (row.awayLineupPosted && row.homeLineupPosted && (summary?.prediction_rows ?? 0) === 0) return 'Generate picks'
-  if (!row.awayLineupPosted || !row.homeLineupPosted) return 'Waiting'
-  return 'Quiet'
+  const predictionRows = summary?.prediction_rows ?? 0
+  const oddsRows = summary?.odds_matched_rows ?? summary?.edge_rows ?? 0
+
+  if (String(row.gameStatus ?? '').toLowerCase().includes('postponed')) {
+    return { label: 'Postponed', detail: null, className: 'status-badge danger' }
+  }
+
+  if (predictionRows > 0 && oddsRows > 0) {
+    return {
+      label: `${predictionRows} model · ${oddsRows} odds`,
+      detail: null,
+      className: 'status-badge ok',
+    }
+  }
+
+  if (predictionRows > 0) {
+    return {
+      label: `${predictionRows} model · odds pending`,
+      detail: null,
+      className: 'status-badge warn',
+    }
+  }
+
+  if (row.awayLineupPosted && row.homeLineupPosted) {
+    return { label: 'Model pending', detail: null, className: 'status-badge warn' }
+  }
+
+  if (row.awayLineupPosted || row.homeLineupPosted) {
+    return { label: 'Need 1 lineup', detail: null, className: 'status-badge warn' }
+  }
+
+  return { label: 'Need lineups', detail: null, className: 'status-badge' }
 }
 
-function actionPillClass(action: string) {
-  if (action === 'Paused') return 'slate-action-pill is-paused'
-  if (action === 'Refresh odds' || action === 'Generate picks') return 'slate-action-pill is-attention'
-  return 'slate-action-pill'
+function pickStatus(summary?: GameSummaryRow) {
+  if ((summary?.recommended_picks ?? 0) > 0) return `${summary?.recommended_picks} picks`
+  if ((summary?.watchlist_rows ?? 0) > 0) return `${summary?.watchlist_rows} watchlist`
+  if ((summary?.recommendation_candidate_rows ?? 0) > 0) return `${summary?.recommendation_candidate_rows} qualified`
+  if ((summary?.odds_matched_rows ?? summary?.edge_rows ?? 0) > 0) return '0 picks'
+  return 'No board'
 }
 
 export default function TodaysGamesPage({
@@ -127,7 +146,6 @@ export default function TodaysGamesPage({
   lineupWatch: LineupWatchPayload | null
   automationStatus: AutomationStatusPayload | null
 }) {
-  const [selectedGame, setSelectedGame] = useState<GameSummaryRow | null>(null)
   const [showRawCoverage, setShowRawCoverage] = useState(false)
   const coverageSummary = lineupCoverage?.summary
 
@@ -180,8 +198,14 @@ export default function TodaysGamesPage({
   const matchedOddsRows = slateRows.reduce((total, row) => total + (row.summary?.odds_matched_rows ?? row.summary?.edge_rows ?? 0), 0)
   const picksReady = slateRows.reduce((total, row) => total + (row.summary?.recommended_picks ?? 0), 0)
   const attentionRows = slateRows.filter((row) => {
-    const action = gameAction(row)
-    return action === 'Refresh odds' || action === 'Generate picks' || action === 'Review board' || action === 'Paused'
+    const summary = row.summary
+    return (
+      String(row.gameStatus ?? '').toLowerCase().includes('postponed') ||
+      (summary?.recommended_picks ?? 0) > 0 ||
+      (summary?.watchlist_rows ?? 0) > 0 ||
+      ((summary?.prediction_rows ?? 0) > 0 && (summary?.odds_matched_rows ?? 0) === 0) ||
+      (row.awayLineupPosted && row.homeLineupPosted && (summary?.prediction_rows ?? 0) === 0)
+    )
   })
   const nextCheckText = lineupWatch?.summary?.next_check_minutes
     ? `Next lineup check in ${lineupWatch.summary.next_check_minutes} min`
@@ -216,13 +240,6 @@ export default function TodaysGamesPage({
         <div className="panel-header todays-slate-header">
           <div>
             <h2>Today&apos;s Slate</h2>
-            <p>One row per game: first pitch, venue, lineups, model/odds readiness, and pick status.</p>
-          </div>
-          <div className="slate-filter-chips" aria-label="Slate filters">
-            <span>All games</span>
-            <span>Needs attention</span>
-            <span>Ready</span>
-            <span>Late games</span>
           </div>
         </div>
 
@@ -233,18 +250,15 @@ export default function TodaysGamesPage({
               <span>Venue / Weather</span>
               <span>Lineups</span>
               <span>Model + Odds</span>
-              <span>Pick Status</span>
-              <span>Action</span>
+              <span>Picks</span>
             </div>
             {slateRows.map((row) => {
-              const action = gameAction(row)
               const summary = row.summary
-              const pickLabel =
-                (summary?.recommended_picks ?? 0) > 0
-                  ? `${summary?.recommended_picks} picks`
-                  : (summary?.watchlist_rows ?? 0) > 0
-                    ? `${summary?.watchlist_rows} watchlist`
-                    : summary?.readiness_status ?? 'Waiting'
+              const modelStatus = modelOddsStatus(row)
+              const maxEdgeText =
+                summary?.max_edge_pct !== null && summary?.max_edge_pct !== undefined
+                  ? `Max ${formatPercent(summary.max_edge_pct)}`
+                  : null
 
               return (
                 <article className="slate-game-row" key={row.key}>
@@ -263,37 +277,19 @@ export default function TodaysGamesPage({
                   </div>
 
                   <div className="slate-lineup-cell">
-                    <span className={lineupClass(row.awayLineupPosted)}>{lineupLabel(row.awayTeam, row.awayLineupPosted, row.awayBatters)}</span>
-                    <span className={lineupClass(row.homeLineupPosted)}>{lineupLabel(row.homeTeam, row.homeLineupPosted, row.homeBatters)}</span>
+                    <span className={lineupClass(row.awayLineupPosted)}>{lineupLabel(row.awayTeam, row.awayLineupPosted)}</span>
+                    <span className={lineupClass(row.homeLineupPosted)}>{lineupLabel(row.homeTeam, row.homeLineupPosted)}</span>
                   </div>
 
                   <div className="slate-model-cell">
-                    <span className={readinessClass(summary?.readiness_status)}>{summary?.readiness_status ?? 'Waiting'}</span>
-                    <small>
-                      {(summary?.prediction_rows ?? 0) > 0 || (summary?.odds_matched_rows ?? 0) > 0
-                        ? `${summary?.prediction_rows ?? 0} predictions · ${summary?.odds_matched_rows ?? summary?.edge_rows ?? 0} odds`
-                        : summary?.readiness_detail ?? 'Waiting for lineups'}
-                    </small>
+                    <span className={modelStatus.className}>{modelStatus.label}</span>
+                    {modelStatus.detail ? <small>{modelStatus.detail}</small> : null}
                   </div>
 
                   <div className="slate-pick-cell">
-                    <strong>{pickLabel}</strong>
-                    <span>{summary?.max_edge_pct !== null && summary?.max_edge_pct !== undefined ? `Max edge ${formatPercent(summary.max_edge_pct)}` : 'No edge board yet'}</span>
+                    <strong>{pickStatus(summary)}</strong>
+                    {maxEdgeText ? <span>{maxEdgeText}</span> : null}
                   </div>
-
-                  {action === 'Review board' && summary ? (
-                    <button
-                      className="primary-button compact-button"
-                      onClick={() => setSelectedGame(summary)}
-                      type="button"
-                    >
-                      Review board
-                    </button>
-                  ) : action === 'Waiting' || action === 'Quiet' ? (
-                    <span className="slate-action-empty" aria-hidden="true" />
-                  ) : (
-                    <span className={actionPillClass(action)}>{action}</span>
-                  )}
                 </article>
               )
             })}
@@ -317,18 +313,20 @@ export default function TodaysGamesPage({
         {attentionRows.length ? (
           <div className="slate-attention-list">
             {attentionRows.slice(0, 6).map((row) => {
-              const action = gameAction(row)
+              const modelStatus = modelOddsStatus(row)
+              const hasBoard =
+                (row.summary?.recommended_picks ?? 0) > 0 ||
+                (row.summary?.watchlist_rows ?? 0) > 0 ||
+                (row.summary?.edge_rows ?? 0) > 0
               return (
                 <div className="slate-attention-row" key={`attention-${row.key}`}>
-                  <span className={action === 'Paused' ? 'status-badge danger' : action === 'Review board' ? 'status-badge ok' : 'status-badge warn'}>
-                    {action}
-                  </span>
+                  <span className={modelStatus.className}>{modelStatus.label}</span>
                   <strong>
                     <TeamBadge team={row.awayTeam} /> at <TeamBadge team={row.homeTeam} />
                   </strong>
                   <p>
-                    {action === 'Paused'
-                      ? 'This game is not part of pick generation while postponed.'
+                    {hasBoard
+                      ? pickStatus(row.summary)
                       : row.summary?.readiness_detail ?? 'This game has reached the next useful pipeline step.'}
                   </p>
                 </div>
@@ -376,7 +374,6 @@ export default function TodaysGamesPage({
           </div>
         ) : null}
       </section>
-      <GameDrilldownDrawer game={selectedGame} onClose={() => setSelectedGame(null)} />
     </>
   )
 }
