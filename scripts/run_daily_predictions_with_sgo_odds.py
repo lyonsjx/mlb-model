@@ -6,6 +6,14 @@ import shutil
 import subprocess
 import sys
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+
+from backend.project_paths import (
+    DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
+    DEFAULT_MIN_EDGE,
+    DEFAULT_MIN_RECOMMENDED_PROBABILITY,
+)
+
 
 project_root = Path(__file__).resolve().parents[1]
 python_executable = sys.executable
@@ -164,6 +172,8 @@ def run_daily_predictions_with_sgo_odds(
     prediction_date,
     include_live_odds,
     min_edge,
+    min_probability,
+    max_implied_probability,
     skip_db_update,
     force_odds_refresh=False,
     odds_cache_minutes=DEFAULT_SGO_ODDS_CACHE_MINUTES,
@@ -299,6 +309,10 @@ def run_daily_predictions_with_sgo_odds(
             prediction_date,
             "--min-edge",
             str(min_edge),
+            "--min-probability",
+            str(min_probability),
+            "--max-implied-probability",
+            str(max_implied_probability),
         ],
     )
 
@@ -378,8 +392,26 @@ if __name__ == "__main__":
     parser.add_argument(
         "--min-edge",
         type=float,
-        default=3.0,
-        help="Minimum model edge percentage for positive-edge card sections. Defaults to 3.0.",
+        default=DEFAULT_MIN_EDGE,
+        help=f"Minimum model edge percentage for positive-edge card sections. Defaults to {DEFAULT_MIN_EDGE}.",
+    )
+    parser.add_argument(
+        "--min-probability",
+        type=float,
+        default=DEFAULT_MIN_RECOMMENDED_PROBABILITY,
+        help=(
+            "Minimum blended hit probability percentage for recommended picks. "
+            f"Defaults to {DEFAULT_MIN_RECOMMENDED_PROBABILITY}."
+        ),
+    )
+    parser.add_argument(
+        "--max-implied-probability",
+        type=float,
+        default=DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
+        help=(
+            "Maximum sportsbook implied probability percentage for recommended picks. "
+            f"Defaults to {DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY}."
+        ),
     )
     parser.add_argument(
         "--force-odds-refresh",
@@ -410,6 +442,8 @@ if __name__ == "__main__":
         prediction_date=args.date,
         include_live_odds=args.include_live_odds,
         min_edge=args.min_edge,
+        min_probability=args.min_probability,
+        max_implied_probability=args.max_implied_probability,
         skip_db_update=args.skip_db_update,
         force_odds_refresh=args.force_odds_refresh,
         odds_cache_minutes=args.odds_cache_minutes,

@@ -9,11 +9,11 @@ export function getPickConfidence(pick: PickRow) {
     return {
       label: 'Data Risk',
       className: 'pill-red',
-      description: 'Strong edge, but the matchup data needs manual review.',
+      description: 'Promising edge, but the matchup data needs manual review.',
     }
   }
 
-  if (edge >= 8 && probability >= 58) {
+  if (edge >= 2.5 && probability >= 58) {
     return {
       label: 'Strong',
       className: 'pill-green',
@@ -21,11 +21,11 @@ export function getPickConfidence(pick: PickRow) {
     }
   }
 
-  if (edge >= 5) {
+  if (edge >= 1 && probability >= 58) {
     return {
       label: 'Watch',
       className: 'pill-amber',
-      description: 'Positive blended edge that may be price sensitive.',
+      description: 'Useful edge, but not quite an auto-pick.',
     }
   }
 

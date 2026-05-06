@@ -421,14 +421,16 @@ export default function BetTrackingPage({
   )
   const smartSlipCandidates = useMemo(() => {
     const modeConfig = {
-      conservative: { maxRows: 2, minEdge: 5, includeWatchlist: false },
-      balanced: { maxRows: 4, minEdge: 3, includeWatchlist: false },
-      aggressive: { maxRows: 6, minEdge: 2, includeWatchlist: true },
+      conservative: { maxRows: 2, minEdge: 3, minProbability: 58, maxImplied: 62, includeWatchlist: false },
+      balanced: { maxRows: 4, minEdge: 2, minProbability: 60, maxImplied: 62, includeWatchlist: false },
+      aggressive: { maxRows: 6, minEdge: 0.75, minProbability: 60, maxImplied: 62, includeWatchlist: true },
     }[smartSlipMode]
 
     return sortedPicks
       .filter((pick) => modeConfig.includeWatchlist || pick.recommendation_tier === 'Recommended')
       .filter((pick) => (pick.model_edge_pct ?? -999) >= modeConfig.minEdge)
+      .filter((pick) => (pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct ?? -999) >= modeConfig.minProbability)
+      .filter((pick) => (pick.sportsbook_implied_probability_pct ?? 999) <= modeConfig.maxImplied)
       .filter((pick) => Number.isFinite(Number(pick.american_odds)) && Number(pick.american_odds) !== 0)
       .filter((pick) => (pick.suggested_stake_dollars ?? 0) > 0 || (pick.suggested_units ?? 0) > 0)
       .sort((a, b) => {

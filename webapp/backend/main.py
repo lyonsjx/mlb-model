@@ -43,6 +43,7 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 from backend.project_paths import (
     CONFIG_PATH,
     DATA_PATH,
+    DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
     DEFAULT_MIN_EDGE,
     DEFAULT_MIN_RECOMMENDED_PROBABILITY,
     LOGS_PATH,
@@ -259,7 +260,7 @@ DEFAULT_BANKROLL_SETTINGS = {
     "unit_pct": 1.0,
     "standard_units": 1.0,
     "strong_edge_units": 1.5,
-    "strong_edge_threshold_pct": 6.0,
+    "strong_edge_threshold_pct": 2.5,
     "max_units_per_pick": 2.0,
 }
 
@@ -275,24 +276,24 @@ DEFAULT_DASHBOARD_PREFERENCES = {
 STRATEGY_PROFILES = {
     "balanced": {
         "label": "Balanced",
-        "description": "Report-tuned default: positive edge with a modest chalk cap.",
+        "description": "Report-tuned default for blended edges with a modest chalk cap.",
         "min_edge_pct": DEFAULT_MIN_EDGE,
         "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
-        "max_implied_probability_pct": 62.0,
+        "max_implied_probability_pct": DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
     },
     "selective": {
         "label": "Selective",
-        "description": "Backtest-led profile for fewer, stronger price-dislocation picks.",
-        "min_edge_pct": 9.0,
-        "min_probability_pct": 50.0,
-        "max_implied_probability_pct": 58.0,
+        "description": "Fewer picks, requiring stronger blended edge and probability.",
+        "min_edge_pct": 3.0,
+        "min_probability_pct": 58.0,
+        "max_implied_probability_pct": DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
     },
     "aggressive": {
         "label": "Aggressive",
-        "description": "More volume while still avoiding high-chalk rows.",
-        "min_edge_pct": 3.0,
-        "min_probability_pct": 50.0,
-        "max_implied_probability_pct": 65.0,
+        "description": "More volume, but still anchored to stronger blended probability.",
+        "min_edge_pct": 0.75,
+        "min_probability_pct": 60.0,
+        "max_implied_probability_pct": DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
     },
     "custom": {
         "label": "Custom",
@@ -303,12 +304,12 @@ STRATEGY_PROFILES = {
     },
 }
 
-LINEUP_SLOT_7_MIN_EDGE = 4.0
+LINEUP_SLOT_7_MIN_EDGE = 1.5
 LINEUP_SLOT_7_MIN_PROBABILITY = 58.0
-LINEUP_SLOT_8_9_MIN_EDGE = 4.5
+LINEUP_SLOT_8_9_MIN_EDGE = 2.0
 LINEUP_SLOT_8_9_MIN_PROBABILITY = 58.0
-WATCHLIST_EDGE_RELAXATION_PCT = 2.0
-WATCHLIST_MIN_EDGE_FLOOR_PCT = 1.0
+WATCHLIST_EDGE_RELAXATION_PCT = 1.25
+WATCHLIST_MIN_EDGE_FLOOR_PCT = 0.75
 
 
 app = FastAPI(title="MLB Model API")
@@ -4901,7 +4902,7 @@ def row_recommendation_block_reason(row: pd.Series, preferences: dict[str, Any] 
     thresholds = strategy_thresholds(preferences)
     edge = pd.to_numeric(pd.Series([row.get("model_edge_pct")]), errors="coerce").iloc[0]
     if pd.isna(edge) or float(edge) < thresholds["min_edge_pct"]:
-        return f"Edge below {thresholds['min_edge_pct']:.0f}%"
+        return f"Edge below {thresholds['min_edge_pct']:.1f}%"
 
     probability = pd.to_numeric(pd.Series([preferred_probability_value(row)]), errors="coerce").iloc[0]
     if pd.isna(probability) or float(probability) < thresholds["min_probability_pct"]:
@@ -5015,7 +5016,7 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
 
     positive_edge_df = working_df[working_df["model_edge_pct"] >= thresholds["min_edge_pct"]].copy()
     if len(positive_edge_df) == 0:
-        return f"No bets at {thresholds['min_edge_pct']:.0f}%+ edge"
+        return f"No bets at {thresholds['min_edge_pct']:.1f}%+ edge"
 
     probability_column = preferred_probability_column(positive_edge_df)
     if probability_column in positive_edge_df.columns:
@@ -5330,7 +5331,7 @@ def build_recommended_picks_payload(request: Request = None):
     if len(picks_df) == 0:
         fallback_picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))
         if len(fallback_picks_df) > 0:
-            picks_df = fallback_picks_df
+            picks_df = build_strategy_recommendation_rows(fallback_picks_df, preferences)
     picks_df = ensure_pick_strategy_mode(picks_df, preferences)
     picks_df = add_bet_sizing(picks_df, settings)
     picks_df = add_pick_workflow_status(

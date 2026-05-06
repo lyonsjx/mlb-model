@@ -22,10 +22,15 @@ from scripts.model_lab_utils import (
     write_report,
 )
 from scripts.odds_quality import trusted_odds_mask
+from backend.project_paths import (
+    DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
+    DEFAULT_MIN_EDGE,
+    DEFAULT_MIN_RECOMMENDED_PROBABILITY,
+)
 
 
-EDGE_THRESHOLDS = [3, 4, 5, 6, 8]
-PROBABILITY_THRESHOLDS = [55, 58, 60, 62, 65]
+EDGE_THRESHOLDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8]
+PROBABILITY_THRESHOLDS = [50, 52, 55, 58, 60, 62, 65]
 MAX_IMPLIED_THRESHOLDS = [None, 65, 62]
 MIN_AMERICAN_ODDS = [None, -225, -200, -175]
 MIN_BOOKS = [1, 3, 5]
@@ -106,11 +111,11 @@ def apply_lineup_slot_rules(rows: pd.DataFrame) -> pd.DataFrame:
     allowed = batting_order.isna() | (batting_order <= 6)
     allowed = allowed | (
         (batting_order == 7)
-        & ((edge >= 4.0) | (probability >= 58.0))
+        & ((edge >= 1.5) | (probability >= 58.0))
     )
     allowed = allowed | (
         batting_order.isin([8, 9])
-        & (edge >= 4.5)
+        & (edge >= 2.0)
         & (probability >= 58.0)
     )
     return output[allowed].copy()
@@ -273,9 +278,9 @@ def build_report(
     ).head(20)
 
     current_rule = summary_df[
-        (summary_df["min_edge_pct"] == 3)
-        & (summary_df["min_probability_pct"] == 55)
-        & (summary_df["max_implied_pct"].isna())
+        (summary_df["min_edge_pct"] == DEFAULT_MIN_EDGE)
+        & (summary_df["min_probability_pct"] == DEFAULT_MIN_RECOMMENDED_PROBABILITY)
+        & (summary_df["max_implied_pct"] == DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY)
         & (summary_df["min_american_odds"].isna())
         & (summary_df["min_books"] == 1)
         & (summary_df["max_batting_order"].isna())

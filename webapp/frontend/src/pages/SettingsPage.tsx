@@ -13,8 +13,8 @@ export default function SettingsPage({
   const [selectedBooks, setSelectedBooks] = useState<string[]>([])
   const [hideUnpreferred, setHideUnpreferred] = useState(false)
   const [strategyMode, setStrategyMode] = useState('balanced')
-  const [minEdge, setMinEdge] = useState(3)
-  const [minProbability, setMinProbability] = useState(55)
+  const [minEdge, setMinEdge] = useState(2)
+  const [minProbability, setMinProbability] = useState(60)
   const [maxImpliedProbability, setMaxImpliedProbability] = useState<number | ''>('')
   const [message, setMessage] = useState<string | null>(null)
   const [messageTone, setMessageTone] = useState<'info' | 'danger'>('info')
@@ -26,8 +26,8 @@ export default function SettingsPage({
     setSelectedBooks(preferencesPayload.preferences.preferred_sportsbooks ?? [])
     setHideUnpreferred(preferencesPayload.preferences.hide_unpreferred_books ?? false)
     setStrategyMode(preferencesPayload.preferences.strategy_mode ?? 'balanced')
-    setMinEdge(preferencesPayload.preferences.min_edge_pct ?? 3)
-    setMinProbability(preferencesPayload.preferences.min_probability_pct ?? 55)
+    setMinEdge(preferencesPayload.preferences.min_edge_pct ?? 2)
+    setMinProbability(preferencesPayload.preferences.min_probability_pct ?? 60)
     setMaxImpliedProbability(preferencesPayload.preferences.max_implied_probability_pct ?? '')
   }, [preferencesPayload])
 
@@ -132,7 +132,7 @@ export default function SettingsPage({
             <span>Minimum edge %</span>
             <input
               type="number"
-              step="0.5"
+              step="0.25"
               value={minEdge}
               disabled={strategyMode !== 'custom'}
               onChange={(event) => setMinEdge(Number(event.target.value))}

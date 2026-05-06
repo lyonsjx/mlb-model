@@ -846,7 +846,7 @@ export default function BankrollPage({
             <span>Strong edge threshold %</span>
             <input
               type="number"
-              step="0.5"
+              step="0.25"
               value={settings.strong_edge_threshold_pct}
               onChange={(event) => updateSetting('strong_edge_threshold_pct', Number(event.target.value))}
             />

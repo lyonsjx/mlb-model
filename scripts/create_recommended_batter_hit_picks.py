@@ -9,6 +9,7 @@ import pandas as pd
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from backend.project_paths import (
+    DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
     DEFAULT_MIN_EDGE,
     DEFAULT_MIN_RECOMMENDED_PROBABILITY,
     PROJECT_ROOT,
@@ -24,9 +25,9 @@ REQUIRED_COMPLETE_COLUMNS = [
     "missing_pitcher_features",
 ]
 
-LINEUP_SLOT_7_MIN_EDGE = 4.0
+LINEUP_SLOT_7_MIN_EDGE = 1.5
 LINEUP_SLOT_7_MIN_PROBABILITY = 58.0
-LINEUP_SLOT_8_9_MIN_EDGE = 4.5
+LINEUP_SLOT_8_9_MIN_EDGE = 2.0
 LINEUP_SLOT_8_9_MIN_PROBABILITY = 58.0
 
 PICK_COLUMNS = [
@@ -429,7 +430,7 @@ if __name__ == "__main__":
     parser.add_argument("--date", default=date.today().strftime("%Y-%m-%d"))
     parser.add_argument("--min-edge", type=float, default=DEFAULT_MIN_EDGE)
     parser.add_argument("--min-probability", type=float, default=DEFAULT_MIN_RECOMMENDED_PROBABILITY)
-    parser.add_argument("--max-implied-probability", type=float, default=None)
+    parser.add_argument("--max-implied-probability", type=float, default=DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY)
     args = parser.parse_args()
 
     create_recommended_batter_hit_picks(

@@ -123,8 +123,8 @@ class OddsJoinHelpersTest(unittest.TestCase):
 
                 self.assertAlmostEqual(output_df.iloc[0]["sportsbook_implied_probability_pct"], 60.0)
                 self.assertAlmostEqual(output_df.iloc[0]["raw_model_edge_pct"], 14.0)
-                self.assertAlmostEqual(output_df.iloc[0]["blended_hit_probability_pct"], 62.8)
-                self.assertAlmostEqual(output_df.iloc[0]["model_edge_pct"], 2.8)
+                self.assertAlmostEqual(output_df.iloc[0]["blended_hit_probability_pct"], 63.5)
+                self.assertAlmostEqual(output_df.iloc[0]["model_edge_pct"], 3.5)
             finally:
                 odds_join.project_root = original_project_root
                 odds_join.REPORTS_PATH = original_reports_path
