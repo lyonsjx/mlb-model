@@ -2187,7 +2187,7 @@ h3 {
   table-layout: fixed;
 }
 
-.bet-log-col-batter { width: 22%; }
+.bet-log-col-batter { width: 23%; }
 .bet-log-col-team { width: 8%; }
 .bet-log-col-strategy { width: 10%; }
 .bet-log-col-book { width: 9%; }
@@ -2197,7 +2197,7 @@ h3 {
 .bet-log-col-status { width: 9%; }
 .bet-log-col-result { width: 8%; }
 .bet-log-col-pl { width: 7%; }
-.bet-log-col-action { width: 4%; }
+.bet-log-col-action { width: 3%; }
 
 .bet-log-table-card th,
 .bet-log-table-card td {
@@ -2221,6 +2221,18 @@ h3 {
 
 .row-action-cell .row-action-button {
   margin: 0 auto;
+}
+
+.bet-log-table-card .row-action-column,
+.bet-log-table-card .row-action-cell {
+  padding-left: 4px;
+  padding-right: 4px;
+  width: 34px;
+}
+
+.bet-log-table-card .row-action-button {
+  min-width: 30px;
+  width: 30px;
 }
 
 .pick-card {

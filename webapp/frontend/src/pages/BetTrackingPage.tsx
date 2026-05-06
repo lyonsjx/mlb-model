@@ -7,7 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
-  MoreHorizontal,
+  MoreVertical,
   Pencil,
   Plus,
   RefreshCw,
@@ -1340,7 +1340,7 @@ export default function BetTrackingPage({
                         onClick={() => setSelectedPick(pick)}
                         title="Details"
                       >
-                        <MoreHorizontal size={17} />
+                        <MoreVertical size={17} />
                       </button>
                     </td>
                   </tr>
@@ -1626,7 +1626,7 @@ export default function BetTrackingPage({
                             onClick={() => setSelectedBet(bet)}
                             title="Details"
                           >
-                            <MoreHorizontal size={17} />
+                            <MoreVertical size={17} />
                           </button>
                         </td>
                       ) : null}
