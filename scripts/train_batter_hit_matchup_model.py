@@ -114,6 +114,7 @@ SELECT
     m.opposing_starting_pitcher_id,
     m.opposing_starting_pitcher_name,
     m.batter_stand,
+    m.matchup_batter_stand,
     m.opposing_starting_pitcher_throws,
     m.is_lefty_batter,
     m.is_righty_batter,

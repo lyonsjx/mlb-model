@@ -67,6 +67,7 @@ from backend.dashboard_store import (
 )
 from backend.db import engine
 from backend.model_artifacts import restore_lineup_bucket_model_artifact, restore_production_model_artifact
+from scripts.odds_quality import trusted_odds_mask
 
 BANKROLL_SETTINGS_PATH = CONFIG_PATH / "bankroll_settings.json"
 BET_LOG_PATH = DATA_PATH / "bet_log.csv"
@@ -3804,11 +3805,48 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                         ELSE NULL
                     END AS batter_season_batting_avg_before,
                     CASE WHEN SUM(woba_denom) > 0 THEN SUM(woba_value)::numeric / SUM(woba_denom) ELSE NULL END AS batter_season_woba_before,
-                    AVG(estimated_ba_using_speedangle) AS batter_season_xba_before,
-                    AVG(estimated_slg_using_speedangle) AS batter_season_xslg_before,
-                    AVG(estimated_woba_using_speedangle) AS batter_season_xwoba_before,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_ba_using_speedangle,
+                                    CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1.0 ELSE 0.0 END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS batter_season_xba_before,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_slg_using_speedangle,
+                                    CASE
+                                        WHEN events = 'single' THEN 1.0
+                                        WHEN events = 'double' THEN 2.0
+                                        WHEN events = 'triple' THEN 3.0
+                                        WHEN events = 'home_run' THEN 4.0
+                                        ELSE 0.0
+                                    END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS batter_season_xslg_before,
+                    CASE
+                        WHEN SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN woba_denom > 0 THEN COALESCE(estimated_woba_using_speedangle, woba_value, 0.0) ELSE 0.0 END)::numeric
+                             / SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END)
+                        ELSE NULL
+                    END AS batter_season_xwoba_before,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS batter_season_hard_hit_rate_before,
-                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS batter_season_barrel_rate_before,
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS batter_season_barrel_rate_before,
                     AVG(launch_speed) AS batter_season_avg_exit_velocity_before,
                     AVG(launch_angle) AS batter_season_avg_launch_angle_before
                 FROM pa
@@ -3918,11 +3956,53 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     pitcher_id,
                     game_date,
                     game_pk,
-                    AVG(estimated_ba_using_speedangle) AS game_xba_allowed,
-                    AVG(estimated_slg_using_speedangle) AS game_xslg_allowed,
-                    AVG(estimated_woba_using_speedangle) AS game_xwoba_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_ba_using_speedangle,
+                                    CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1.0 ELSE 0.0 END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS game_xba_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_slg_using_speedangle,
+                                    CASE
+                                        WHEN events = 'single' THEN 1.0
+                                        WHEN events = 'double' THEN 2.0
+                                        WHEN events = 'triple' THEN 3.0
+                                        WHEN events = 'home_run' THEN 4.0
+                                        ELSE 0.0
+                                    END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS game_xslg_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN woba_denom > 0 THEN COALESCE(estimated_woba_using_speedangle, woba_value, 0.0) ELSE 0.0 END)::numeric
+                             / SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END)
+                        ELSE NULL
+                    END AS game_xwoba_allowed,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS game_hard_hit_rate_allowed,
-                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS game_barrel_rate_allowed
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS game_barrel_rate_allowed,
+                    SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) AS game_xstat_at_bats_allowed,
+                    SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) AS game_xwoba_denom_allowed,
+                    COUNT(launch_speed) AS game_batted_balls_allowed,
+                    SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END) AS game_hard_hit_balls_allowed,
+                    SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END) AS game_barrels_allowed
                 FROM pa
                 GROUP BY pitcher_id, game_date, game_pk
             ),
@@ -3942,11 +4022,48 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                         ELSE NULL
                     END AS opp_pitcher_season_batting_avg_allowed_before,
                     CASE WHEN SUM(woba_denom) > 0 THEN SUM(woba_value)::numeric / SUM(woba_denom) ELSE NULL END AS opp_pitcher_season_woba_allowed_before,
-                    AVG(estimated_ba_using_speedangle) AS opp_pitcher_season_xba_allowed_before,
-                    AVG(estimated_slg_using_speedangle) AS opp_pitcher_season_xslg_allowed_before,
-                    AVG(estimated_woba_using_speedangle) AS opp_pitcher_season_xwoba_allowed_before,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_ba_using_speedangle,
+                                    CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1.0 ELSE 0.0 END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_season_xba_allowed_before,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_slg_using_speedangle,
+                                    CASE
+                                        WHEN events = 'single' THEN 1.0
+                                        WHEN events = 'double' THEN 2.0
+                                        WHEN events = 'triple' THEN 3.0
+                                        WHEN events = 'home_run' THEN 4.0
+                                        ELSE 0.0
+                                    END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_season_xslg_allowed_before,
+                    CASE
+                        WHEN SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN woba_denom > 0 THEN COALESCE(estimated_woba_using_speedangle, woba_value, 0.0) ELSE 0.0 END)::numeric
+                             / SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_season_xwoba_allowed_before,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS opp_pitcher_season_hard_hit_rate_allowed_before,
-                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS opp_pitcher_season_barrel_rate_allowed_before,
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS opp_pitcher_season_barrel_rate_allowed_before,
                     AVG(launch_speed) AS opp_pitcher_season_avg_exit_velocity_allowed_before,
                     AVG(launch_angle) AS opp_pitcher_season_avg_launch_angle_allowed_before
                 FROM pa
@@ -3955,11 +4072,36 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
             recent_stats AS (
                 SELECT
                     pitcher_id,
-                    AVG(CASE WHEN recent_order <= 3 THEN game_xba_allowed ELSE NULL END) AS opp_pitcher_last_3_games_xba_allowed,
-                    AVG(CASE WHEN recent_order <= 3 THEN game_xslg_allowed ELSE NULL END) AS opp_pitcher_last_3_games_xslg_allowed,
-                    AVG(CASE WHEN recent_order <= 3 THEN game_xwoba_allowed ELSE NULL END) AS opp_pitcher_last_3_games_xwoba_allowed,
-                    AVG(CASE WHEN recent_order <= 3 THEN game_hard_hit_rate_allowed ELSE NULL END) AS opp_pitcher_last_3_games_hard_hit_rate_allowed,
-                    AVG(CASE WHEN recent_order <= 3 THEN game_barrel_rate_allowed ELSE NULL END) AS opp_pitcher_last_3_games_barrel_rate_allowed
+                    CASE
+                        WHEN SUM(CASE WHEN recent_order <= 3 THEN game_xstat_at_bats_allowed ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN recent_order <= 3 THEN game_xba_allowed * game_xstat_at_bats_allowed ELSE 0 END)::numeric
+                             / SUM(CASE WHEN recent_order <= 3 THEN game_xstat_at_bats_allowed ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_last_3_games_xba_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN recent_order <= 3 THEN game_xstat_at_bats_allowed ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN recent_order <= 3 THEN game_xslg_allowed * game_xstat_at_bats_allowed ELSE 0 END)::numeric
+                             / SUM(CASE WHEN recent_order <= 3 THEN game_xstat_at_bats_allowed ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_last_3_games_xslg_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN recent_order <= 3 THEN game_xwoba_denom_allowed ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN recent_order <= 3 THEN game_xwoba_allowed * game_xwoba_denom_allowed ELSE 0 END)::numeric
+                             / SUM(CASE WHEN recent_order <= 3 THEN game_xwoba_denom_allowed ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_last_3_games_xwoba_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN recent_order <= 3 THEN game_batted_balls_allowed ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN recent_order <= 3 THEN game_hard_hit_balls_allowed ELSE 0 END)::numeric
+                             / SUM(CASE WHEN recent_order <= 3 THEN game_batted_balls_allowed ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_last_3_games_hard_hit_rate_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN recent_order <= 3 THEN game_batted_balls_allowed ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN recent_order <= 3 THEN game_barrels_allowed ELSE 0 END)::numeric
+                             / SUM(CASE WHEN recent_order <= 3 THEN game_batted_balls_allowed ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_last_3_games_barrel_rate_allowed
                 FROM recent_games
                 GROUP BY pitcher_id
             ),
@@ -3967,11 +4109,48 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                 SELECT
                     pitcher_id,
                     batter_stand,
-                    AVG(estimated_ba_using_speedangle) AS pitcher_split_xba_allowed_before,
-                    AVG(estimated_slg_using_speedangle) AS pitcher_split_xslg_allowed_before,
-                    AVG(estimated_woba_using_speedangle) AS pitcher_split_xwoba_allowed_before,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_ba_using_speedangle,
+                                    CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1.0 ELSE 0.0 END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS pitcher_split_xba_allowed_before,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_slg_using_speedangle,
+                                    CASE
+                                        WHEN events = 'single' THEN 1.0
+                                        WHEN events = 'double' THEN 2.0
+                                        WHEN events = 'triple' THEN 3.0
+                                        WHEN events = 'home_run' THEN 4.0
+                                        ELSE 0.0
+                                    END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS pitcher_split_xslg_allowed_before,
+                    CASE
+                        WHEN SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN woba_denom > 0 THEN COALESCE(estimated_woba_using_speedangle, woba_value, 0.0) ELSE 0.0 END)::numeric
+                             / SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END)
+                        ELSE NULL
+                    END AS pitcher_split_xwoba_allowed_before,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS pitcher_split_hard_hit_rate_allowed_before,
-                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS pitcher_split_barrel_rate_allowed_before
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS pitcher_split_barrel_rate_allowed_before
                 FROM pa
                 GROUP BY pitcher_id, batter_stand
             )
@@ -4127,11 +4306,53 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     pitcher_key,
                     game_date,
                     game_pk,
-                    AVG(estimated_ba_using_speedangle) AS game_xba_allowed,
-                    AVG(estimated_slg_using_speedangle) AS game_xslg_allowed,
-                    AVG(estimated_woba_using_speedangle) AS game_xwoba_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_ba_using_speedangle,
+                                    CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1.0 ELSE 0.0 END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS game_xba_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_slg_using_speedangle,
+                                    CASE
+                                        WHEN events = 'single' THEN 1.0
+                                        WHEN events = 'double' THEN 2.0
+                                        WHEN events = 'triple' THEN 3.0
+                                        WHEN events = 'home_run' THEN 4.0
+                                        ELSE 0.0
+                                    END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS game_xslg_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN woba_denom > 0 THEN COALESCE(estimated_woba_using_speedangle, woba_value, 0.0) ELSE 0.0 END)::numeric
+                             / SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END)
+                        ELSE NULL
+                    END AS game_xwoba_allowed,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS game_hard_hit_rate_allowed,
-                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS game_barrel_rate_allowed
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS game_barrel_rate_allowed,
+                    SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) AS game_xstat_at_bats_allowed,
+                    SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) AS game_xwoba_denom_allowed,
+                    COUNT(launch_speed) AS game_batted_balls_allowed,
+                    SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END) AS game_hard_hit_balls_allowed,
+                    SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END) AS game_barrels_allowed
                 FROM pa
                 GROUP BY pitcher_key, game_date, game_pk
             ),
@@ -4151,11 +4372,48 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                         ELSE NULL
                     END AS opp_pitcher_season_batting_avg_allowed_before,
                     CASE WHEN SUM(woba_denom) > 0 THEN SUM(woba_value)::numeric / SUM(woba_denom) ELSE NULL END AS opp_pitcher_season_woba_allowed_before,
-                    AVG(estimated_ba_using_speedangle) AS opp_pitcher_season_xba_allowed_before,
-                    AVG(estimated_slg_using_speedangle) AS opp_pitcher_season_xslg_allowed_before,
-                    AVG(estimated_woba_using_speedangle) AS opp_pitcher_season_xwoba_allowed_before,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_ba_using_speedangle,
+                                    CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1.0 ELSE 0.0 END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_season_xba_allowed_before,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_slg_using_speedangle,
+                                    CASE
+                                        WHEN events = 'single' THEN 1.0
+                                        WHEN events = 'double' THEN 2.0
+                                        WHEN events = 'triple' THEN 3.0
+                                        WHEN events = 'home_run' THEN 4.0
+                                        ELSE 0.0
+                                    END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_season_xslg_allowed_before,
+                    CASE
+                        WHEN SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN woba_denom > 0 THEN COALESCE(estimated_woba_using_speedangle, woba_value, 0.0) ELSE 0.0 END)::numeric
+                             / SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_season_xwoba_allowed_before,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS opp_pitcher_season_hard_hit_rate_allowed_before,
-                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS opp_pitcher_season_barrel_rate_allowed_before,
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS opp_pitcher_season_barrel_rate_allowed_before,
                     AVG(launch_speed) AS opp_pitcher_season_avg_exit_velocity_allowed_before,
                     AVG(launch_angle) AS opp_pitcher_season_avg_launch_angle_allowed_before
                 FROM pa
@@ -4164,11 +4422,36 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
             recent_stats AS (
                 SELECT
                     pitcher_key,
-                    AVG(CASE WHEN recent_order <= 3 THEN game_xba_allowed ELSE NULL END) AS opp_pitcher_last_3_games_xba_allowed,
-                    AVG(CASE WHEN recent_order <= 3 THEN game_xslg_allowed ELSE NULL END) AS opp_pitcher_last_3_games_xslg_allowed,
-                    AVG(CASE WHEN recent_order <= 3 THEN game_xwoba_allowed ELSE NULL END) AS opp_pitcher_last_3_games_xwoba_allowed,
-                    AVG(CASE WHEN recent_order <= 3 THEN game_hard_hit_rate_allowed ELSE NULL END) AS opp_pitcher_last_3_games_hard_hit_rate_allowed,
-                    AVG(CASE WHEN recent_order <= 3 THEN game_barrel_rate_allowed ELSE NULL END) AS opp_pitcher_last_3_games_barrel_rate_allowed
+                    CASE
+                        WHEN SUM(CASE WHEN recent_order <= 3 THEN game_xstat_at_bats_allowed ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN recent_order <= 3 THEN game_xba_allowed * game_xstat_at_bats_allowed ELSE 0 END)::numeric
+                             / SUM(CASE WHEN recent_order <= 3 THEN game_xstat_at_bats_allowed ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_last_3_games_xba_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN recent_order <= 3 THEN game_xstat_at_bats_allowed ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN recent_order <= 3 THEN game_xslg_allowed * game_xstat_at_bats_allowed ELSE 0 END)::numeric
+                             / SUM(CASE WHEN recent_order <= 3 THEN game_xstat_at_bats_allowed ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_last_3_games_xslg_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN recent_order <= 3 THEN game_xwoba_denom_allowed ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN recent_order <= 3 THEN game_xwoba_allowed * game_xwoba_denom_allowed ELSE 0 END)::numeric
+                             / SUM(CASE WHEN recent_order <= 3 THEN game_xwoba_denom_allowed ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_last_3_games_xwoba_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN recent_order <= 3 THEN game_batted_balls_allowed ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN recent_order <= 3 THEN game_hard_hit_balls_allowed ELSE 0 END)::numeric
+                             / SUM(CASE WHEN recent_order <= 3 THEN game_batted_balls_allowed ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_last_3_games_hard_hit_rate_allowed,
+                    CASE
+                        WHEN SUM(CASE WHEN recent_order <= 3 THEN game_batted_balls_allowed ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN recent_order <= 3 THEN game_barrels_allowed ELSE 0 END)::numeric
+                             / SUM(CASE WHEN recent_order <= 3 THEN game_batted_balls_allowed ELSE 0 END)
+                        ELSE NULL
+                    END AS opp_pitcher_last_3_games_barrel_rate_allowed
                 FROM recent_games
                 GROUP BY pitcher_key
             ),
@@ -4176,11 +4459,48 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                 SELECT
                     pitcher_key,
                     batter_stand,
-                    AVG(estimated_ba_using_speedangle) AS pitcher_split_xba_allowed_before,
-                    AVG(estimated_slg_using_speedangle) AS pitcher_split_xslg_allowed_before,
-                    AVG(estimated_woba_using_speedangle) AS pitcher_split_xwoba_allowed_before,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_ba_using_speedangle,
+                                    CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1.0 ELSE 0.0 END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS pitcher_split_xba_allowed_before,
+                    CASE
+                        WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+                        THEN SUM(
+                            CASE
+                                WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                                THEN COALESCE(
+                                    estimated_slg_using_speedangle,
+                                    CASE
+                                        WHEN events = 'single' THEN 1.0
+                                        WHEN events = 'double' THEN 2.0
+                                        WHEN events = 'triple' THEN 3.0
+                                        WHEN events = 'home_run' THEN 4.0
+                                        ELSE 0.0
+                                    END
+                                )
+                                ELSE 0.0
+                            END
+                        )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+                        ELSE NULL
+                    END AS pitcher_split_xslg_allowed_before,
+                    CASE
+                        WHEN SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) > 0
+                        THEN SUM(CASE WHEN woba_denom > 0 THEN COALESCE(estimated_woba_using_speedangle, woba_value, 0.0) ELSE 0.0 END)::numeric
+                             / SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END)
+                        ELSE NULL
+                    END AS pitcher_split_xwoba_allowed_before,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS pitcher_split_hard_hit_rate_allowed_before,
-                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS pitcher_split_barrel_rate_allowed_before
+                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS pitcher_split_barrel_rate_allowed_before
                 FROM pa
                 GROUP BY pitcher_key, batter_stand
             )
@@ -4870,6 +5190,9 @@ def build_recommendation_candidate_df(edge_df: pd.DataFrame, preferences: dict[s
             candidate_df["sportsbook_implied_probability_pct"] <= float(max_implied_probability)
         ].copy()
 
+    if "odds_quality_flag" in candidate_df.columns:
+        candidate_df = candidate_df[trusted_odds_mask(candidate_df)].copy()
+
     if "data_quality_flag" in candidate_df.columns:
         candidate_df = candidate_df[
             candidate_df["data_quality_flag"].isin(["complete_matchup", "missing_pitcher_split"])
@@ -4959,6 +5282,9 @@ def row_recommendation_block_reason(row: pd.Series, preferences: dict[str, Any] 
         and float(implied_probability) > float(max_implied_probability)
     ):
         return f"Implied probability above {float(max_implied_probability):.0f}%"
+
+    if "odds_quality_flag" in row.index and not trusted_odds_mask(pd.DataFrame([row])).iloc[0]:
+        return "Odds are not fresh pregame"
 
     event_match = str(row.get("event_matchup_matches_prediction", "")).strip().lower()
     if event_match and event_match not in {"true", "1"}:
@@ -5081,16 +5407,23 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
     else:
         implied_df = probability_df
 
-    if "data_quality_flag" in implied_df.columns:
-        quality_df = implied_df[
-            implied_df["data_quality_flag"].isin(["complete_matchup", "missing_pitcher_split"])
+    if "odds_quality_flag" in implied_df.columns:
+        odds_quality_df = implied_df[trusted_odds_mask(implied_df)].copy()
+        if len(odds_quality_df) == 0:
+            return "High-edge bets need fresh pregame odds"
+    else:
+        odds_quality_df = implied_df
+
+    if "data_quality_flag" in odds_quality_df.columns:
+        quality_df = odds_quality_df[
+            odds_quality_df["data_quality_flag"].isin(["complete_matchup", "missing_pitcher_split"])
         ].copy()
         if len(quality_df) == 0:
-            top_quality = implied_df["data_quality_flag"].value_counts(dropna=False).index[0]
+            top_quality = odds_quality_df["data_quality_flag"].value_counts(dropna=False).index[0]
             quality_label = data_quality_label(top_quality) or "incomplete matchup data"
             return f"High-edge bets need review: {quality_label}"
     else:
-        quality_df = implied_df
+        quality_df = odds_quality_df
 
     if "event_matchup_matches_prediction" in quality_df.columns:
         event_match_df = quality_df[

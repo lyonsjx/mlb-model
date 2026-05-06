@@ -119,21 +119,28 @@ function buildBankrollSeries(startingBankroll: number, rows: PerformanceGroupRow
     resultsByDate.set(date, existing)
   })
 
-  const dailyRows = rows
-    .filter((row) => asNumber(row.settled_bets) > 0)
-    .map((row) => {
-      const date = String(row.group ?? '')
+  const performanceByDate = new Map(
+    rows
+      .filter((row) => asNumber(row.settled_bets) > 0)
+      .map((row) => [String(row.group ?? ''), row]),
+  )
+  const dates = Array.from(new Set([...performanceByDate.keys(), ...resultsByDate.keys()])).filter(Boolean)
+
+  const dailyRows = dates
+    .map((date) => {
+      const row = performanceByDate.get(date)
       const matched = resultsByDate.get(date)
-      const wins = matched?.wins ?? asNumber(row.wins)
-      const settledBets = matched?.settledBets ?? asNumber(row.settled_bets)
+      const wins = matched?.wins ?? asNumber(row?.wins)
+      const settledBets = matched?.settledBets ?? asNumber(row?.settled_bets)
       return {
         date,
-        dailyProfit: asNumber(row.profit_loss_dollars),
+        dailyProfit: matched?.profit ?? asNumber(row?.profit_loss_dollars),
         wins,
         losses: matched?.losses ?? Math.max(0, settledBets - wins),
         settledBets,
       }
     })
+    .filter((row) => row.settledBets > 0)
 
   const fallbackRows = Array.from(resultsByDate.entries()).map(([date, result]) => ({
     date,

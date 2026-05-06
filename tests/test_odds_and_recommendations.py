@@ -7,6 +7,7 @@ import pandas as pd
 import scripts.add_odds_to_batter_hit_predictions as odds_join
 import scripts.create_daily_batter_hit_card as daily_card
 import scripts.create_recommended_batter_hit_picks as recommended_picks
+import webapp.backend.main as backend_main
 from scripts.add_odds_to_batter_hit_predictions import (
     american_odds_to_implied_probability,
     normalize_name,
@@ -265,6 +266,38 @@ class RecommendedPickFiltersTest(unittest.TestCase):
         )
 
         self.assertEqual(filtered_df["batter_name"].tolist(), ["Fresh Price"])
+
+    def test_backend_recommendation_builder_rejects_untrusted_odds(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "batter_name": "Stale UI Pick",
+                    "model_edge_pct": 8.0,
+                    "blended_hit_probability_pct": 62.0,
+                    "sportsbook_implied_probability_pct": 54.0,
+                    "odds_quality_flag": "stale_pregame",
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "batter_name": "Fresh UI Pick",
+                    "model_edge_pct": 3.0,
+                    "blended_hit_probability_pct": 61.0,
+                    "sportsbook_implied_probability_pct": 55.0,
+                    "odds_quality_flag": "fresh_pregame",
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        filtered_df = backend_main.build_recommendation_candidate_df(source_df)
+
+        self.assertEqual(filtered_df["batter_name"].tolist(), ["Fresh UI Pick"])
 
     def test_dedupe_to_best_pick_rows_keeps_best_unique_book(self):
         source_df = pd.DataFrame(

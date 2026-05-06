@@ -463,11 +463,22 @@ export default function PickDetailDrawer({
       : null
   const inputQuality = pickInputQuality(pick)
   const hitterRecentHitRate = rateValue(pick.batter_last_7_games_hit_rate)
-  const hitterRecentHardHitRate = rateValue(pick.batter_last_7_games_hard_hit_rate)
   const hitterSeasonHardHitRate = firstMetricValue(pick.batter_season_hard_hit_rate_before, pick.batter_last_7_games_hard_hit_rate)
   const hitterSeasonBarrelRate = firstMetricValue(pick.batter_season_barrel_rate_before, pick.batter_last_7_games_barrel_rate)
+  const hitterContactRate = firstMetricValue(pick.batter_last_7_games_hard_hit_rate, pick.batter_season_hard_hit_rate_before)
+  const hitterContactRateValue = rateValue(hitterContactRate)
+  const hardHitDetail = hasValue(pick.batter_season_hard_hit_rate_before)
+    ? 'season BBE'
+    : hasValue(pick.batter_last_7_games_hard_hit_rate)
+      ? 'recent BBE'
+      : undefined
+  const barrelDetail = hasValue(pick.batter_season_barrel_rate_before)
+    ? 'season BBE'
+    : hasValue(pick.batter_last_7_games_barrel_rate)
+      ? 'recent BBE'
+      : undefined
   const hitterFormScore = evidenceWidth(hitterRecentHitRate !== null ? hitterRecentHitRate * 100 : null)
-  const contactScore = evidenceWidth(hitterRecentHardHitRate !== null ? hitterRecentHardHitRate * 100 : null)
+  const contactScore = evidenceWidth(hitterContactRateValue !== null ? hitterContactRateValue * 100 : null)
   const pitcherScore = inputQuality.pitcherData === 'Ready' ? 82 : pitcherDataScore(pick.data_quality_flag)
   const priceScore = evidenceWidth((pick.model_edge_pct ?? 0) > 0 ? 45 + (pick.model_edge_pct ?? 0) * 4 : 18, 18)
   const segmentAdjustment = numericValue(pick.segment_calibration_adjustment_pct)
@@ -636,13 +647,13 @@ export default function PickDetailDrawer({
             <MetricTile
               label="Hard hit"
               value={formatRate(hitterSeasonHardHitRate)}
-              detail="season"
+              detail={hardHitDetail}
               context={metricContext(hitterSeasonHardHitRate, LeagueBenchmarks.hardHitRate, 'higher-good', 'rate')}
             />
             <MetricTile
               label="Barrel %"
               value={formatRate(hitterSeasonBarrelRate)}
-              detail="season BBE"
+              detail={barrelDetail}
               context={metricContext(hitterSeasonBarrelRate, LeagueBenchmarks.barrelRate, 'higher-good', 'rate')}
             />
             <MetricTile
@@ -715,7 +726,7 @@ export default function PickDetailDrawer({
             <span className="status-badge">{matchupText || 'Matchup context'}</span>
           </div>
           <EvidenceBar label="Hitter form" value={formatRate(pick.batter_last_7_games_hit_rate)} width={hitterFormScore} />
-          <EvidenceBar label="Contact quality" value={formatRate(pick.batter_last_7_games_hard_hit_rate ?? pick.batter_season_hard_hit_rate_before)} width={contactScore} />
+          <EvidenceBar label="Contact quality" value={formatRate(hitterContactRate)} width={contactScore} />
           <EvidenceBar label="Pitcher data" value={inputQuality.pitcherData} width={pitcherScore} tone={inputQuality.pitcherData === 'Ready' ? 'good' : 'warn'} />
           <EvidenceBar label="Price value" value={formatPercent(pick.model_edge_pct)} width={priceScore} tone={(pick.model_edge_pct ?? 0) < 3 ? 'warn' : 'good'} />
         </section>

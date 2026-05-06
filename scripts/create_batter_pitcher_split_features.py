@@ -31,7 +31,8 @@ WITH batter_pa AS (
         estimated_woba_using_speedangle,
         bb_type,
         launch_speed,
-        launch_angle
+        launch_angle,
+        launch_speed_angle
     FROM raw_statcast
     WHERE batter IS NOT NULL
       AND events IS NOT NULL
@@ -66,13 +67,52 @@ batter_game_splits AS (
         ) AS total_bases,
         SUM(woba_value) AS woba_numerator,
         SUM(woba_denom) AS woba_denom,
-        AVG(estimated_ba_using_speedangle) AS xba,
-        AVG(estimated_slg_using_speedangle) AS xslg,
-        AVG(estimated_woba_using_speedangle) AS xwoba,
+        CASE
+            WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+            THEN SUM(
+                CASE
+                    WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                    THEN COALESCE(
+                        estimated_ba_using_speedangle,
+                        CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1.0 ELSE 0.0 END
+                    )
+                    ELSE 0.0
+                END
+            )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+            ELSE NULL
+        END AS xba,
+        CASE
+            WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+            THEN SUM(
+                CASE
+                    WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                    THEN COALESCE(
+                        estimated_slg_using_speedangle,
+                        CASE
+                            WHEN events = 'single' THEN 1.0
+                            WHEN events = 'double' THEN 2.0
+                            WHEN events = 'triple' THEN 3.0
+                            WHEN events = 'home_run' THEN 4.0
+                            ELSE 0.0
+                        END
+                    )
+                    ELSE 0.0
+                END
+            )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+            ELSE NULL
+        END AS xslg,
+        CASE
+            WHEN SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) > 0
+            THEN SUM(CASE WHEN woba_denom > 0 THEN COALESCE(estimated_woba_using_speedangle, woba_value, 0.0) ELSE 0.0 END)::numeric
+                 / SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END)
+            ELSE NULL
+        END AS xwoba,
+        SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) AS xstat_at_bats,
+        SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) AS xwoba_denom,
         AVG(launch_speed) AS avg_exit_velocity,
         AVG(launch_angle) AS avg_launch_angle,
         SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END) AS hard_hit_balls,
-        SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END) AS barrels,
+        SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END) AS barrels,
         SUM(CASE WHEN bb_type = 'line_drive' THEN 1 ELSE 0 END) AS line_drives,
         SUM(CASE WHEN bb_type = 'ground_ball' THEN 1 ELSE 0 END) AS ground_balls,
         SUM(CASE WHEN bb_type = 'fly_ball' THEN 1 ELSE 0 END) AS fly_balls,
@@ -168,21 +208,57 @@ batter_split_rolling AS (
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS batter_split_popups_before,
-        AVG(xba) OVER (
-            PARTITION BY batter_id, pitcher_throws
-            ORDER BY game_date, game_pk
-            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-        ) AS batter_split_xba_before,
-        AVG(xslg) OVER (
-            PARTITION BY batter_id, pitcher_throws
-            ORDER BY game_date, game_pk
-            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-        ) AS batter_split_xslg_before,
-        AVG(xwoba) OVER (
-            PARTITION BY batter_id, pitcher_throws
-            ORDER BY game_date, game_pk
-            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-        ) AS batter_split_xwoba_before,
+        CASE
+            WHEN SUM(xstat_at_bats) OVER (
+                PARTITION BY batter_id, pitcher_throws
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(xba * xstat_at_bats) OVER (
+                PARTITION BY batter_id, pitcher_throws
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(xstat_at_bats) OVER (
+                PARTITION BY batter_id, pitcher_throws
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS batter_split_xba_before,
+        CASE
+            WHEN SUM(xstat_at_bats) OVER (
+                PARTITION BY batter_id, pitcher_throws
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(xslg * xstat_at_bats) OVER (
+                PARTITION BY batter_id, pitcher_throws
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(xstat_at_bats) OVER (
+                PARTITION BY batter_id, pitcher_throws
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS batter_split_xslg_before,
+        CASE
+            WHEN SUM(xwoba_denom) OVER (
+                PARTITION BY batter_id, pitcher_throws
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(xwoba * xwoba_denom) OVER (
+                PARTITION BY batter_id, pitcher_throws
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(xwoba_denom) OVER (
+                PARTITION BY batter_id, pitcher_throws
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS batter_split_xwoba_before,
         AVG(avg_exit_velocity) OVER (
             PARTITION BY batter_id, pitcher_throws
             ORDER BY game_date, game_pk
@@ -210,7 +286,8 @@ pitcher_pa AS (
         estimated_woba_using_speedangle,
         bb_type,
         launch_speed,
-        launch_angle
+        launch_angle,
+        launch_speed_angle
     FROM raw_statcast
     WHERE pitcher IS NOT NULL
       AND events IS NOT NULL
@@ -246,13 +323,52 @@ pitcher_game_splits AS (
         ) AS total_bases_allowed,
         SUM(woba_value) AS woba_allowed_numerator,
         SUM(woba_denom) AS woba_allowed_denom,
-        AVG(estimated_ba_using_speedangle) AS xba_allowed,
-        AVG(estimated_slg_using_speedangle) AS xslg_allowed,
-        AVG(estimated_woba_using_speedangle) AS xwoba_allowed,
+        CASE
+            WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+            THEN SUM(
+                CASE
+                    WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                    THEN COALESCE(
+                        estimated_ba_using_speedangle,
+                        CASE WHEN events IN ('single', 'double', 'triple', 'home_run') THEN 1.0 ELSE 0.0 END
+                    )
+                    ELSE 0.0
+                END
+            )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+            ELSE NULL
+        END AS xba_allowed,
+        CASE
+            WHEN SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+            THEN SUM(
+                CASE
+                    WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                    THEN COALESCE(
+                        estimated_slg_using_speedangle,
+                        CASE
+                            WHEN events = 'single' THEN 1.0
+                            WHEN events = 'double' THEN 2.0
+                            WHEN events = 'triple' THEN 3.0
+                            WHEN events = 'home_run' THEN 4.0
+                            ELSE 0.0
+                        END
+                    )
+                    ELSE 0.0
+                END
+            )::numeric / SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+            ELSE NULL
+        END AS xslg_allowed,
+        CASE
+            WHEN SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) > 0
+            THEN SUM(CASE WHEN woba_denom > 0 THEN COALESCE(estimated_woba_using_speedangle, woba_value, 0.0) ELSE 0.0 END)::numeric
+                 / SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END)
+            ELSE NULL
+        END AS xwoba_allowed,
+        SUM(CASE WHEN events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) AS xstat_at_bats_allowed,
+        SUM(CASE WHEN woba_denom > 0 THEN woba_denom ELSE 0 END) AS xwoba_denom_allowed,
         AVG(launch_speed) AS avg_exit_velocity_allowed,
         AVG(launch_angle) AS avg_launch_angle_allowed,
         SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END) AS hard_hit_balls_allowed,
-        SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END) AS barrels_allowed,
+        SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END) AS barrels_allowed,
         SUM(CASE WHEN bb_type = 'line_drive' THEN 1 ELSE 0 END) AS line_drives_allowed,
         SUM(CASE WHEN bb_type = 'ground_ball' THEN 1 ELSE 0 END) AS ground_balls_allowed,
         SUM(CASE WHEN bb_type = 'fly_ball' THEN 1 ELSE 0 END) AS fly_balls_allowed,
@@ -358,21 +474,57 @@ pitcher_split_rolling AS (
             ORDER BY game_date, game_pk
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS pitcher_split_popups_allowed_before,
-        AVG(xba_allowed) OVER (
-            PARTITION BY pitcher_id, batter_stand
-            ORDER BY game_date, game_pk
-            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-        ) AS pitcher_split_xba_allowed_before,
-        AVG(xslg_allowed) OVER (
-            PARTITION BY pitcher_id, batter_stand
-            ORDER BY game_date, game_pk
-            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-        ) AS pitcher_split_xslg_allowed_before,
-        AVG(xwoba_allowed) OVER (
-            PARTITION BY pitcher_id, batter_stand
-            ORDER BY game_date, game_pk
-            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-        ) AS pitcher_split_xwoba_allowed_before,
+        CASE
+            WHEN SUM(xstat_at_bats_allowed) OVER (
+                PARTITION BY pitcher_id, batter_stand
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(xba_allowed * xstat_at_bats_allowed) OVER (
+                PARTITION BY pitcher_id, batter_stand
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(xstat_at_bats_allowed) OVER (
+                PARTITION BY pitcher_id, batter_stand
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS pitcher_split_xba_allowed_before,
+        CASE
+            WHEN SUM(xstat_at_bats_allowed) OVER (
+                PARTITION BY pitcher_id, batter_stand
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(xslg_allowed * xstat_at_bats_allowed) OVER (
+                PARTITION BY pitcher_id, batter_stand
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(xstat_at_bats_allowed) OVER (
+                PARTITION BY pitcher_id, batter_stand
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS pitcher_split_xslg_allowed_before,
+        CASE
+            WHEN SUM(xwoba_denom_allowed) OVER (
+                PARTITION BY pitcher_id, batter_stand
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(xwoba_allowed * xwoba_denom_allowed) OVER (
+                PARTITION BY pitcher_id, batter_stand
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(xwoba_denom_allowed) OVER (
+                PARTITION BY pitcher_id, batter_stand
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS pitcher_split_xwoba_allowed_before,
         AVG(avg_exit_velocity_allowed) OVER (
             PARTITION BY pitcher_id, batter_stand
             ORDER BY game_date, game_pk
@@ -395,6 +547,7 @@ SELECT
     m.opposing_starting_pitcher_id,
     m.opposing_starting_pitcher_name,
     m.batter_stand,
+    m.matchup_batter_stand,
     m.opposing_starting_pitcher_throws,
 
     COALESCE(b.batter_split_games_before, 0) AS batter_split_games_before,
@@ -544,12 +697,12 @@ FROM batter_hit_matchup_training m
 LEFT JOIN batter_split_rolling b
     ON m.game_pk = b.game_pk
     AND m.batter_id = b.batter_id
-    AND m.batter_stand = b.batter_stand
+    AND m.matchup_batter_stand = b.batter_stand
     AND m.opposing_starting_pitcher_throws = b.pitcher_throws
 LEFT JOIN pitcher_split_rolling p
     ON m.game_pk = p.game_pk
     AND m.opposing_starting_pitcher_id = p.pitcher_id
-    AND m.batter_stand = p.batter_stand;
+    AND m.matchup_batter_stand = p.batter_stand;
 
 CREATE INDEX IF NOT EXISTS idx_batter_pitcher_split_features_game
 ON batter_pitcher_split_features (game_pk);

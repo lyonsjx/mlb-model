@@ -665,14 +665,20 @@ def add_context_features(df: pd.DataFrame) -> pd.DataFrame:
         working["is_bottom_4_batter"] = working["batting_order"].between(6, 9, inclusive="both").astype(float)
 
     if "batter_stand" in working.columns and "opposing_starting_pitcher_throws" in working.columns:
+        batter_side = working["batter_stand"].fillna("").astype(str)
+        pitcher_side = working["opposing_starting_pitcher_throws"].fillna("").astype(str)
+        if "matchup_batter_stand" in working.columns:
+            matchup_side = working["matchup_batter_stand"].fillna("").astype(str)
+            batter_side = matchup_side.where(matchup_side != "", batter_side)
+
         working["same_hand_matchup"] = (
-            working["batter_stand"] == working["opposing_starting_pitcher_throws"]
+            batter_side == pitcher_side
         ).astype(float)
         working["platoon_advantage"] = (
-            working["batter_stand"] != ""
+            batter_side != ""
         ) & (
-            working["opposing_starting_pitcher_throws"] != ""
-        ) & (working["batter_stand"] != working["opposing_starting_pitcher_throws"])
+            pitcher_side != ""
+        ) & (batter_side != pitcher_side)
         working["platoon_advantage"] = working["platoon_advantage"].astype(float)
 
     return working

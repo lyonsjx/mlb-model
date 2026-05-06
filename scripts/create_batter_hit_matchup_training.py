@@ -18,7 +18,7 @@ parser.add_argument("--start-date", default=None, help="Optional matchup trainin
 parser.add_argument("--end-date", default=None, help="Optional matchup training end date in YYYY-MM-DD format.")
 args = parser.parse_args()
 
-date_filters = []
+date_filters = ["gbo.batting_order IS NOT NULL"]
 query_params = {}
 
 if args.start_date:
@@ -71,6 +71,22 @@ starting_pitchers AS (
     FROM pitcher_first_pitch
     WHERE pitcher_order = 1
 ),
+batter_starting_pitcher_stand AS (
+    SELECT
+        game_pk,
+        batter AS batter_id,
+        pitcher AS starting_pitcher_id,
+        stand AS matchup_batter_stand,
+        ROW_NUMBER() OVER (
+            PARTITION BY game_pk, batter, pitcher
+            ORDER BY inning, at_bat_number, pitch_number
+        ) AS stand_order
+    FROM raw_statcast
+    WHERE batter IS NOT NULL
+      AND pitcher IS NOT NULL
+      AND stand IN ('L', 'R')
+      AND game_type = 'R'
+),
 batter_handedness AS (
     SELECT
         game_pk,
@@ -118,14 +134,15 @@ SELECT
 
     sp.starting_pitcher_id AS opposing_starting_pitcher_id,
     sp.starting_pitcher_name AS opposing_starting_pitcher_name,
-    bh.batter_stand,
+    COALESCE(bps.matchup_batter_stand, bh.batter_stand) AS batter_stand,
+    COALESCE(bps.matchup_batter_stand, bh.batter_stand) AS matchup_batter_stand,
     sp.starting_pitcher_throws AS opposing_starting_pitcher_throws,
-    CASE WHEN bh.batter_stand = 'L' THEN 1 ELSE 0 END AS is_lefty_batter,
-    CASE WHEN bh.batter_stand = 'R' THEN 1 ELSE 0 END AS is_righty_batter,
+    CASE WHEN COALESCE(bps.matchup_batter_stand, bh.batter_stand) = 'L' THEN 1 ELSE 0 END AS is_lefty_batter,
+    CASE WHEN COALESCE(bps.matchup_batter_stand, bh.batter_stand) = 'R' THEN 1 ELSE 0 END AS is_righty_batter,
     CASE WHEN sp.starting_pitcher_throws = 'L' THEN 1 ELSE 0 END AS is_lefty_pitcher,
     CASE WHEN sp.starting_pitcher_throws = 'R' THEN 1 ELSE 0 END AS is_righty_pitcher,
-    CASE WHEN bh.batter_stand = sp.starting_pitcher_throws THEN 1 ELSE 0 END AS is_same_side_matchup,
-    CASE WHEN bh.batter_stand <> sp.starting_pitcher_throws THEN 1 ELSE 0 END AS is_opposite_side_matchup,
+    CASE WHEN COALESCE(bps.matchup_batter_stand, bh.batter_stand) = sp.starting_pitcher_throws THEN 1 ELSE 0 END AS is_same_side_matchup,
+    CASE WHEN COALESCE(bps.matchup_batter_stand, bh.batter_stand) <> sp.starting_pitcher_throws THEN 1 ELSE 0 END AS is_opposite_side_matchup,
 
     b.player_game_number AS batter_game_number,
     b.games_before AS batter_games_before,
@@ -255,6 +272,11 @@ LEFT JOIN starting_pitchers sp
 LEFT JOIN batter_handedness bh
     ON b.game_pk = bh.game_pk
     AND b.player_id = bh.batter_id
+LEFT JOIN batter_starting_pitcher_stand bps
+    ON b.game_pk = bps.game_pk
+    AND b.player_id = bps.batter_id
+    AND sp.starting_pitcher_id = bps.starting_pitcher_id
+    AND bps.stand_order = 1
 LEFT JOIN pitcher_rolling_features p
     ON sp.game_pk = p.game_pk
     AND sp.starting_pitcher_id = p.player_id

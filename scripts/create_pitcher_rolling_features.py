@@ -92,13 +92,52 @@ pitcher_game_advanced AS (
 
         SUM(r.woba_value) AS game_woba_allowed_numerator,
         SUM(r.woba_denom) AS game_woba_allowed_denom,
-        AVG(r.estimated_ba_using_speedangle) AS game_xba_allowed,
-        AVG(r.estimated_slg_using_speedangle) AS game_xslg_allowed,
-        AVG(r.estimated_woba_using_speedangle) AS game_xwoba_allowed,
+        CASE
+            WHEN SUM(CASE WHEN r.events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+            THEN SUM(
+                CASE
+                    WHEN r.events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                    THEN COALESCE(
+                        r.estimated_ba_using_speedangle,
+                        CASE WHEN r.events IN ('single', 'double', 'triple', 'home_run') THEN 1.0 ELSE 0.0 END
+                    )
+                    ELSE 0.0
+                END
+            )::numeric / SUM(CASE WHEN r.events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+            ELSE NULL
+        END AS game_xba_allowed,
+        CASE
+            WHEN SUM(CASE WHEN r.events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) > 0
+            THEN SUM(
+                CASE
+                    WHEN r.events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf')
+                    THEN COALESCE(
+                        r.estimated_slg_using_speedangle,
+                        CASE
+                            WHEN r.events = 'single' THEN 1.0
+                            WHEN r.events = 'double' THEN 2.0
+                            WHEN r.events = 'triple' THEN 3.0
+                            WHEN r.events = 'home_run' THEN 4.0
+                            ELSE 0.0
+                        END
+                    )
+                    ELSE 0.0
+                END
+            )::numeric / SUM(CASE WHEN r.events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END)
+            ELSE NULL
+        END AS game_xslg_allowed,
+        CASE
+            WHEN SUM(CASE WHEN r.woba_denom > 0 THEN r.woba_denom ELSE 0 END) > 0
+            THEN SUM(CASE WHEN r.woba_denom > 0 THEN COALESCE(r.estimated_woba_using_speedangle, r.woba_value, 0.0) ELSE 0.0 END)::numeric
+                 / SUM(CASE WHEN r.woba_denom > 0 THEN r.woba_denom ELSE 0 END)
+            ELSE NULL
+        END AS game_xwoba_allowed,
+        SUM(CASE WHEN r.events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_bunt', 'sac_fly', 'catcher_interf') THEN 1 ELSE 0 END) AS game_xstat_at_bats_allowed,
+        SUM(CASE WHEN r.woba_denom > 0 THEN r.woba_denom ELSE 0 END) AS game_xwoba_denom_allowed,
         AVG(r.launch_speed) AS game_avg_exit_velocity_allowed,
         AVG(r.launch_angle) AS game_avg_launch_angle_allowed,
         SUM(CASE WHEN r.launch_speed >= 95 THEN 1 ELSE 0 END) AS game_hard_hit_balls_allowed,
-        SUM(CASE WHEN r.launch_speed >= 98 AND r.launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END) AS game_barrels_allowed,
+        SUM(CASE WHEN r.launch_speed_angle = 6 THEN 1 ELSE 0 END) AS game_barrels_allowed,
         SUM(CASE WHEN r.bb_type = 'line_drive' THEN 1 ELSE 0 END) AS game_line_drives_allowed,
         SUM(CASE WHEN r.bb_type = 'ground_ball' THEN 1 ELSE 0 END) AS game_ground_balls_allowed,
         SUM(CASE WHEN r.bb_type = 'fly_ball' THEN 1 ELSE 0 END) AS game_fly_balls_allowed,
@@ -304,23 +343,59 @@ rolling AS (
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS season_chases_induced_before,
 
-        AVG(game_xba_allowed) OVER (
-            PARTITION BY player_id, season_year
-            ORDER BY game_date, game_pk
-            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-        ) AS season_xba_allowed_before,
+        CASE
+            WHEN SUM(game_xstat_at_bats_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_xba_allowed * game_xstat_at_bats_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_xstat_at_bats_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS season_xba_allowed_before,
 
-        AVG(game_xslg_allowed) OVER (
-            PARTITION BY player_id, season_year
-            ORDER BY game_date, game_pk
-            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-        ) AS season_xslg_allowed_before,
+        CASE
+            WHEN SUM(game_xstat_at_bats_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_xslg_allowed * game_xstat_at_bats_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_xstat_at_bats_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS season_xslg_allowed_before,
 
-        AVG(game_xwoba_allowed) OVER (
-            PARTITION BY player_id, season_year
-            ORDER BY game_date, game_pk
-            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-        ) AS season_xwoba_allowed_before,
+        CASE
+            WHEN SUM(game_xwoba_denom_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_xwoba_allowed * game_xwoba_denom_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_xwoba_denom_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS season_xwoba_allowed_before,
 
         AVG(game_avg_exit_velocity_allowed) OVER (
             PARTITION BY player_id, season_year
@@ -376,23 +451,59 @@ rolling AS (
             ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING
         ) AS last_5_games_5_plus_k_rate,
 
-        AVG(game_xba_allowed) OVER (
-            PARTITION BY player_id, season_year
-            ORDER BY game_date, game_pk
-            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
-        ) AS last_3_games_xba_allowed,
+        CASE
+            WHEN SUM(game_xstat_at_bats_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_xba_allowed * game_xstat_at_bats_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_xstat_at_bats_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_3_games_xba_allowed,
 
-        AVG(game_xslg_allowed) OVER (
-            PARTITION BY player_id, season_year
-            ORDER BY game_date, game_pk
-            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
-        ) AS last_3_games_xslg_allowed,
+        CASE
+            WHEN SUM(game_xstat_at_bats_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_xslg_allowed * game_xstat_at_bats_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_xstat_at_bats_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_3_games_xslg_allowed,
 
-        AVG(game_xwoba_allowed) OVER (
-            PARTITION BY player_id, season_year
-            ORDER BY game_date, game_pk
-            ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
-        ) AS last_3_games_xwoba_allowed,
+        CASE
+            WHEN SUM(game_xwoba_denom_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            ) > 0
+            THEN SUM(game_xwoba_allowed * game_xwoba_denom_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )::numeric / SUM(game_xwoba_denom_allowed) OVER (
+                PARTITION BY player_id, season_year
+                ORDER BY game_date, game_pk
+                ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING
+            )
+            ELSE NULL
+        END AS last_3_games_xwoba_allowed,
 
         CASE
             WHEN SUM(game_batted_balls_allowed) OVER (

@@ -9,6 +9,7 @@ from scripts.model_feature_engineering import (
     add_park_weather_interaction_features,
     direct_database_feature_columns,
 )
+from scripts.build_batter_hit_feature_table import add_context_features
 
 
 class ModelFeatureEngineeringTest(unittest.TestCase):
@@ -87,6 +88,22 @@ class ModelFeatureEngineeringTest(unittest.TestCase):
         self.assertNotIn("expected_delta_batter_season_xwoba_minus_woba", columns)
         self.assertIn("batter_season_xwoba_before", columns)
         self.assertIn("batter_season_woba_before", columns)
+
+    def test_context_features_use_actual_matchup_side_when_available(self):
+        df = pd.DataFrame(
+            [
+                {
+                    "batter_stand": "S",
+                    "matchup_batter_stand": "L",
+                    "opposing_starting_pitcher_throws": "R",
+                }
+            ]
+        )
+
+        output = add_context_features(df)
+
+        self.assertEqual(output.iloc[0]["same_hand_matchup"], 0)
+        self.assertEqual(output.iloc[0]["platoon_advantage"], 1)
 
 
 if __name__ == "__main__":
