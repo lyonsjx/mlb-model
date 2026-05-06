@@ -31,6 +31,7 @@
   --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.06), 0 8px 22px rgba(16, 24, 40, 0.04);
   --shadow-lifted: 0 10px 26px rgba(16, 24, 40, 0.1);
   --surface-border: rgba(203, 213, 225, 0.78);
+  --content-max-width: 1480px;
   --radius: 8px;
   --radius-sm: 6px;
 }
@@ -258,9 +259,9 @@ h3 {
 
 .app-shell {
   width: 100%;
-  max-width: 1760px;
+  max-width: var(--content-max-width);
   margin: 0 auto;
-  padding: 26px 28px 36px;
+  padding: 24px 24px 36px;
 }
 
 .centered-state {
@@ -359,7 +360,7 @@ h3 {
 
 .metric-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 12px;
   margin-bottom: 14px;
 }
@@ -439,7 +440,7 @@ h3 {
 }
 
 .two-column-main {
-  grid-template-columns: minmax(0, 2.6fr) minmax(320px, 0.95fr);
+  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 420px);
 }
 
 .three-column {
@@ -935,7 +936,7 @@ h3 {
   cursor: pointer;
   display: grid;
   gap: 12px;
-  grid-template-columns: minmax(280px, 1.55fr) minmax(122px, 0.55fr) minmax(240px, 1fr) auto;
+  grid-template-columns: minmax(260px, 1.35fr) minmax(112px, 0.5fr) minmax(210px, 0.85fr) minmax(112px, auto);
   padding: 12px;
 }
 
@@ -1067,7 +1068,7 @@ h3 {
   flex-wrap: wrap;
   gap: 7px;
   justify-content: flex-end;
-  min-width: 170px;
+  min-width: 118px;
 }
 
 .pick-board-radar-badge {
@@ -1291,11 +1292,11 @@ h3 {
   display: grid;
   gap: 12px;
   grid-template-columns:
-    minmax(160px, 0.9fr)
-    minmax(240px, 1.25fr)
-    minmax(240px, 1.1fr)
-    minmax(210px, 0.95fr)
-    minmax(120px, 0.62fr);
+    minmax(150px, 0.86fr)
+    minmax(220px, 1.05fr)
+    minmax(210px, 0.9fr)
+    minmax(180px, 0.78fr)
+    minmax(104px, 0.48fr);
   padding: 9px 12px;
 }
 
@@ -1314,11 +1315,11 @@ h3 {
   display: grid;
   gap: 12px;
   grid-template-columns:
-    minmax(160px, 0.9fr)
-    minmax(240px, 1.25fr)
-    minmax(240px, 1.1fr)
-    minmax(210px, 0.95fr)
-    minmax(120px, 0.62fr);
+    minmax(150px, 0.86fr)
+    minmax(220px, 1.05fr)
+    minmax(210px, 0.9fr)
+    minmax(180px, 0.78fr)
+    minmax(104px, 0.48fr);
   min-height: 54px;
   padding: 9px 12px;
 }
@@ -1678,7 +1679,7 @@ h3 {
 
 .performance-main-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(330px, 0.72fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 420px);
   gap: 14px;
   align-items: stretch;
 }
@@ -1808,7 +1809,7 @@ h3 {
 
 .performance-segment-layout {
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 0.9fr);
   gap: 14px;
   align-items: start;
 }
@@ -4221,7 +4222,7 @@ h3 {
 
 .overview-command-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(320px, 0.75fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(340px, 420px);
   gap: 14px;
   align-items: start;
 }
@@ -4275,7 +4276,7 @@ h3 {
 
 .overview-schedule-card {
   display: grid;
-  grid-template-columns: minmax(165px, 1.05fr) 76px minmax(155px, 0.9fr) minmax(170px, 1fr) minmax(190px, auto);
+  grid-template-columns: minmax(165px, 0.95fr) 70px minmax(150px, 0.82fr) minmax(160px, 0.9fr) minmax(176px, auto);
   gap: 10px;
   align-items: center;
   border: 1px solid var(--border-soft);
