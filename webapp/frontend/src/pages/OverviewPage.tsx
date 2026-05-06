@@ -233,13 +233,13 @@ function BankrollProfitChart({ rows }: { rows: BetLogRow[] }) {
   return (
     <ResponsiveContainer width="100%" height={112}>
       <LineChart data={data} margin={{ top: 10, right: 8, bottom: 0, left: 8 }}>
-        <CartesianGrid stroke="var(--border-soft)" vertical={false} strokeDasharray="3 5" />
+        <CartesianGrid stroke="#eef2f6" vertical={false} strokeDasharray="3 5" />
         <XAxis dataKey="shortDate" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} minTickGap={20} />
         <YAxis hide domain={['dataMin - 15', 'dataMax + 15']} />
         <Tooltip
           allowEscapeViewBox={{ y: true }}
           content={<MiniProfitTooltip />}
-          cursor={{ stroke: 'var(--text-faint)', strokeDasharray: '3 3' }}
+          cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3' }}
           offset={8}
           wrapperStyle={{ outline: 'none' }}
         />
@@ -248,9 +248,9 @@ function BankrollProfitChart({ rows }: { rows: BetLogRow[] }) {
           type="monotone"
           dataKey="cumulativeProfit"
           name="Cumulative P/L"
-          stroke="var(--accent)"
+          stroke="#175cd3"
           strokeWidth={2.4}
-          dot={{ r: 3, strokeWidth: 2, fill: 'var(--bg-surface)' }}
+          dot={{ r: 3, strokeWidth: 2, fill: '#ffffff' }}
           activeDot={{ r: 5 }}
         />
       </LineChart>

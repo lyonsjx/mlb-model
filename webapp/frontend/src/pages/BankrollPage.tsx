@@ -276,9 +276,9 @@ function BankrollCurveChart({ rows, startingBankroll }: { rows: BankrollPoint[];
         <title>Bankroll curve from {rows[0].date} to {rows.at(-1)?.date}</title>
         <defs>
           <linearGradient id="bankrollCurveArea" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="var(--grass)" stopOpacity="0.18" />
-            <stop offset="62%" stopColor="var(--grass)" stopOpacity="0.06" />
-            <stop offset="100%" stopColor="var(--grass)" stopOpacity="0" />
+            <stop offset="0%" stopColor="#175cd3" stopOpacity="0.11" />
+            <stop offset="62%" stopColor="#175cd3" stopOpacity="0.045" />
+            <stop offset="100%" stopColor="#175cd3" stopOpacity="0" />
           </linearGradient>
         </defs>
         {gridTicks.map((tick) => {
