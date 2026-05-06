@@ -34,6 +34,16 @@ function hasValue(value?: number | string | null) {
   return numericValue(value) !== null
 }
 
+function firstMetricValue(...values: Array<number | string | null | undefined>) {
+  return values.find((value) => hasValue(value)) ?? null
+}
+
+function rateValue(value?: number | string | null) {
+  const numeric = numericValue(value)
+  if (numeric === null) return null
+  return Math.abs(numeric) <= 1 ? numeric : numeric / 100
+}
+
 function formatDecimal(value?: number | string | null) {
   const numeric = numericValue(value)
   if (numeric === null) return 'N/A'
@@ -56,10 +66,9 @@ function formatSignedPercent(value?: number | string | null) {
 }
 
 function formatRate(value?: number | string | null) {
-  const numeric = numericValue(value)
-  if (numeric === null) return 'N/A'
-  const pct = Math.abs(numeric) <= 1 ? numeric * 100 : numeric
-  return `${pct.toFixed(1)}%`
+  const rate = rateValue(value)
+  if (rate === null) return 'N/A'
+  return `${(rate * 100).toFixed(1)}%`
 }
 
 function formatMph(value?: number | string | null) {
@@ -127,7 +136,9 @@ function metricContext(
 ): MetricContext | null {
   const numeric = numericValue(value)
   if (numeric === null) return null
-  const delta = numeric - benchmark
+  const comparableValue = kind === 'rate' ? rateValue(numeric) : numeric
+  if (comparableValue === null) return null
+  const delta = comparableValue - benchmark
   const thresholds = metricThresholds(kind)
   const favorableDelta = direction === 'lower-good' ? -delta : delta
   let label = 'Around avg'
@@ -170,9 +181,8 @@ function metricContext(
 }
 
 function formContext(value?: number | string | null): MetricContext | null {
-  const numeric = numericValue(value)
-  if (numeric === null) return null
-  const rate = Math.abs(numeric) <= 1 ? numeric : numeric / 100
+  const rate = rateValue(value)
+  if (rate === null) return null
   const delta = rate - LeagueBenchmarks.hitGameRate
   if (rate >= 0.75) return { label: 'Hot', tone: 'positive', deltaText: benchmarkDeltaText(delta, 'rate'), markerPct: metricMarkerPct(delta, 'rate') }
   if (rate >= 0.62) return { label: 'Above avg', tone: 'positive', deltaText: benchmarkDeltaText(delta, 'rate'), markerPct: metricMarkerPct(delta, 'rate') }
@@ -452,8 +462,12 @@ export default function PickDetailDrawer({
       ? Number(pick.batter_season_xwoba_before) - Number(pick.batter_season_woba_before)
       : null
   const inputQuality = pickInputQuality(pick)
-  const hitterFormScore = evidenceWidth(numericValue(pick.batter_last_7_games_hit_rate) !== null ? Number(pick.batter_last_7_games_hit_rate) * 100 : null)
-  const contactScore = evidenceWidth(numericValue(pick.batter_last_7_games_hard_hit_rate) !== null ? Number(pick.batter_last_7_games_hard_hit_rate) * 100 : null)
+  const hitterRecentHitRate = rateValue(pick.batter_last_7_games_hit_rate)
+  const hitterRecentHardHitRate = rateValue(pick.batter_last_7_games_hard_hit_rate)
+  const hitterSeasonHardHitRate = firstMetricValue(pick.batter_season_hard_hit_rate_before, pick.batter_last_7_games_hard_hit_rate)
+  const hitterSeasonBarrelRate = firstMetricValue(pick.batter_season_barrel_rate_before, pick.batter_last_7_games_barrel_rate)
+  const hitterFormScore = evidenceWidth(hitterRecentHitRate !== null ? hitterRecentHitRate * 100 : null)
+  const contactScore = evidenceWidth(hitterRecentHardHitRate !== null ? hitterRecentHardHitRate * 100 : null)
   const pitcherScore = inputQuality.pitcherData === 'Ready' ? 82 : pitcherDataScore(pick.data_quality_flag)
   const priceScore = evidenceWidth((pick.model_edge_pct ?? 0) > 0 ? 45 + (pick.model_edge_pct ?? 0) * 4 : 18, 18)
   const segmentAdjustment = numericValue(pick.segment_calibration_adjustment_pct)
@@ -621,13 +635,15 @@ export default function PickDetailDrawer({
             />
             <MetricTile
               label="Hard hit"
-              value={formatRate(pick.batter_last_7_games_hard_hit_rate ?? pick.batter_season_hard_hit_rate_before)}
-              context={metricContext(pick.batter_last_7_games_hard_hit_rate ?? pick.batter_season_hard_hit_rate_before, LeagueBenchmarks.hardHitRate, 'higher-good', 'rate')}
+              value={formatRate(hitterSeasonHardHitRate)}
+              detail="season"
+              context={metricContext(hitterSeasonHardHitRate, LeagueBenchmarks.hardHitRate, 'higher-good', 'rate')}
             />
             <MetricTile
               label="Barrel"
-              value={formatRate(pick.batter_last_7_games_barrel_rate ?? pick.batter_season_barrel_rate_before)}
-              context={metricContext(pick.batter_last_7_games_barrel_rate ?? pick.batter_season_barrel_rate_before, LeagueBenchmarks.barrelRate, 'higher-good', 'rate')}
+              value={formatRate(hitterSeasonBarrelRate)}
+              detail="season"
+              context={metricContext(hitterSeasonBarrelRate, LeagueBenchmarks.barrelRate, 'higher-good', 'rate')}
             />
             <MetricTile
               label="Launch angle"
