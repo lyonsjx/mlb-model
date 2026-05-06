@@ -258,6 +258,7 @@ h3 {
 }
 
 .app-shell {
+  container: app-shell / inline-size;
   width: 100%;
   max-width: var(--content-max-width);
   margin: 0 auto;
@@ -5475,7 +5476,7 @@ input[type='range']::-moz-range-thumb {
   }
 }
 
-@media (max-width: 1500px) {
+@container app-shell (max-width: 1280px) {
   .metric-grid,
   .overview-readiness-grid,
   .todays-slate-metrics {

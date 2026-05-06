@@ -191,8 +191,29 @@ function launchAngleContext(value?: number | string | null): MetricContext | nul
 }
 
 function metricTooltip(context: MetricContext, actor: 'player' | 'pitcher' = 'player') {
-  const dotLabel = actor === 'pitcher' ? 'pitcher' : 'player'
-  return `${context.label}. ${context.deltaText} vs MLB average. Tick = MLB average, dot = ${dotLabel}.`
+  const delta = context.deltaText.replace(' vs MLB', '')
+
+  if (actor === 'pitcher') {
+    if (context.tone === 'risk') {
+      return `Good matchup for the bat. This pitcher is ${delta} from league average allowed; the center mark is MLB average.`
+    }
+    if (context.tone === 'tough') {
+      return `Tough matchup for the bat. This pitcher is ${delta} from league average allowed; the center mark is MLB average.`
+    }
+    return `Pretty neutral pitcher context. This is ${delta} from league average allowed; the center mark is MLB average.`
+  }
+
+  if (context.deltaText === 'Line-drive range') {
+    return 'Good batted-ball shape. This sits in the line-drive window; the center mark is MLB average.'
+  }
+
+  if (context.tone === 'positive') {
+    return `Strong hitter signal. This is ${delta} from league average; the center mark is MLB average.`
+  }
+  if (context.tone === 'negative' || context.tone === 'warn') {
+    return `Weak hitter signal. This is ${delta} from league average; the center mark is MLB average.`
+  }
+  return `Pretty neutral hitter signal. This is ${delta} from league average; the center mark is MLB average.`
 }
 
 function lineupContext(order?: number | null) {
