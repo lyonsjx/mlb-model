@@ -1992,6 +1992,283 @@ h3 {
   font-weight: 720;
 }
 
+.bankroll-command-grid,
+.bankroll-analytics-grid,
+.bankroll-lower-grid {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.bankroll-command-grid {
+  grid-template-columns: minmax(0, 1.4fr) minmax(340px, 0.72fr);
+  align-items: stretch;
+}
+
+.bankroll-analytics-grid,
+.bankroll-lower-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.bankroll-curve-panel,
+.bankroll-risk-panel,
+.bankroll-chart-panel,
+.bankroll-allocation-panel,
+.bankroll-ledger-panel,
+.bankroll-settings-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.bankroll-risk-panel .panel-header svg {
+  color: var(--accent);
+}
+
+.bankroll-chart-tooltip {
+  display: grid;
+  gap: 7px;
+  min-width: 188px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.15);
+  padding: 10px 12px;
+}
+
+.bankroll-chart-tooltip > span {
+  color: var(--text-strong);
+  font-size: 0.78rem;
+  font-weight: 850;
+}
+
+.bankroll-chart-tooltip div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.bankroll-chart-tooltip small {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 820;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bankroll-chart-tooltip strong {
+  color: var(--text-strong);
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bankroll-stack-meter {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  padding: 12px;
+}
+
+.bankroll-stack-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.bankroll-stack-label strong {
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.bankroll-stack-bar {
+  display: flex;
+  width: 100%;
+  height: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+.bankroll-stack-fill {
+  min-width: 0;
+  transition: width 0.18s ease;
+}
+
+.bankroll-stack-fill.is-reserve {
+  background: linear-gradient(90deg, rgba(6, 118, 71, 0.2), rgba(18, 183, 106, 0.42));
+}
+
+.bankroll-stack-fill.is-exposure {
+  background: linear-gradient(90deg, rgba(247, 144, 9, 0.5), rgba(217, 45, 32, 0.62));
+}
+
+.bankroll-risk-grid,
+.bankroll-ledger-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.bankroll-risk-tile,
+.bankroll-ledger-grid div,
+.bankroll-stake-ladder div {
+  min-width: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  box-shadow: var(--shadow-subtle);
+  padding: 11px;
+}
+
+.bankroll-risk-tile span,
+.bankroll-ledger-grid span,
+.bankroll-stake-ladder span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 820;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bankroll-risk-tile strong,
+.bankroll-ledger-grid strong,
+.bankroll-stake-ladder strong {
+  display: block;
+  margin-top: 5px;
+  color: var(--text-strong);
+  font-size: 1.02rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.bankroll-risk-tile strong.is-ok {
+  color: var(--green);
+}
+
+.bankroll-risk-tile strong.is-warn {
+  color: var(--amber);
+}
+
+.bankroll-risk-tile strong.is-danger {
+  color: var(--red);
+}
+
+.bankroll-risk-tile small,
+.bankroll-stake-ladder small {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 720;
+}
+
+.bankroll-meter-track {
+  position: relative;
+  width: 100%;
+  height: 7px;
+  margin-top: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-muted);
+}
+
+.bankroll-meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+}
+
+.bankroll-meter-fill.is-ok {
+  background: var(--green);
+}
+
+.bankroll-meter-fill.is-warn {
+  background: #f79009;
+}
+
+.bankroll-meter-fill.is-danger {
+  background: var(--red);
+}
+
+.bankroll-stake-ladder {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.bankroll-strategy-table table {
+  min-width: 680px;
+}
+
+.bankroll-strategy-table strong {
+  color: var(--text-strong);
+}
+
+.bankroll-ledger-grid strong.is-good,
+.bankroll-chart-tooltip strong.is-good {
+  color: var(--green);
+}
+
+.bankroll-ledger-grid strong.is-bad,
+.bankroll-chart-tooltip strong.is-bad {
+  color: var(--red);
+}
+
+.bankroll-bucket-list {
+  display: grid;
+  gap: 9px;
+  border-top: 1px solid var(--border-soft);
+  padding-top: 12px;
+}
+
+.bankroll-bucket-list h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 0.95rem;
+}
+
+.bankroll-bucket-row {
+  display: grid;
+  grid-template-columns: minmax(112px, 0.7fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.bankroll-bucket-row strong {
+  display: block;
+  color: var(--text-strong);
+  font-size: 0.84rem;
+}
+
+.bankroll-bucket-row span,
+.bankroll-bucket-row small {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 720;
+}
+
+.bankroll-bucket-meter {
+  position: relative;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-muted);
+}
+
+.bankroll-bucket-meter span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
 .performance-rank-list,
 .audit-card-list {
   display: grid;
@@ -5547,7 +5824,10 @@ input[type='range']::-moz-range-thumb {
   .two-column-main,
   .overview-command-grid,
   .performance-main-grid,
-  .performance-segment-layout {
+  .performance-segment-layout,
+  .bankroll-command-grid,
+  .bankroll-analytics-grid,
+  .bankroll-lower-grid {
     grid-template-columns: 1fr;
   }
 
@@ -5612,6 +5892,9 @@ input[type='range']::-moz-range-thumb {
   .overview-readiness-grid,
   .three-column,
   .two-column-main,
+  .bankroll-command-grid,
+  .bankroll-analytics-grid,
+  .bankroll-lower-grid,
   .pick-grid,
   .pick-radar-grid,
   .player-card-grid,
@@ -5635,7 +5918,10 @@ input[type='range']::-moz-range-thumb {
   }
 
   .performance-main-grid,
-  .performance-segment-layout {
+  .performance-segment-layout,
+  .bankroll-command-grid,
+  .bankroll-analytics-grid,
+  .bankroll-lower-grid {
     grid-template-columns: 1fr;
   }
 
@@ -5905,8 +6191,16 @@ input[type='range']::-moz-range-thumb {
   .performance-insight-grid,
   .performance-main-grid,
   .performance-segment-layout,
+  .bankroll-risk-grid,
+  .bankroll-stake-ladder,
+  .bankroll-ledger-grid,
   .audit-card {
     grid-template-columns: 1fr;
+  }
+
+  .bankroll-bucket-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
   }
 
   .performance-kpi-strip,

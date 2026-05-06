@@ -607,6 +607,8 @@ function App() {
           <BankrollPage
             bankroll={overview.bankroll}
             betSummary={overview.bet_summary}
+            betRows={betRows}
+            performance={performance}
             onRefresh={loadDashboard}
           />
         ) : null}
