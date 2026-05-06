@@ -140,6 +140,15 @@ function PerformanceProfitChart({ rows, bets }: { rows: PerformanceGroupRow[]; b
   const linePoints = points.map((point) => `${point.x},${point.y}`).join(' ')
   const zeroY = yFor(0)
   const ticks = [high, (high + low) / 2, low]
+  const tooltipClassName = activePoint
+    ? [
+        'performance-chart-tooltip',
+        'performance-curve-tooltip',
+        activePoint.x < 140 ? 'is-left' : '',
+        activePoint.x > width - 140 ? 'is-right' : '',
+        activePoint.y < 95 ? 'is-below' : '',
+      ].filter(Boolean).join(' ')
+    : ''
 
   return (
     <div className="performance-curve-shell" onMouseLeave={() => setActivePoint(null)}>
@@ -163,6 +172,8 @@ function PerformanceProfitChart({ rows, bets }: { rows: PerformanceGroupRow[]; b
               height={height - padY * 2}
               onFocus={() => setActivePoint(point)}
               onMouseEnter={() => setActivePoint(point)}
+              onPointerDown={() => setActivePoint(point)}
+              onPointerEnter={() => setActivePoint(point)}
               tabIndex={0}
               width={Math.max(24, (width - padX * 2) / Math.max(1, points.length))}
               x={point.x - Math.max(12, (width - padX * 2) / Math.max(1, points.length) / 2)}
@@ -177,10 +188,10 @@ function PerformanceProfitChart({ rows, bets }: { rows: PerformanceGroupRow[]; b
       </svg>
       {activePoint ? (
         <div
-          className="performance-chart-tooltip performance-curve-tooltip"
+          className={tooltipClassName}
           style={{
-            '--tooltip-left': `${activePoint.x}px`,
-            '--tooltip-top': `${activePoint.y}px`,
+            '--tooltip-left': `${(activePoint.x / width) * 100}%`,
+            '--tooltip-top': `${(activePoint.y / height) * 100}%`,
           } as CSSProperties}
         >
           <span>{activePoint.date}</span>

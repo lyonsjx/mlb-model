@@ -1204,7 +1204,14 @@ export default function BetTrackingPage({
           </div>
         ) : null}
 
-        <div className="mobile-pick-selector" aria-label="Recommended picks mobile selector">
+        <div
+          className={[
+            'mobile-pick-selector',
+            selectedPickCount ? 'has-active-slip' : '',
+            isMobileSlipExpanded ? 'has-expanded-slip' : '',
+          ].filter(Boolean).join(' ')}
+          aria-label="Recommended picks mobile selector"
+        >
           {sortedPicks.length ? (
             sortedPicks.map((pick) => {
               const key = pickKey(pick)
@@ -1280,23 +1287,42 @@ export default function BetTrackingPage({
                   {selectedUnitsTotal.toFixed(2)}u · {formatCurrency(selectedStakeTotal)}
                 </p>
               </div>
-              <button
-                className="secondary-button compact-button"
-                onClick={() => setIsMobileSlipExpanded((current) => !current)}
-                disabled={selectedPickCount === 0}
-              >
-                {isMobileSlipExpanded ? 'Hide' : 'Review'}
-              </button>
+              <div className="mobile-bet-slip-summary-actions">
+                {selectedPickCount > 1 ? (
+                  <button
+                    className="secondary-button compact-button mobile-bet-slip-clear"
+                    onClick={() => setSelectedKeys([])}
+                    type="button"
+                  >
+                    Clear
+                  </button>
+                ) : null}
+                <button
+                  className="secondary-button compact-button"
+                  onClick={() => setIsMobileSlipExpanded((current) => !current)}
+                  disabled={selectedPickCount === 0}
+                  type="button"
+                >
+                  {isMobileSlipExpanded ? 'Hide' : 'Review'}
+                </button>
+              </div>
             </div>
             {isMobileSlipExpanded && selectedPickItems.length ? (
               <div className="mobile-slip-preview">
-                {selectedPickItems.slice(0, 4).map(({ pick, key }) => (
-                  <div key={key}>
+                {selectedPickItems.map(({ pick, key }) => (
+                  <div className="mobile-slip-preview-row" key={key}>
                     <PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} />
-                    <span>{pick.suggested_units?.toFixed(2) ?? '0.00'}u</span>
+                    <span className="mobile-slip-preview-stake">{pick.suggested_units?.toFixed(2) ?? '0.00'}u</span>
+                    <button
+                      aria-label={`Remove ${pick.batter_name || 'pick'} from bet slip`}
+                      className="mobile-slip-remove"
+                      onClick={() => togglePick(key)}
+                      type="button"
+                    >
+                      <X size={15} />
+                    </button>
                   </div>
                 ))}
-                {selectedPickItems.length > 4 ? <p className="muted">+{selectedPickItems.length - 4} more</p> : null}
               </div>
             ) : null}
             <div className="mobile-bet-slip-actions">
@@ -1306,7 +1332,7 @@ export default function BetTrackingPage({
                 disabled={isSaving || selectedPickCount === 0}
               >
                 <Plus size={16} />
-                {activeBetAction === 'add-picks' ? 'Adding...' : 'Add'}
+                {activeBetAction === 'add-picks' ? 'Adding...' : `Add ${selectedPickCount || ''}`.trim()}
               </button>
             </div>
           </div>

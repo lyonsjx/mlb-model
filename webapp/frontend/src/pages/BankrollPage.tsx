@@ -304,6 +304,8 @@ function BankrollCurveChart({ rows, startingBankroll }: { rows: BankrollPoint[];
               onBlur={() => setActivePoint(null)}
               onFocus={() => setActivePoint(point)}
               onMouseEnter={() => setActivePoint(point)}
+              onPointerDown={() => setActivePoint(point)}
+              onPointerEnter={() => setActivePoint(point)}
               r="15"
               tabIndex={0}
             />
