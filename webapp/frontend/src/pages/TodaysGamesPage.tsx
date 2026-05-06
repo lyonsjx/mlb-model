@@ -84,13 +84,13 @@ function splitMatchup(matchup: string) {
 }
 
 function weatherText(row?: LineupCoverageRow | null) {
-  if (!row) return 'Weather TBD'
+  if (!row) return 'Weather pending'
   const parts = [
-    row.weather_condition,
-    row.temperature_f ? `${row.temperature_f}F` : null,
-    row.wind_text ?? (row.wind_speed_mph ? `${row.wind_speed_mph} mph wind` : null),
+    cleanWeatherCondition(row.weather_condition),
+    validTemperature(row.temperature_f) !== null ? `${validTemperature(row.temperature_f)}F` : null,
+    cleanWindText(row.wind_text, row.wind_speed_mph),
   ].filter(Boolean)
-  return parts.length ? parts.join(' · ') : 'Weather TBD'
+  return parts.length ? parts.join(' · ') : 'Weather pending'
 }
 
 function venueName(homeTeam?: string | null, venue?: string | null) {
@@ -116,6 +116,27 @@ function weatherIcon(condition?: string | null) {
   return Cloud
 }
 
+function cleanWeatherCondition(condition?: string | null) {
+  const normalized = String(condition ?? '').trim()
+  if (!normalized || /^(tbd|unknown|n\/a|weather tbd|weather pending)$/i.test(normalized)) return null
+  return normalized
+}
+
+function validTemperature(value?: number | string | null) {
+  const numeric = Number(value)
+  if (!Number.isFinite(numeric)) return null
+  if (numeric < 20 || numeric > 120) return null
+  return Math.round(numeric)
+}
+
+function cleanWindText(windText?: string | null, windSpeedMph?: number | string | null) {
+  const text = String(windText ?? '').trim()
+  if (text && !/^(tbd|unknown|n\/a|none)$/i.test(text)) return text
+  const speed = Number(windSpeedMph)
+  if (!Number.isFinite(speed) || speed <= 0) return null
+  return `${Math.round(speed)} mph wind`
+}
+
 function temperatureClass(value?: number | null) {
   if (!Number.isFinite(Number(value))) return 'is-neutral'
   if (Number(value) <= 55) return 'is-cold'
@@ -124,17 +145,18 @@ function temperatureClass(value?: number | null) {
 }
 
 function WeatherLine({ row }: { row: SlateRow }) {
-  const WeatherIcon = weatherIcon(row.weatherCondition)
-  const conditionText = row.weatherCondition || (row.weather === 'Weather TBD' ? 'Weather TBD' : null)
-  const tempText = Number.isFinite(Number(row.temperatureF)) ? `${Number(row.temperatureF)}F` : null
-  const windText = row.windText ?? (row.windSpeedMph ? `${row.windSpeedMph} mph wind` : null)
+  const conditionText = cleanWeatherCondition(row.weatherCondition)
+  const WeatherIcon = weatherIcon(conditionText)
+  const temperature = validTemperature(row.temperatureF)
+  const tempText = temperature !== null ? `${temperature}F` : null
+  const windText = cleanWindText(row.windText, row.windSpeedMph)
 
   if (!conditionText && !tempText && !windText) {
     return (
       <span className="slate-weather-line">
         <span className="slate-weather-item is-muted">
           <Cloud size={14} />
-          <span>Weather TBD</span>
+          <span>Weather pending</span>
         </span>
       </span>
     )
@@ -149,7 +171,7 @@ function WeatherLine({ row }: { row: SlateRow }) {
         </span>
       ) : null}
       {tempText ? (
-        <span className={`slate-weather-item ${temperatureClass(row.temperatureF)}`}>
+        <span className={`slate-weather-item ${temperatureClass(temperature)}`}>
           <Thermometer size={14} />
           <span>{tempText}</span>
         </span>
@@ -267,10 +289,10 @@ export default function TodaysGamesPage({
         matchup: game.matchup,
         awayTeam: team,
         homeTeam: opponent,
-        firstPitch: game.first_pitch_time_utc,
-        venue: venueName(opponent),
-        weather: 'Weather TBD',
-        weatherCondition: null,
+          firstPitch: game.first_pitch_time_utc,
+          venue: venueName(opponent),
+          weather: 'Weather pending',
+          weatherCondition: null,
         temperatureF: null,
         windText: null,
         windSpeedMph: null,

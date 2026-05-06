@@ -240,11 +240,11 @@ function BankrollProfitChart({ rows }: { rows: BetLogRow[] }) {
           allowEscapeViewBox={{ y: true }}
           content={<MiniProfitTooltip />}
           cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3' }}
-          offset={0}
-          position={{ y: -92 }}
+          offset={8}
           wrapperStyle={{ outline: 'none' }}
         />
         <Line
+          connectNulls
           type="monotone"
           dataKey="cumulativeProfit"
           name="Cumulative P/L"

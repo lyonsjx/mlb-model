@@ -195,25 +195,25 @@ function metricTooltip(context: MetricContext, actor: 'player' | 'pitcher' = 'pl
 
   if (actor === 'pitcher') {
     if (context.tone === 'risk') {
-      return `Good matchup for the bat. This pitcher is ${delta} from league average allowed; the center mark is MLB average.`
+      return `Pitcher looks hittable here: ${delta} allowed. Tick = MLB average.`
     }
     if (context.tone === 'tough') {
-      return `Tough matchup for the bat. This pitcher is ${delta} from league average allowed; the center mark is MLB average.`
+      return `Pitcher suppresses this: ${delta} allowed. Tick = MLB average.`
     }
-    return `Pretty neutral pitcher context. This is ${delta} from league average allowed; the center mark is MLB average.`
+    return `Neutral pitcher read: ${delta} allowed. Tick = MLB average.`
   }
 
   if (context.deltaText === 'Line-drive range') {
-    return 'Good batted-ball shape. This sits in the line-drive window; the center mark is MLB average.'
+    return 'Good contact shape: inside the line-drive window. Tick = MLB average.'
   }
 
   if (context.tone === 'positive') {
-    return `Strong hitter signal. This is ${delta} from league average; the center mark is MLB average.`
+    return `Strong bat signal: ${delta}. Tick = MLB average.`
   }
   if (context.tone === 'negative' || context.tone === 'warn') {
-    return `Weak hitter signal. This is ${delta} from league average; the center mark is MLB average.`
+    return `Weak spot: ${delta}. Tick = MLB average.`
   }
-  return `Pretty neutral hitter signal. This is ${delta} from league average; the center mark is MLB average.`
+  return `Neutral hitter read: ${delta}. Tick = MLB average.`
 }
 
 function lineupContext(order?: number | null) {

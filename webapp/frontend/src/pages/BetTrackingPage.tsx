@@ -1341,6 +1341,7 @@ export default function BetTrackingPage({
                         title="Details"
                       >
                         <MoreVertical size={17} />
+                        <span className="row-action-label">Details</span>
                       </button>
                     </td>
                   </tr>
@@ -1627,6 +1628,7 @@ export default function BetTrackingPage({
                             title="Details"
                           >
                             <MoreVertical size={17} />
+                            <span className="row-action-label">Details</span>
                           </button>
                         </td>
                       ) : null}

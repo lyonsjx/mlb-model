@@ -159,9 +159,13 @@ export default function SettingsPage({
               onChange={(event) => setMaxImpliedProbability(event.target.value === '' ? '' : Number(event.target.value))}
             />
           </label>
-          <label className="filter-control checkbox-control">
-            <span>Only show preferred books</span>
+          <label className="filter-control toggle-control">
+            <span>
+              <strong>Only show preferred books</strong>
+              <small>Hide books outside your selected list.</small>
+            </span>
             <input type="checkbox" checked={hideUnpreferred} onChange={(event) => setHideUnpreferred(event.target.checked)} />
+            <i className="toggle-switch" aria-hidden="true" />
           </label>
         </div>
         {activeStrategyProfile ? (

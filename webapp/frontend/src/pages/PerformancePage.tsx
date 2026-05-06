@@ -1,17 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
 import BetDetailDrawer from '../components/BetDetailDrawer'
 import EmptyState from '../components/EmptyState'
 import PlayerIdentity from '../components/PlayerIdentity'
@@ -133,61 +121,75 @@ function recordFromBets(bets: PerformanceBetDetail[]) {
   return { wins, losses, settled: settled.length }
 }
 
-type PerformanceTooltipPayload = {
-  payload?: {
-    date?: string
-    dailyProfit?: number
-    cumulativeProfit?: number
-    wins?: number
-    losses?: number
-    bets?: number
-  }
-}
-
-function PerformanceChartTooltip({ active, payload }: { active?: boolean; payload?: PerformanceTooltipPayload[] }) {
-  if (!active || !payload?.length) return null
-  const point = payload[0]?.payload
-  if (!point) return null
-
-  return (
-    <div className="performance-chart-tooltip">
-      <span>{point.date}</span>
-      <div><small>Daily P/L</small><strong>{formatCurrency(point.dailyProfit)}</strong></div>
-      <div><small>Cumulative</small><strong>{formatCurrency(point.cumulativeProfit)}</strong></div>
-      <div><small>Record</small><strong>{point.wins ?? 0}-{point.losses ?? 0}</strong></div>
-    </div>
-  )
-}
-
 function PerformanceProfitChart({ rows, bets }: { rows: PerformanceGroupRow[]; bets: PerformanceBetDetail[] }) {
+  const [activePoint, setActivePoint] = useState<(ReturnType<typeof buildDailyPerformance>[number] & { x: number; y: number }) | null>(null)
   const data = buildDailyPerformance(rows, bets)
   if (!data.length) return <span className="chart-empty">No settled bets yet</span>
 
+  const width = 720
+  const height = 264
+  const padX = 42
+  const padY = 26
+  const values = data.map((row) => row.cumulativeProfit)
+  const low = Math.min(0, ...values)
+  const high = Math.max(0, ...values)
+  const span = Math.max(1, high - low)
+  const xFor = (index: number) => padX + (index / Math.max(1, data.length - 1)) * (width - padX * 2)
+  const yFor = (value: number) => padY + ((high - value) / span) * (height - padY * 2)
+  const points = data.map((row, index) => ({ ...row, x: xFor(index), y: yFor(row.cumulativeProfit) }))
+  const linePoints = points.map((point) => `${point.x},${point.y}`).join(' ')
+  const zeroY = yFor(0)
+  const ticks = [high, (high + low) / 2, low]
+
   return (
-    <ResponsiveContainer width="100%" height={292}>
-      <AreaChart data={data} margin={{ top: 16, right: 24, bottom: 6, left: 0 }}>
-        <defs>
-          <linearGradient id="performanceProfitFill" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#175cd3" stopOpacity={0.2} />
-            <stop offset="100%" stopColor="#175cd3" stopOpacity={0.02} />
-          </linearGradient>
-        </defs>
-        <CartesianGrid stroke="#e8eef6" vertical={false} />
-        <XAxis dataKey="shortDate" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={20} />
-        <YAxis tick={{ fontSize: 12 }} tickLine={false} axisLine={false} tickFormatter={(value) => `$${value}`} />
-        <Tooltip content={<PerformanceChartTooltip />} cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3' }} />
-        <Area
-          type="monotone"
-          dataKey="cumulativeProfit"
-          name="Cumulative P/L"
-          stroke="#175cd3"
-          strokeWidth={3}
-          fill="url(#performanceProfitFill)"
-          dot={{ r: 3.5, fill: '#ffffff', strokeWidth: 2 }}
-          activeDot={{ r: 6 }}
-        />
-      </AreaChart>
-    </ResponsiveContainer>
+    <div className="performance-curve-shell" onMouseLeave={() => setActivePoint(null)}>
+      <svg className="performance-curve-svg" role="img" viewBox={`0 0 ${width} ${height}`}>
+        {ticks.map((tick, index) => {
+          const y = yFor(tick)
+          return (
+            <g key={`tick-${index}`}>
+              <line className="performance-curve-gridline" x1={padX} x2={width - padX} y1={y} y2={y} />
+              <text className="performance-curve-axis-label" x={padX + 2} y={y - 7}>{formatCurrency(tick)}</text>
+            </g>
+          )
+        })}
+        <line className="performance-curve-zero" x1={padX} x2={width - padX} y1={zeroY} y2={zeroY} />
+        <polyline className="performance-curve-line" points={linePoints} />
+        {points.map((point, index) => (
+          <g key={point.date}>
+            <rect
+              aria-label={`${point.date}: ${formatCurrency(point.cumulativeProfit)} cumulative`}
+              className="performance-curve-hit-target"
+              height={height - padY * 2}
+              onFocus={() => setActivePoint(point)}
+              onMouseEnter={() => setActivePoint(point)}
+              tabIndex={0}
+              width={Math.max(24, (width - padX * 2) / Math.max(1, points.length))}
+              x={point.x - Math.max(12, (width - padX * 2) / Math.max(1, points.length) / 2)}
+              y={padY}
+            />
+            <circle className={activePoint?.date === point.date ? 'performance-curve-dot is-active' : 'performance-curve-dot'} cx={point.x} cy={point.y} r="4" />
+            {(index === 0 || index === points.length - 1 || index % Math.ceil(points.length / 5) === 0) ? (
+              <text className="performance-curve-label" x={point.x} y={height - 8} textAnchor="middle">{point.shortDate}</text>
+            ) : null}
+          </g>
+        ))}
+      </svg>
+      {activePoint ? (
+        <div
+          className="performance-chart-tooltip performance-curve-tooltip"
+          style={{
+            '--tooltip-left': `${activePoint.x}px`,
+            '--tooltip-top': `${activePoint.y}px`,
+          } as CSSProperties}
+        >
+          <span>{activePoint.date}</span>
+          <div><small>Daily P/L</small><strong className={activePoint.dailyProfit >= 0 ? 'is-good' : 'is-bad'}>{formatCurrency(activePoint.dailyProfit)}</strong></div>
+          <div><small>Cumulative</small><strong>{formatCurrency(activePoint.cumulativeProfit)}</strong></div>
+          <div><small>Record</small><strong>{activePoint.wins ?? 0}-{activePoint.losses ?? 0}</strong></div>
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -200,21 +202,25 @@ function DailyProfitBars({ rows }: { rows: PerformanceGroupRow[] }) {
     }))
 
   if (!data.length) return <span className="chart-empty">No daily P/L yet</span>
+  const maxAbs = Math.max(1, ...data.map((row) => Math.abs(row.profit)))
 
   return (
-    <ResponsiveContainer width="100%" height={180}>
-      <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
-        <CartesianGrid stroke="#eef2f6" vertical={false} />
-        <XAxis dataKey="date" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} minTickGap={18} />
-        <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-        <Tooltip formatter={(value) => formatCurrency(Number(value))} />
-        <Bar dataKey="profit" name="Daily P/L" radius={[5, 5, 0, 0]}>
-          {data.map((entry) => (
-            <Cell key={entry.date} fill={entry.profit >= 0 ? '#12b76a' : '#d92d20'} />
-          ))}
-        </Bar>
-      </BarChart>
-    </ResponsiveContainer>
+    <div className="performance-flow-list">
+      {data.map((row) => {
+        const isPositive = row.profit >= 0
+        const width = Math.max(4, (Math.abs(row.profit) / maxAbs) * 48)
+        return (
+          <div className={isPositive ? 'performance-flow-row is-positive' : 'performance-flow-row is-negative'} key={row.date}>
+            <span>{row.date}</span>
+            <div className="performance-flow-track" title={`${row.date}: ${formatCurrency(row.profit)}`}>
+              <i className="performance-flow-zero" />
+              <i className="performance-flow-bar" style={{ width: `${width}%` }} />
+            </div>
+            <strong>{formatCurrency(row.profit)}</strong>
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -225,21 +231,27 @@ function SegmentBarChart({ rows }: { rows: PerformanceGroupRow[] }) {
     .map((row) => ({ group: groupLabel(row.group), profit: Number(row.profit_loss_dollars ?? 0) }))
 
   if (!data.length) return <span className="chart-empty">No segment data yet</span>
+  const maxAbs = Math.max(1, ...data.map((row) => Math.abs(row.profit)))
 
   return (
-    <ResponsiveContainer width="100%" height={180}>
-      <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
-        <CartesianGrid stroke="#eef2f6" vertical={false} />
-        <XAxis dataKey="group" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} interval={0} />
-        <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-        <Tooltip formatter={(value) => formatCurrency(Number(value))} />
-        <Bar dataKey="profit" name="P/L" radius={[5, 5, 0, 0]}>
-          {data.map((entry) => (
-            <Cell key={entry.group} fill={entry.profit >= 0 ? '#12b76a' : '#d92d20'} />
-          ))}
-        </Bar>
-      </BarChart>
-    </ResponsiveContainer>
+    <div className="performance-segment-bars">
+      {data.map((row, index) => {
+        const isPositive = row.profit >= 0
+        const width = Math.max(8, (Math.abs(row.profit) / maxAbs) * 100)
+        return (
+          <div className={isPositive ? 'performance-segment-bar-row is-positive' : 'performance-segment-bar-row is-negative'} key={row.group}>
+            <span>{index + 1}</span>
+            <div>
+              <strong>{row.group}</strong>
+              <i title={`${row.group}: ${formatCurrency(row.profit)}`}>
+                <em style={{ width: `${width}%` }} />
+              </i>
+            </div>
+            <b>{formatCurrency(row.profit)}</b>
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -281,14 +293,14 @@ function StrategyPerformanceTable({
                 const losses = Math.max(0, row.settled_bets - row.wins)
                 return (
                   <tr key={row.group ?? 'untracked'}>
-                    <td><strong>{groupLabel(row.group)}</strong></td>
-                    <td>{row.bets}</td>
-                    <td>{row.settled_bets ? `${row.wins}-${losses}` : 'N/A'}</td>
-                    <td>{formatPercent(row.win_rate_pct)}</td>
-                    <td className={`table-number is-${performanceTone(row.profit_loss_dollars)}`}>{formatCurrency(row.profit_loss_dollars)}</td>
-                    <td>{formatPercent(row.roi_pct)}</td>
-                    <td>{strategyMeta?.avgOdds !== null && strategyMeta?.avgOdds !== undefined ? formatOdds(Math.round(strategyMeta.avgOdds)) : 'N/A'}</td>
-                    <td>{formatPercent(strategyMeta?.avgClv)}</td>
+                    <td data-label="Strategy"><strong>{groupLabel(row.group)}</strong></td>
+                    <td data-label="Bets">{row.bets}</td>
+                    <td data-label="Record">{row.settled_bets ? `${row.wins}-${losses}` : 'N/A'}</td>
+                    <td data-label="Win Rate">{formatPercent(row.win_rate_pct)}</td>
+                    <td data-label="P/L" className={`table-number is-${performanceTone(row.profit_loss_dollars)}`}>{formatCurrency(row.profit_loss_dollars)}</td>
+                    <td data-label="ROI">{formatPercent(row.roi_pct)}</td>
+                    <td data-label="Avg Odds">{strategyMeta?.avgOdds !== null && strategyMeta?.avgOdds !== undefined ? formatOdds(Math.round(strategyMeta.avgOdds)) : 'N/A'}</td>
+                    <td data-label="Avg CLV">{formatPercent(strategyMeta?.avgClv)}</td>
                   </tr>
                 )
               })}
