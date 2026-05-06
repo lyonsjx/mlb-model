@@ -108,12 +108,12 @@ function lineupLabel(team?: string, posted?: boolean) {
   return `${team ?? 'Team'} pending`
 }
 
-function weatherIcon(condition?: string | null) {
+function renderWeatherIcon(condition?: string | null) {
   const normalized = String(condition ?? '').toLowerCase()
-  if (normalized.includes('rain') || normalized.includes('shower') || normalized.includes('storm')) return CloudRain
-  if (normalized.includes('partly') || normalized.includes('mostly')) return CloudSun
-  if (normalized.includes('sun') || normalized.includes('clear')) return Sun
-  return Cloud
+  if (normalized.includes('rain') || normalized.includes('shower') || normalized.includes('storm')) return <CloudRain size={14} />
+  if (normalized.includes('partly') || normalized.includes('mostly')) return <CloudSun size={14} />
+  if (normalized.includes('sun') || normalized.includes('clear')) return <Sun size={14} />
+  return <Cloud size={14} />
 }
 
 function cleanWeatherCondition(condition?: string | null) {
@@ -146,7 +146,7 @@ function temperatureClass(value?: number | null) {
 
 function WeatherLine({ row }: { row: SlateRow }) {
   const conditionText = cleanWeatherCondition(row.weatherCondition)
-  const WeatherIcon = weatherIcon(conditionText)
+  const weatherIcon = renderWeatherIcon(conditionText)
   const temperature = validTemperature(row.temperatureF)
   const tempText = temperature !== null ? `${temperature}F` : null
   const windText = cleanWindText(row.windText, row.windSpeedMph)
@@ -166,7 +166,7 @@ function WeatherLine({ row }: { row: SlateRow }) {
     <span className="slate-weather-line">
       {conditionText ? (
         <span className="slate-weather-item">
-          <WeatherIcon size={14} />
+          {weatherIcon}
           <span>{conditionText}</span>
         </span>
       ) : null}

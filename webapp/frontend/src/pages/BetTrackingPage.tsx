@@ -365,11 +365,11 @@ export default function BetTrackingPage({
     () => [...loggedPicks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
     [loggedPicks],
   )
-
-  useEffect(() => {
-    const availableKeys = new Set(sortedPicks.map((pick) => pickKey(pick)))
-    setSelectedKeys((currentKeys) => currentKeys.filter((key) => availableKeys.has(key)))
-  }, [sortedPicks])
+  const availablePickKeys = useMemo(() => new Set(sortedPicks.map((pick) => pickKey(pick))), [sortedPicks])
+  const activeSelectedKeys = useMemo(
+    () => selectedKeys.filter((key) => availablePickKeys.has(key)),
+    [availablePickKeys, selectedKeys],
+  )
 
   useEffect(() => {
     if (!selectedPick) return
@@ -386,7 +386,7 @@ export default function BetTrackingPage({
 
   const selectedPickItems = sortedPicks
     .map((pick) => ({ pick, key: pickKey(pick) }))
-    .filter((item) => selectedKeys.includes(item.key))
+    .filter((item) => activeSelectedKeys.includes(item.key))
   const selectedPickCount = selectedPickItems.length
   const selectedStakeTotal = selectedPickItems.reduce(
     (total, item) => total + (item.pick.suggested_stake_dollars ?? 0),
@@ -458,7 +458,9 @@ export default function BetTrackingPage({
 
   function togglePick(key: string) {
     setSelectedKeys((currentKeys) =>
-      currentKeys.includes(key) ? currentKeys.filter((currentKey) => currentKey !== key) : [...currentKeys, key],
+      currentKeys.includes(key)
+        ? currentKeys.filter((currentKey) => currentKey !== key && availablePickKeys.has(currentKey))
+        : [...currentKeys.filter((currentKey) => availablePickKeys.has(currentKey)), key],
     )
   }
 
@@ -667,7 +669,7 @@ export default function BetTrackingPage({
     try {
       const rows = sortedPicks
         .map((pick) => ({ pick, key: pickKey(pick) }))
-        .filter((item) => selectedKeys.includes(item.key))
+        .filter((item) => activeSelectedKeys.includes(item.key))
         .map(({ pick }) => ({
           bet_date: betDate,
           game_date: pick.game_date ?? '',
@@ -1215,7 +1217,7 @@ export default function BetTrackingPage({
           {sortedPicks.length ? (
             sortedPicks.map((pick) => {
               const key = pickKey(pick)
-              const isSelected = selectedKeys.includes(key)
+              const isSelected = activeSelectedKeys.includes(key)
               const confidence = getPickConfidence(pick)
               return (
                 <article className={isSelected ? 'mobile-pick-row is-selected' : 'mobile-pick-row'} key={key}>
@@ -1361,7 +1363,7 @@ export default function BetTrackingPage({
                 return (
                   <tr key={key}>
                     <td data-label="Add">
-                      <input checked={selectedKeys.includes(key)} onChange={() => togglePick(key)} type="checkbox" />
+                      <input checked={activeSelectedKeys.includes(key)} onChange={() => togglePick(key)} type="checkbox" />
                     </td>
                     <td data-label="Batter"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
                     <td data-label="Team"><TeamBadge team={pick.team} /></td>

@@ -369,11 +369,18 @@ export default function BetDetailDrawer({
   const [activePlateAppearanceIndex, setActivePlateAppearanceIndex] = useState<string | number | null>(null)
 
   useEffect(() => {
+    let isActive = true
+
     if (!bet?.game_date || !bet?.batter_id) {
-      setStory(null)
-      setIsStoryLoading(false)
-      setActivePlateAppearanceIndex(null)
-      return
+      queueMicrotask(() => {
+        if (!isActive) return
+        setStory(null)
+        setIsStoryLoading(false)
+        setActivePlateAppearanceIndex(null)
+      })
+      return () => {
+        isActive = false
+      }
     }
 
     const controller = new AbortController()
@@ -387,7 +394,12 @@ export default function BetDetailDrawer({
       result: queryValue(bet.result),
     })
 
-    setIsStoryLoading(true)
+    queueMicrotask(() => {
+      if (!isActive || controller.signal.aborted) return
+      setStory(null)
+      setIsStoryLoading(true)
+      setActivePlateAppearanceIndex(null)
+    })
     apiFetch(`/api/batter-game-story?${params.toString()}`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error('Game story unavailable')
@@ -411,8 +423,8 @@ export default function BetDetailDrawer({
       })
 
     return () => {
+      isActive = false
       controller.abort()
-      setActivePlateAppearanceIndex(null)
     }
   }, [bet])
 

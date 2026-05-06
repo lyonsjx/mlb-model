@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import BetDetailDrawer from '../components/BetDetailDrawer'
 import EmptyState from '../components/EmptyState'
@@ -458,7 +458,8 @@ export default function PerformancePage({ performance }: { performance: Performa
     ? betDetails
     : betDetails.filter((bet) => (bet.game_date || bet.bet_date) === auditDate)
   const auditPageCount = Math.max(1, Math.ceil(filteredAuditRows.length / AUDIT_PAGE_SIZE))
-  const auditRows = filteredAuditRows.slice((auditPage - 1) * AUDIT_PAGE_SIZE, auditPage * AUDIT_PAGE_SIZE)
+  const currentAuditPage = Math.min(auditPage, auditPageCount)
+  const auditRows = filteredAuditRows.slice((currentAuditPage - 1) * AUDIT_PAGE_SIZE, currentAuditPage * AUDIT_PAGE_SIZE)
   const record = useMemo(() => recordFromBets(betDetails), [betDetails])
   const latestDay = useMemo(() => buildDailyPerformance(performance?.by_day ?? [], betDetails).at(-1), [betDetails, performance?.by_day])
   const strategyMeta = useMemo(
@@ -466,9 +467,10 @@ export default function PerformancePage({ performance }: { performance: Performa
     [betDetails, performance?.clv_by_strategy],
   )
 
-  useEffect(() => {
+  function selectAuditDate(value: string) {
+    setAuditDate(value)
     setAuditPage(1)
-  }, [auditDate, performance?.bet_details])
+  }
 
   return (
     <>
@@ -518,7 +520,7 @@ export default function PerformancePage({ performance }: { performance: Performa
           <div className="audit-controls">
             <label className="filter-control compact-filter-control">
               <span>Date</span>
-              <select value={auditDate} onChange={(event) => setAuditDate(event.target.value)}>
+              <select value={auditDate} onChange={(event) => selectAuditDate(event.target.value)}>
                 <option value="All">All dates</option>
                 {dateOptions.map((date) => (
                   <option key={date} value={date}>
@@ -558,23 +560,23 @@ export default function PerformancePage({ performance }: { performance: Performa
 
             <div className="pagination-row">
               <span>
-                Showing {(auditPage - 1) * AUDIT_PAGE_SIZE + 1}-{Math.min(auditPage * AUDIT_PAGE_SIZE, filteredAuditRows.length)} of {filteredAuditRows.length}
+                Showing {(currentAuditPage - 1) * AUDIT_PAGE_SIZE + 1}-{Math.min(currentAuditPage * AUDIT_PAGE_SIZE, filteredAuditRows.length)} of {filteredAuditRows.length}
               </span>
               <div className="button-row">
                 <button
                   className="secondary-button compact-button"
                   onClick={() => setAuditPage((current) => Math.max(1, current - 1))}
-                  disabled={auditPage <= 1}
+                  disabled={currentAuditPage <= 1}
                   type="button"
                 >
                   <ChevronLeft size={15} />
                   Prev
                 </button>
-                <span className="status-badge">{auditPage} / {auditPageCount}</span>
+                <span className="status-badge">{currentAuditPage} / {auditPageCount}</span>
                 <button
                   className="secondary-button compact-button"
                   onClick={() => setAuditPage((current) => Math.min(auditPageCount, current + 1))}
-                  disabled={auditPage >= auditPageCount}
+                  disabled={currentAuditPage >= auditPageCount}
                   type="button"
                 >
                   Next

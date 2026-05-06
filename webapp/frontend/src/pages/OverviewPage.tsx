@@ -37,6 +37,8 @@ type ScheduleGame = LineupCoverageRow & {
   matchup?: string
 }
 
+const EMPTY_LINEUP_ROWS: LineupCoverageRow[] = []
+
 function numericValue(value?: number | string | null) {
   if (value === null || value === undefined || value === '') return null
   const parsed = Number(value)
@@ -285,10 +287,11 @@ export default function OverviewPage({
   opportunityPicks: PickRow[]
 }) {
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
+  const lineupRows = lineupCoverage?.rows ?? EMPTY_LINEUP_ROWS
 
   const scheduleGames = useMemo<ScheduleGame[]>(() => {
-    if (lineupCoverage?.rows?.length) {
-      return [...lineupCoverage.rows].sort((a, b) => gameHour(a) - gameHour(b))
+    if (lineupRows.length) {
+      return [...lineupRows].sort((a, b) => gameHour(a) - gameHour(b))
     }
 
     return overview.games_summary
@@ -304,7 +307,7 @@ export default function OverviewPage({
         }
       })
       .sort((a, b) => gameHour(a) - gameHour(b))
-  }, [lineupCoverage?.rows, overview.games_summary])
+  }, [lineupRows, overview.games_summary])
 
   const gamesByWindow = useMemo(() => {
     return scheduleGames.reduce<Record<string, ScheduleGame[]>>((groups, game) => {
