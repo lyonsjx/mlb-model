@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Activity, BarChart3, CircleDollarSign, Gauge, RefreshCw, Save, TrendingDown, TrendingUp, WalletCards } from 'lucide-react'
 import MetricCard from '../components/MetricCard'
 import { apiFetch } from '../lib/api'
@@ -232,6 +232,7 @@ function buildStakeBuckets(bets: BetLogRow[]) {
 }
 
 function BankrollCurveChart({ rows, startingBankroll }: { rows: BankrollPoint[]; startingBankroll: number }) {
+  const [activePoint, setActivePoint] = useState<(BankrollPoint & { x: number; y: number }) | null>(null)
   if (!rows.length) return <span className="chart-empty">Settle bets to build a bankroll curve</span>
   const width = 1000
   const height = 252
@@ -253,9 +254,24 @@ function BankrollCurveChart({ rows, startingBankroll }: { rows: BankrollPoint[];
   const baselineY = yFor(startingBankroll)
   const gridTicks = [0, 0.33, 0.66, 1].map((tick) => maxY - (maxY - minY) * tick)
   const lastPoint = points.at(-1)
+  const tooltipClassName = activePoint
+    ? [
+        'bankroll-chart-tooltip',
+        'bankroll-curve-tooltip',
+        activePoint.x < 140 ? 'is-left' : '',
+        activePoint.x > width - 140 ? 'is-right' : '',
+        activePoint.y < 95 ? 'is-below' : '',
+      ].filter(Boolean).join(' ')
+    : ''
+  const tooltipStyle = activePoint
+    ? ({
+        '--tooltip-left': `${(activePoint.x / width) * 100}%`,
+        '--tooltip-top': `${(activePoint.y / height) * 100}%`,
+      } as CSSProperties)
+    : undefined
 
   return (
-    <div className="bankroll-chart-shell is-large">
+    <div className="bankroll-chart-shell is-large" onMouseLeave={() => setActivePoint(null)}>
       <svg className="bankroll-curve-svg" role="img" viewBox={`0 0 ${width} ${height}`}>
         <title>Bankroll curve from {rows[0].date} to {rows.at(-1)?.date}</title>
         <defs>
@@ -284,9 +300,18 @@ function BankrollCurveChart({ rows, startingBankroll }: { rows: BankrollPoint[];
         <polyline className="bankroll-curve-line" points={linePoints} />
         {points.map((point) => (
           <g key={point.date}>
-            <circle className="bankroll-curve-dot" cx={point.x} cy={point.y} r="4.5">
-              <title>{point.date}: {formatCurrency(point.bankroll)} account value, {formatCurrency(point.dailyProfit)} daily cash flow</title>
-            </circle>
+            <circle
+              aria-label={`${point.date}: ${formatCurrency(point.bankroll)} bankroll`}
+              className="bankroll-curve-hit-target"
+              cx={point.x}
+              cy={point.y}
+              onBlur={() => setActivePoint(null)}
+              onFocus={() => setActivePoint(point)}
+              onMouseEnter={() => setActivePoint(point)}
+              r="15"
+              tabIndex={0}
+            />
+            <circle className={activePoint?.date === point.date ? 'bankroll-curve-dot is-active' : 'bankroll-curve-dot'} cx={point.x} cy={point.y} r="4.5" />
             <text className="bankroll-curve-label" x={point.x} y={height - 13} textAnchor="middle">{point.shortDate}</text>
           </g>
         ))}
@@ -299,6 +324,15 @@ function BankrollCurveChart({ rows, startingBankroll }: { rows: BankrollPoint[];
           </g>
         ) : null}
       </svg>
+      {activePoint ? (
+        <div className={tooltipClassName} role="status" style={tooltipStyle}>
+          <span>{activePoint.date}</span>
+          <div><small>Account Value</small><strong>{formatCurrency(activePoint.bankroll)}</strong></div>
+          <div><small>Daily Cash Flow</small><strong className={`is-${toneForValue(activePoint.dailyProfit)}`}>{formatCurrency(activePoint.dailyProfit)}</strong></div>
+          <div><small>Drawdown</small><strong>{formatCurrency(activePoint.drawdown)} ({formatPercent(activePoint.drawdownPct)})</strong></div>
+          <div><small>Settled</small><strong>{activePoint.wins}-{activePoint.losses} ({activePoint.settledBets})</strong></div>
+        </div>
+      ) : null}
     </div>
   )
 }

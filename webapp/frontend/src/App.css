@@ -2123,6 +2123,7 @@ h3 {
 }
 
 .bankroll-chart-shell.is-large {
+  position: relative;
   border-color: rgba(185, 200, 220, 0.92);
   background:
     linear-gradient(180deg, #ffffff 0%, #f8fbff 100%),
@@ -2178,18 +2179,41 @@ h3 {
   fill: #ffffff;
   stroke: var(--bankroll-primary);
   stroke-width: 2.5;
+  pointer-events: none;
+  transition:
+    r 0.14s ease,
+    stroke-width 0.14s ease;
+}
+
+.bankroll-curve-dot.is-active {
+  r: 6;
+  stroke-width: 3;
+}
+
+.bankroll-curve-hit-target {
+  fill: transparent;
+  outline: none;
+  cursor: crosshair;
+  pointer-events: all;
+}
+
+.bankroll-curve-hit-target:focus-visible + .bankroll-curve-dot {
+  r: 6;
+  stroke-width: 3;
 }
 
 .bankroll-curve-current-ring {
   fill: rgba(0, 159, 127, 0.1);
   stroke: rgba(0, 159, 127, 0.36);
   stroke-width: 2;
+  pointer-events: none;
 }
 
 .bankroll-curve-current-label {
   fill: var(--bankroll-ink);
   font-size: 13px;
   font-weight: 860;
+  pointer-events: none;
 }
 
 .bankroll-curve-label {
@@ -2238,6 +2262,35 @@ h3 {
   color: var(--text-strong);
   font-size: 0.88rem;
   font-variant-numeric: tabular-nums;
+}
+
+.bankroll-curve-tooltip {
+  position: absolute;
+  z-index: 8;
+  left: var(--tooltip-left);
+  top: var(--tooltip-top);
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 14px));
+}
+
+.bankroll-curve-tooltip.is-left {
+  transform: translate(-12px, calc(-100% - 14px));
+}
+
+.bankroll-curve-tooltip.is-right {
+  transform: translate(calc(-100% + 12px), calc(-100% - 14px));
+}
+
+.bankroll-curve-tooltip.is-below {
+  transform: translate(-50%, 16px);
+}
+
+.bankroll-curve-tooltip.is-left.is-below {
+  transform: translate(-12px, 16px);
+}
+
+.bankroll-curve-tooltip.is-right.is-below {
+  transform: translate(calc(-100% + 12px), 16px);
 }
 
 .bankroll-cashflow-chart,
