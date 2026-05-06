@@ -3519,6 +3519,35 @@ def select_existing_columns(df: pd.DataFrame, columns: list[str]) -> pd.DataFram
     return df[[column for column in columns if column in df.columns]].copy()
 
 
+def savant_percentage_rate(
+    df: pd.DataFrame,
+    source_columns: list[str],
+    numerator_column: str | None = None,
+    denominator_column: str | None = None,
+) -> pd.Series:
+    """
+    Returns a decimal rate from Savant percentage columns.
+
+    Savant exposes both Barrel % and Barrel/PA in nearby columns. The drawer
+    wants batted-ball Barrel %, so callers should pass only BBE-based columns
+    or a barrels / batted-ball denominator fallback.
+    """
+    result = pd.Series(pd.NA, index=df.index, dtype="Float64")
+    for column in source_columns:
+        if column not in df.columns:
+            continue
+        values = pd.to_numeric(df[column], errors="coerce") / 100
+        result = result.combine_first(values)
+
+    if numerator_column and denominator_column and {numerator_column, denominator_column}.issubset(df.columns):
+        numerator = pd.to_numeric(df[numerator_column], errors="coerce")
+        denominator = pd.to_numeric(df[denominator_column], errors="coerce")
+        fallback = numerator.where(denominator > 0) / denominator.where(denominator > 0)
+        result = result.combine_first(fallback)
+
+    return result
+
+
 @lru_cache(maxsize=4)
 def fetch_savant_batter_season_evidence(season_year: int) -> pd.DataFrame:
     try:
@@ -3566,14 +3595,21 @@ def fetch_savant_batter_season_evidence(season_year: int) -> pd.DataFrame:
             "last_name, first_name": "savant_batter_name",
             "avg_hit_speed": "batter_season_avg_exit_velocity_before",
             "avg_hit_angle": "batter_season_avg_launch_angle_before",
-            "ev95percent": "batter_season_hard_hit_rate_before",
-            "brl_percent": "batter_season_barrel_rate_before",
         }
     )
     contact["batter_id"] = contact["batter_id"].apply(normalized_int_key)
-    for percent_column in ["batter_season_hard_hit_rate_before", "batter_season_barrel_rate_before"]:
-        if percent_column in contact.columns:
-            contact[percent_column] = pd.to_numeric(contact[percent_column], errors="coerce") / 100
+    contact["batter_season_hard_hit_rate_before"] = savant_percentage_rate(
+        contact_df,
+        ["hard_hit_percent", "ev95percent"],
+        "ev95plus",
+        "attempts",
+    )
+    contact["batter_season_barrel_rate_before"] = savant_percentage_rate(
+        contact_df,
+        ["barrel_batted_rate", "brl_percent"],
+        "barrels",
+        "attempts",
+    )
     contact = select_existing_columns(
         contact,
         [
@@ -3641,17 +3677,21 @@ def fetch_savant_pitcher_season_evidence(season_year: int) -> pd.DataFrame:
             "last_name, first_name": "savant_pitcher_name",
             "avg_hit_speed": "opp_pitcher_season_avg_exit_velocity_allowed_before",
             "avg_hit_angle": "opp_pitcher_season_avg_launch_angle_allowed_before",
-            "ev95percent": "opp_pitcher_season_hard_hit_rate_allowed_before",
-            "brl_percent": "opp_pitcher_season_barrel_rate_allowed_before",
         }
     )
     contact["pitcher_id"] = contact["pitcher_id"].apply(normalized_int_key)
-    for percent_column in [
-        "opp_pitcher_season_hard_hit_rate_allowed_before",
-        "opp_pitcher_season_barrel_rate_allowed_before",
-    ]:
-        if percent_column in contact.columns:
-            contact[percent_column] = pd.to_numeric(contact[percent_column], errors="coerce") / 100
+    contact["opp_pitcher_season_hard_hit_rate_allowed_before"] = savant_percentage_rate(
+        contact_df,
+        ["hard_hit_percent", "ev95percent"],
+        "ev95plus",
+        "attempts",
+    )
+    contact["opp_pitcher_season_barrel_rate_allowed_before"] = savant_percentage_rate(
+        contact_df,
+        ["barrel_batted_rate", "brl_percent"],
+        "barrels",
+        "attempts",
+    )
     contact = select_existing_columns(
         contact,
         [
@@ -3715,6 +3755,7 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     bb_type,
                     launch_speed,
                     launch_angle,
+                    launch_speed_angle,
                     description,
                     zone
                 FROM raw_statcast
@@ -3767,7 +3808,7 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     AVG(estimated_slg_using_speedangle) AS batter_season_xslg_before,
                     AVG(estimated_woba_using_speedangle) AS batter_season_xwoba_before,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS batter_season_hard_hit_rate_before,
-                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS batter_season_barrel_rate_before,
+                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS batter_season_barrel_rate_before,
                     AVG(launch_speed) AS batter_season_avg_exit_velocity_before,
                     AVG(launch_angle) AS batter_season_avg_launch_angle_before
                 FROM pa
@@ -3862,7 +3903,8 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     estimated_woba_using_speedangle,
                     bb_type,
                     launch_speed,
-                    launch_angle
+                    launch_angle,
+                    launch_speed_angle
                 FROM raw_statcast
                 WHERE game_type = 'R'
                   AND game_year = :season_year
@@ -3880,7 +3922,7 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     AVG(estimated_slg_using_speedangle) AS game_xslg_allowed,
                     AVG(estimated_woba_using_speedangle) AS game_xwoba_allowed,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS game_hard_hit_rate_allowed,
-                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS game_barrel_rate_allowed
+                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS game_barrel_rate_allowed
                 FROM pa
                 GROUP BY pitcher_id, game_date, game_pk
             ),
@@ -3904,7 +3946,7 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     AVG(estimated_slg_using_speedangle) AS opp_pitcher_season_xslg_allowed_before,
                     AVG(estimated_woba_using_speedangle) AS opp_pitcher_season_xwoba_allowed_before,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS opp_pitcher_season_hard_hit_rate_allowed_before,
-                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS opp_pitcher_season_barrel_rate_allowed_before,
+                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS opp_pitcher_season_barrel_rate_allowed_before,
                     AVG(launch_speed) AS opp_pitcher_season_avg_exit_velocity_allowed_before,
                     AVG(launch_angle) AS opp_pitcher_season_avg_launch_angle_allowed_before
                 FROM pa
@@ -3929,7 +3971,7 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     AVG(estimated_slg_using_speedangle) AS pitcher_split_xslg_allowed_before,
                     AVG(estimated_woba_using_speedangle) AS pitcher_split_xwoba_allowed_before,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS pitcher_split_hard_hit_rate_allowed_before,
-                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS pitcher_split_barrel_rate_allowed_before
+                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS pitcher_split_barrel_rate_allowed_before
                 FROM pa
                 GROUP BY pitcher_id, batter_stand
             )
@@ -4061,7 +4103,8 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     estimated_slg_using_speedangle,
                     estimated_woba_using_speedangle,
                     launch_speed,
-                    launch_angle
+                    launch_angle,
+                    launch_speed_angle
                 FROM raw_statcast
                 WHERE game_type = 'R'
                   AND game_year = :season_year
@@ -4088,7 +4131,7 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     AVG(estimated_slg_using_speedangle) AS game_xslg_allowed,
                     AVG(estimated_woba_using_speedangle) AS game_xwoba_allowed,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS game_hard_hit_rate_allowed,
-                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS game_barrel_rate_allowed
+                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS game_barrel_rate_allowed
                 FROM pa
                 GROUP BY pitcher_key, game_date, game_pk
             ),
@@ -4112,7 +4155,7 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     AVG(estimated_slg_using_speedangle) AS opp_pitcher_season_xslg_allowed_before,
                     AVG(estimated_woba_using_speedangle) AS opp_pitcher_season_xwoba_allowed_before,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS opp_pitcher_season_hard_hit_rate_allowed_before,
-                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS opp_pitcher_season_barrel_rate_allowed_before,
+                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS opp_pitcher_season_barrel_rate_allowed_before,
                     AVG(launch_speed) AS opp_pitcher_season_avg_exit_velocity_allowed_before,
                     AVG(launch_angle) AS opp_pitcher_season_avg_launch_angle_allowed_before
                 FROM pa
@@ -4137,7 +4180,7 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                     AVG(estimated_slg_using_speedangle) AS pitcher_split_xslg_allowed_before,
                     AVG(estimated_woba_using_speedangle) AS pitcher_split_xwoba_allowed_before,
                     CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS pitcher_split_hard_hit_rate_allowed_before,
-                    CASE WHEN COUNT(launch_speed) > 0 THEN SUM(CASE WHEN launch_speed >= 98 AND launch_angle BETWEEN 26 AND 30 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed) ELSE NULL END AS pitcher_split_barrel_rate_allowed_before
+                    CASE WHEN COUNT(launch_speed_angle) > 0 THEN SUM(CASE WHEN launch_speed_angle = 6 THEN 1 ELSE 0 END)::numeric / COUNT(launch_speed_angle) ELSE NULL END AS pitcher_split_barrel_rate_allowed_before
                 FROM pa
                 GROUP BY pitcher_key, batter_stand
             )

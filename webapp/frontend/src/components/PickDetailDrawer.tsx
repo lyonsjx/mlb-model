@@ -640,9 +640,9 @@ export default function PickDetailDrawer({
               context={metricContext(hitterSeasonHardHitRate, LeagueBenchmarks.hardHitRate, 'higher-good', 'rate')}
             />
             <MetricTile
-              label="Barrel"
+              label="Barrel %"
               value={formatRate(hitterSeasonBarrelRate)}
-              detail="season"
+              detail="season BBE"
               context={metricContext(hitterSeasonBarrelRate, LeagueBenchmarks.barrelRate, 'higher-good', 'rate')}
             />
             <MetricTile
@@ -698,7 +698,7 @@ export default function PickDetailDrawer({
               contextKind="rate"
             />
             <PitcherRow
-              label="Barrel allowed"
+              label="Barrel % allowed"
               season={pick.opp_pitcher_season_barrel_rate_allowed_before}
               recent={pick.opp_pitcher_last_3_games_barrel_rate_allowed}
               split={pick.pitcher_split_barrel_rate_allowed_before}
