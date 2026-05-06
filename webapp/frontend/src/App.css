@@ -1992,6 +1992,17 @@ h3 {
   font-weight: 720;
 }
 
+.bankroll-page {
+  --bankroll-ink: #182635;
+  --bankroll-primary: #243b53;
+  --bankroll-primary-soft: #edf2f7;
+  --bankroll-positive: #2f6f73;
+  --bankroll-danger: #9e3b3b;
+  --bankroll-warning: #8f6b2d;
+  --bankroll-muted: #718096;
+  --bankroll-track: #edf2f7;
+}
+
 .bankroll-command-grid,
 .bankroll-analytics-grid,
 .bankroll-lower-grid {
@@ -2039,26 +2050,38 @@ h3 {
 
 .bankroll-metric-grid .metric-icon {
   background: #f1f5f9;
-  color: #344054;
+  color: var(--bankroll-primary);
 }
 
 .bankroll-metric-grid .metric-green .metric-icon {
-  background: #edf7f2;
-  color: #087443;
+  background: #edf5f4;
+  color: var(--bankroll-positive);
 }
 
 .bankroll-metric-grid .metric-amber .metric-icon {
-  background: #fff7e6;
-  color: #935f05;
+  background: #f6f2e8;
+  color: var(--bankroll-warning);
 }
 
 .bankroll-metric-grid .metric-red .metric-icon {
-  background: #fff1f0;
-  color: #b42318;
+  background: #f7eeee;
+  color: var(--bankroll-danger);
+}
+
+.bankroll-page .status-badge.ok {
+  border-color: rgba(47, 111, 115, 0.22);
+  background: rgba(47, 111, 115, 0.08);
+  color: var(--bankroll-positive);
+}
+
+.bankroll-page .status-badge.danger {
+  border-color: rgba(158, 59, 59, 0.24);
+  background: rgba(158, 59, 59, 0.08);
+  color: var(--bankroll-danger);
 }
 
 .bankroll-risk-panel .panel-header svg {
-  color: #344054;
+  color: var(--bankroll-primary);
 }
 
 .bankroll-chart-shell {
@@ -2117,6 +2140,143 @@ h3 {
   font-variant-numeric: tabular-nums;
 }
 
+.bankroll-cashflow-chart,
+.bankroll-exposure-list {
+  display: grid;
+  gap: 10px;
+  min-height: 228px;
+  border: 1px solid rgba(226, 232, 240, 0.92);
+  border-radius: var(--radius-sm);
+  background:
+    linear-gradient(180deg, #ffffff 0%, #fbfcfe 100%),
+    #ffffff;
+  padding: 14px;
+}
+
+.bankroll-cashflow-chart {
+  align-content: center;
+}
+
+.bankroll-cashflow-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) 86px;
+  gap: 11px;
+  align-items: center;
+}
+
+.bankroll-cashflow-date,
+.bankroll-cashflow-row strong,
+.bankroll-exposure-value strong,
+.bankroll-exposure-value span {
+  font-variant-numeric: tabular-nums;
+}
+
+.bankroll-cashflow-date {
+  color: var(--bankroll-muted);
+  font-size: 0.76rem;
+  font-weight: 780;
+}
+
+.bankroll-cashflow-row strong {
+  color: var(--text-strong);
+  font-size: 0.82rem;
+  text-align: right;
+}
+
+.bankroll-cashflow-row.is-positive strong {
+  color: var(--bankroll-positive);
+}
+
+.bankroll-cashflow-row.is-negative strong {
+  color: var(--bankroll-danger);
+}
+
+.bankroll-cashflow-track {
+  position: relative;
+  height: 18px;
+  overflow: hidden;
+  border-radius: 999px;
+  background:
+    linear-gradient(90deg, rgba(113, 128, 150, 0.06), rgba(113, 128, 150, 0.1) 50%, rgba(113, 128, 150, 0.06)),
+    #f8fafc;
+}
+
+.bankroll-cashflow-zero {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 50%;
+  width: 1px;
+  background: rgba(113, 128, 150, 0.35);
+}
+
+.bankroll-cashflow-bar {
+  position: absolute;
+  top: 5px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.bankroll-cashflow-row.is-positive .bankroll-cashflow-bar {
+  left: 50%;
+  background: var(--bankroll-positive);
+}
+
+.bankroll-cashflow-row.is-negative .bankroll-cashflow-bar {
+  right: 50%;
+  background: var(--bankroll-danger);
+}
+
+.bankroll-exposure-list {
+  align-content: center;
+}
+
+.bankroll-exposure-row {
+  display: grid;
+  grid-template-columns: minmax(92px, 0.36fr) minmax(0, 1fr) minmax(82px, auto);
+  gap: 12px;
+  align-items: center;
+}
+
+.bankroll-exposure-label strong,
+.bankroll-exposure-value strong {
+  display: block;
+  color: var(--text-strong);
+  font-size: 0.8rem;
+}
+
+.bankroll-exposure-label span,
+.bankroll-exposure-value span {
+  display: block;
+  margin-top: 2px;
+  color: var(--bankroll-muted);
+  font-size: 0.7rem;
+  font-weight: 720;
+}
+
+.bankroll-exposure-track {
+  position: relative;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bankroll-track);
+}
+
+.bankroll-exposure-track span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--bankroll-primary);
+}
+
+.bankroll-exposure-row.is-concentrated .bankroll-exposure-track span {
+  background: var(--bankroll-warning);
+}
+
+.bankroll-exposure-value {
+  text-align: right;
+}
+
 .bankroll-stack-meter {
   display: grid;
   gap: 8px;
@@ -2156,19 +2316,19 @@ h3 {
 }
 
 .bankroll-stack-fill.is-reserve {
-  background: #dcebe4;
+  background: rgba(47, 111, 115, 0.16);
 }
 
 .bankroll-stack-fill.is-exposure.is-ok {
-  background: #d7dee8;
+  background: rgba(36, 59, 83, 0.22);
 }
 
 .bankroll-stack-fill.is-exposure.is-warn {
-  background: #d8b45e;
+  background: var(--bankroll-warning);
 }
 
 .bankroll-stack-fill.is-exposure.is-danger {
-  background: #bf3b32;
+  background: var(--bankroll-danger);
 }
 
 .bankroll-risk-grid,
@@ -2214,15 +2374,15 @@ h3 {
 }
 
 .bankroll-risk-tile strong.is-ok {
-  color: var(--green);
+  color: var(--bankroll-positive);
 }
 
 .bankroll-risk-tile strong.is-warn {
-  color: var(--amber);
+  color: var(--bankroll-warning);
 }
 
 .bankroll-risk-tile strong.is-danger {
-  color: var(--red);
+  color: var(--bankroll-danger);
 }
 
 .bankroll-risk-tile small,
@@ -2251,15 +2411,15 @@ h3 {
 }
 
 .bankroll-meter-fill.is-ok {
-  background: #087443;
+  background: var(--bankroll-positive);
 }
 
 .bankroll-meter-fill.is-warn {
-  background: #a9760a;
+  background: var(--bankroll-warning);
 }
 
 .bankroll-meter-fill.is-danger {
-  background: #b42318;
+  background: var(--bankroll-danger);
 }
 
 .bankroll-stake-ladder {
@@ -2285,13 +2445,15 @@ h3 {
 }
 
 .bankroll-ledger-grid strong.is-good,
-.bankroll-chart-tooltip strong.is-good {
-  color: var(--green);
+.bankroll-chart-tooltip strong.is-good,
+.bankroll-page .table-number.is-good {
+  color: var(--bankroll-positive);
 }
 
 .bankroll-ledger-grid strong.is-bad,
-.bankroll-chart-tooltip strong.is-bad {
-  color: var(--red);
+.bankroll-chart-tooltip strong.is-bad,
+.bankroll-page .table-number.is-bad {
+  color: var(--bankroll-danger);
 }
 
 .bankroll-bucket-list {
@@ -2346,15 +2508,15 @@ h3 {
 }
 
 .bankroll-bucket-meter span.is-standard {
-  background: #155eef;
+  background: var(--bankroll-primary);
 }
 
 .bankroll-bucket-meter span.is-strong {
-  background: #087443;
+  background: var(--bankroll-positive);
 }
 
 .bankroll-bucket-meter span.is-max {
-  background: #b54708;
+  background: var(--bankroll-warning);
 }
 
 .performance-rank-list,
@@ -6289,6 +6451,23 @@ input[type='range']::-moz-range-thumb {
   .bankroll-bucket-row {
     grid-template-columns: 1fr;
     gap: 6px;
+  }
+
+  .bankroll-cashflow-chart,
+  .bankroll-exposure-list {
+    min-height: 0;
+    padding: 11px;
+  }
+
+  .bankroll-cashflow-row,
+  .bankroll-exposure-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .bankroll-cashflow-row strong,
+  .bankroll-exposure-value {
+    text-align: left;
   }
 
   .performance-kpi-strip,

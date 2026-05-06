@@ -3,10 +3,6 @@ import { Activity, BarChart3, CircleDollarSign, Gauge, RefreshCw, Save, Trending
 import {
   Area,
   AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -249,8 +245,6 @@ function buildStakeBuckets(bets: BetLogRow[]) {
 }
 
 type CurveTooltipPayload = Array<{ payload?: BankrollPoint }>
-type CashFlowTooltipPayload = Array<{ payload?: BankrollPoint }>
-type ExposureTooltipPayload = Array<{ payload?: ExposureRow }>
 
 function BankrollCurveTooltip({ active, payload }: { active?: boolean; payload?: CurveTooltipPayload }) {
   if (!active || !payload?.length) return null
@@ -274,27 +268,26 @@ function BankrollCurveChart({ rows, startingBankroll }: { rows: BankrollPoint[];
   return (
     <div className="bankroll-chart-shell is-large">
       <ResponsiveContainer width="100%" height={318}>
-        <AreaChart data={rows} margin={{ top: 16, right: 18, bottom: 4, left: 0 }}>
+        <AreaChart data={rows} margin={{ top: 16, right: 10, bottom: 4, left: 10 }}>
           <defs>
             <linearGradient id="bankrollValueFill" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="#155EEF" stopOpacity={0.14} />
-              <stop offset="100%" stopColor="#155EEF" stopOpacity={0.015} />
+              <stop offset="0%" stopColor="#243B53" stopOpacity={0.12} />
+              <stop offset="100%" stopColor="#243B53" stopOpacity={0.015} />
             </linearGradient>
           </defs>
-          <CartesianGrid stroke="#edf2f7" vertical={false} />
           <XAxis dataKey="shortDate" tick={{ fontSize: 12, fill: '#667085', fontWeight: 700 }} tickLine={false} axisLine={false} minTickGap={20} />
-          <YAxis tick={{ fontSize: 12, fill: '#667085', fontWeight: 700 }} tickLine={false} axisLine={false} tickFormatter={(value) => compactCurrency(Number(value))} width={58} />
+          <YAxis hide domain={['dataMin - 55', 'dataMax + 55']} tickFormatter={(value) => compactCurrency(Number(value))} />
           <Tooltip content={<BankrollCurveTooltip />} cursor={{ stroke: '#98a2b3', strokeDasharray: '3 3' }} />
-          <ReferenceLine y={startingBankroll} stroke="#98a2b3" strokeDasharray="4 4" />
+          <ReferenceLine y={startingBankroll} stroke="#98a2b3" strokeDasharray="5 5" />
           <Area
             type="monotone"
             dataKey="bankroll"
             name="Bankroll"
-            stroke="#155EEF"
-            strokeWidth={3}
+            stroke="#243B53"
+            strokeWidth={3.5}
             fill="url(#bankrollValueFill)"
             dot={false}
-            activeDot={{ r: 5, fill: '#ffffff', stroke: '#155EEF', strokeWidth: 2 }}
+            activeDot={{ r: 5, fill: '#ffffff', stroke: '#243B53', strokeWidth: 2 }}
           />
         </AreaChart>
       </ResponsiveContainer>
@@ -302,54 +295,26 @@ function BankrollCurveChart({ rows, startingBankroll }: { rows: BankrollPoint[];
   )
 }
 
-function CashFlowTooltip({ active, payload }: { active?: boolean; payload?: CashFlowTooltipPayload }) {
-  if (!active || !payload?.length) return null
-  const point = payload[0]?.payload
-  if (!point) return null
-
-  return (
-    <div className="bankroll-chart-tooltip is-compact">
-      <span>{point.date}</span>
-      <div><small>Cash Flow</small><strong className={`is-${toneForValue(point.dailyProfit)}`}>{formatCurrency(point.dailyProfit)}</strong></div>
-      <div><small>Account Value</small><strong>{formatCurrency(point.bankroll)}</strong></div>
-    </div>
-  )
-}
-
 function DailyCashFlowChart({ rows }: { rows: BankrollPoint[] }) {
   if (!rows.length) return <span className="chart-empty">No settled cash flow yet</span>
+  const maxAbs = Math.max(1, ...rows.map((row) => Math.abs(row.dailyProfit)))
 
   return (
-    <div className="bankroll-chart-shell">
-      <ResponsiveContainer width="100%" height={228}>
-        <BarChart data={rows} margin={{ top: 8, right: 12, bottom: 2, left: -8 }}>
-          <CartesianGrid stroke="#edf2f7" vertical={false} />
-          <XAxis dataKey="shortDate" tick={{ fontSize: 11, fill: '#667085', fontWeight: 700 }} tickLine={false} axisLine={false} minTickGap={18} />
-          <YAxis tick={{ fontSize: 11, fill: '#667085', fontWeight: 700 }} tickLine={false} axisLine={false} tickFormatter={(value) => compactCurrency(Number(value))} />
-          <Tooltip content={<CashFlowTooltip />} cursor={{ fill: 'rgba(15, 23, 42, 0.04)' }} />
-          <ReferenceLine y={0} stroke="#cbd5e1" />
-          <Bar dataKey="dailyProfit" name="Daily cash flow" radius={[4, 4, 0, 0]}>
-            {rows.map((entry) => (
-              <Cell key={entry.date} fill={entry.dailyProfit >= 0 ? '#078669' : '#B42318'} />
-            ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-  )
-}
-
-function ExposureTooltip({ active, payload }: { active?: boolean; payload?: ExposureTooltipPayload }) {
-  if (!active || !payload?.length) return null
-  const row = payload[0]?.payload
-  if (!row) return null
-
-  return (
-    <div className="bankroll-chart-tooltip is-compact">
-      <span>{row.group}</span>
-      <div><small>Exposure</small><strong>{formatCurrency(row.exposure)}</strong></div>
-      <div><small>Share</small><strong>{formatPercent(row.pct)}</strong></div>
-      <div><small>Open Bets</small><strong>{row.openBets}</strong></div>
+    <div className="bankroll-cashflow-chart">
+      {rows.map((row) => {
+        const isPositive = row.dailyProfit >= 0
+        const barWidth = clamp((Math.abs(row.dailyProfit) / maxAbs) * 47, 3, 47)
+        return (
+          <div className={isPositive ? 'bankroll-cashflow-row is-positive' : 'bankroll-cashflow-row is-negative'} key={row.date}>
+            <span className="bankroll-cashflow-date">{row.shortDate}</span>
+            <div className="bankroll-cashflow-track" title={`${row.date}: ${formatCurrency(row.dailyProfit)}`}>
+              <span className="bankroll-cashflow-zero" />
+              <span className="bankroll-cashflow-bar" style={{ width: `${barWidth}%` }} />
+            </div>
+            <strong>{formatCurrency(row.dailyProfit)}</strong>
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -357,22 +322,25 @@ function ExposureTooltip({ active, payload }: { active?: boolean; payload?: Expo
 function ExposureByBookChart({ rows }: { rows: ExposureRow[] }) {
   const chartRows = rows.slice(0, 7)
   if (!chartRows.length) return <span className="chart-empty">No open exposure right now</span>
+  const maxExposure = Math.max(1, ...chartRows.map((row) => row.exposure))
 
   return (
-    <div className="bankroll-chart-shell">
-      <ResponsiveContainer width="100%" height={228}>
-        <BarChart data={chartRows} layout="vertical" margin={{ top: 8, right: 18, bottom: 2, left: 18 }}>
-          <CartesianGrid stroke="#edf2f7" horizontal={false} />
-          <XAxis type="number" tick={{ fontSize: 11, fill: '#667085', fontWeight: 700 }} tickLine={false} axisLine={false} tickFormatter={(value) => compactCurrency(Number(value))} />
-          <YAxis dataKey="group" type="category" tick={{ fontSize: 11, fill: '#667085', fontWeight: 700 }} tickLine={false} axisLine={false} width={86} />
-          <Tooltip content={<ExposureTooltip />} cursor={{ fill: 'rgba(15, 23, 42, 0.04)' }} />
-          <Bar dataKey="exposure" name="Open exposure" radius={[0, 4, 4, 0]}>
-            {chartRows.map((row) => (
-              <Cell key={row.group} fill={row.pct >= 35 ? '#B54708' : row.pct >= 20 ? '#344054' : '#667085'} />
-            ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
+    <div className="bankroll-exposure-list">
+      {chartRows.map((row) => (
+        <div className={row.pct >= 35 ? 'bankroll-exposure-row is-concentrated' : 'bankroll-exposure-row'} key={row.group}>
+          <div className="bankroll-exposure-label">
+            <strong>{row.group}</strong>
+            <span>{row.openBets} open</span>
+          </div>
+          <div className="bankroll-exposure-track" title={`${row.group}: ${formatCurrency(row.exposure)} (${formatPercent(row.pct)})`}>
+            <span style={{ width: `${clamp((row.exposure / maxExposure) * 100, 4, 100)}%` }} />
+          </div>
+          <div className="bankroll-exposure-value">
+            <strong>{formatCurrency(row.exposure)}</strong>
+            <span>{formatPercent(row.pct)}</span>
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
@@ -542,7 +510,7 @@ export default function BankrollPage({
   }
 
   return (
-    <>
+    <div className="bankroll-page">
       <section className="metric-grid bankroll-metric-grid">
         <MetricCard label="Current Bankroll" value={formatCurrency(settings.current_bankroll)} icon={<WalletCards size={22} />} tone="green" />
         <MetricCard label="Unit Size" value={formatCurrency(unitSize)} icon={<CircleDollarSign size={22} />} tone="neutral" />
@@ -855,6 +823,6 @@ export default function BankrollPage({
           </label>
         </div>
       </section>
-    </>
+    </div>
   )
 }
