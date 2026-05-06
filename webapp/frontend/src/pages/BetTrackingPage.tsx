@@ -144,6 +144,18 @@ function pickKey(pick: PickRow) {
   )
 }
 
+function pickBetCandidateIdentity(pick: PickRow) {
+  return betMatchIdentity({
+    gameDate: pick.game_date,
+    batterId: pick.batter_id,
+    batterName: pick.batter_name,
+    team: pick.team,
+    opponent: pick.opponent,
+    market: pick.market,
+    line: pick.line,
+  })
+}
+
 function pickRefreshIdentity(pick: PickRow) {
   return [
     normalizeIdentityText(pick.game_date),
@@ -154,6 +166,36 @@ function pickRefreshIdentity(pick: PickRow) {
     normalizeIdentityText(pick.market ?? 'over_hits', { lower: true }),
     normalizeIdentityNumber(pick.line, 0.5),
   ].join('|')
+}
+
+function pickTierPriority(pick: PickRow) {
+  if (pick.recommendation_tier === 'Recommended') return 3
+  if (pick.recommendation_tier === 'Watchlist') return 2
+  if (pick.recommendation_tier === 'Radar') return 1
+  return 0
+}
+
+function pickCandidateScore(pick: PickRow) {
+  return (
+    pickTierPriority(pick) * 1_000_000 +
+    safeNumber(pick.model_edge_pct, -999) * 1_000 +
+    safeNumber(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct, 0) * 10 +
+    safeNumber(pick.american_odds, 0)
+  )
+}
+
+function dedupePickCandidates(picks: PickRow[]) {
+  const byCandidate = new Map<string, PickRow>()
+
+  picks.forEach((pick) => {
+    const key = pickBetCandidateIdentity(pick)
+    const existingPick = byCandidate.get(key)
+    if (!existingPick || pickCandidateScore(pick) > pickCandidateScore(existingPick)) {
+      byCandidate.set(key, pick)
+    }
+  })
+
+  return Array.from(byCandidate.values())
 }
 
 function strategyLabel(value?: string | null) {
@@ -296,40 +338,23 @@ export default function BetTrackingPage({
     [betRows],
   )
 
-  const visiblePicks = useMemo(
+  const unloggedPickRows = useMemo(
     () =>
-      picks.filter(
-        (pick) =>
-          !loggedBetKeys.has(
-            betMatchIdentity({
-              gameDate: pick.game_date,
-              batterId: pick.batter_id,
-              batterName: pick.batter_name,
-              team: pick.team,
-              opponent: pick.opponent,
-              market: pick.market,
-              line: pick.line,
-            }),
-          ),
-      ),
+      picks.filter((pick) => !loggedBetKeys.has(pickBetCandidateIdentity(pick))),
+    [loggedBetKeys, picks],
+  )
+  const visiblePicks = useMemo(
+    () => dedupePickCandidates(unloggedPickRows),
+    [unloggedPickRows],
+  )
+  const loggedPickRows = useMemo(
+    () =>
+      picks.filter((pick) => loggedBetKeys.has(pickBetCandidateIdentity(pick))),
     [loggedBetKeys, picks],
   )
   const loggedPicks = useMemo(
-    () =>
-      picks.filter((pick) =>
-        loggedBetKeys.has(
-          betMatchIdentity({
-            gameDate: pick.game_date,
-            batterId: pick.batter_id,
-            batterName: pick.batter_name,
-            team: pick.team,
-            opponent: pick.opponent,
-            market: pick.market,
-            line: pick.line,
-          }),
-        ),
-      ),
-    [loggedBetKeys, picks],
+    () => dedupePickCandidates(loggedPickRows),
+    [loggedPickRows],
   )
 
   const sortedPicks = useMemo(
@@ -354,7 +379,7 @@ export default function BetTrackingPage({
     setSelectedPick(latestPick ?? null)
   }, [picks, selectedPick])
 
-  const hiddenLoggedPickCount = picks.length - visiblePicks.length
+  const hiddenLoggedPickCount = loggedPicks.length
   const watchlistPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Watchlist').length
   const radarPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Radar').length
   const selectedDeleteCount = deleteIndexes.length

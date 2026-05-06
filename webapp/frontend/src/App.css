@@ -3124,6 +3124,92 @@ h3 {
   width: 28px;
 }
 
+.desktop-pick-table {
+  overflow-x: hidden;
+}
+
+.desktop-pick-table table {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.desktop-pick-table th,
+.desktop-pick-table td {
+  overflow: hidden;
+  padding-left: 9px;
+  padding-right: 9px;
+  text-overflow: ellipsis;
+}
+
+.desktop-pick-table th:nth-child(1),
+.desktop-pick-table td:nth-child(1) {
+  width: 4%;
+}
+
+.desktop-pick-table th:nth-child(2),
+.desktop-pick-table td:nth-child(2) {
+  width: 18%;
+}
+
+.desktop-pick-table th:nth-child(3),
+.desktop-pick-table td:nth-child(3) {
+  width: 8%;
+}
+
+.desktop-pick-table th:nth-child(4),
+.desktop-pick-table td:nth-child(4) {
+  width: 9%;
+}
+
+.desktop-pick-table th:nth-child(5),
+.desktop-pick-table td:nth-child(5) {
+  width: 9%;
+}
+
+.desktop-pick-table th:nth-child(6),
+.desktop-pick-table td:nth-child(6) {
+  width: 8%;
+}
+
+.desktop-pick-table th:nth-child(7),
+.desktop-pick-table td:nth-child(7) {
+  width: 6%;
+}
+
+.desktop-pick-table th:nth-child(8),
+.desktop-pick-table td:nth-child(8) {
+  width: 13%;
+}
+
+.desktop-pick-table th:nth-child(9),
+.desktop-pick-table td:nth-child(9) {
+  width: 9%;
+}
+
+.desktop-pick-table th:nth-child(10),
+.desktop-pick-table td:nth-child(10) {
+  width: 12%;
+}
+
+.desktop-pick-table th:nth-child(11),
+.desktop-pick-table td:nth-child(11) {
+  width: 4%;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+
+.desktop-pick-table .player-identity,
+.desktop-pick-table .status-badge,
+.desktop-pick-table .pill {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.desktop-pick-table .row-action-button {
+  min-width: 30px;
+  width: 30px;
+}
+
 .pick-card {
   border-radius: var(--radius);
   padding: 15px;
