@@ -2760,7 +2760,7 @@ h3 {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
   min-width: 0;
-  min-height: 104px;
+  min-height: 98px;
   padding: 12px;
 }
 
@@ -2796,7 +2796,7 @@ h3 {
   font-size: 0.7rem;
   font-style: normal;
   font-weight: 850;
-  gap: 7px;
+  gap: 6px;
   line-height: 1.2;
   margin-top: 9px;
 }
@@ -2813,19 +2813,18 @@ h3 {
   font-size: 0.7rem;
   font-weight: 900;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .metric-context-copy small {
-  color: inherit;
+  color: var(--text-muted);
   font-size: 0.66rem;
   font-weight: 760;
   margin: 0;
-  opacity: 0.78;
-  overflow: hidden;
   text-align: right;
   text-transform: none;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -2860,11 +2859,10 @@ h3 {
 }
 
 .metric-benchmark-meter {
-  background:
-    linear-gradient(90deg, #fee4e2 0%, #f2f4f7 43%, #f2f4f7 57%, #dcfae6 100%);
-  border: 1px solid #e4e7ec;
+  background: #edf2f7;
+  border: 1px solid #dbe5ef;
   border-radius: 999px;
-  height: 10px;
+  height: 8px;
   position: relative;
 }
 
@@ -2884,12 +2882,12 @@ h3 {
   background: currentColor;
   border: 2px solid #ffffff;
   border-radius: 999px;
-  box-shadow: 0 1px 4px rgba(16, 24, 40, 0.25);
-  height: 13px;
+  box-shadow: 0 1px 5px rgba(16, 24, 40, 0.26);
+  height: 12px;
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 13px;
+  width: 12px;
   z-index: 2;
 }
 
@@ -2926,9 +2924,9 @@ h3 {
   align-items: center;
   background: #ffffff;
   display: grid;
-  gap: 7px;
-  grid-template-columns: minmax(0, 1.18fr) repeat(3, minmax(0, 0.7fr));
-  min-height: 43px;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1.25fr) repeat(3, minmax(0, 0.72fr));
+  min-height: 52px;
   padding: 0 12px;
 }
 
@@ -2959,13 +2957,13 @@ h3 {
 .pitcher-context-cell {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   line-height: 1.15;
 }
 
 .pitcher-context-cell b {
   color: var(--text-strong);
-  font-size: 0.84rem;
+  font-size: 0.9rem;
   font-weight: 850;
 }
 
@@ -2979,7 +2977,7 @@ h3 {
   background: #eef2f6;
   border-radius: 999px;
   display: block;
-  height: 6px;
+  height: 7px;
   position: relative;
   width: 100%;
 }
@@ -2991,8 +2989,8 @@ h3 {
 }
 
 .pitcher-mini-meter .metric-player-dot {
-  height: 9px;
-  width: 9px;
+  height: 10px;
+  width: 10px;
 }
 
 .pick-evidence-bar-row {

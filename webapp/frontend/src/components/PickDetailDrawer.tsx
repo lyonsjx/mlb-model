@@ -279,9 +279,9 @@ function MetricTile({
         <div className={`metric-context metric-context-${context.tone}`}>
           <div className="metric-context-copy">
             <b>{context.label}</b>
-            <small>{context.deltaText}</small>
+            <small>MLB avg</small>
           </div>
-          <div className="metric-benchmark-meter" aria-hidden="true">
+          <div className="metric-benchmark-meter" aria-hidden="true" title={context.deltaText}>
             <i className="metric-average-tick" />
             <i className="metric-player-dot" style={{ left: `${context.markerPct}%` }} />
           </div>
@@ -337,11 +337,10 @@ function PitcherRow({
         <b>{formatter(value)}</b>
         {context ? (
           <>
-            <i className="pitcher-mini-meter" aria-hidden="true">
+            <i className="pitcher-mini-meter" aria-hidden="true" title={context.deltaText}>
               <em className="metric-average-tick" />
               <em className={`metric-player-dot metric-context-${context.tone}`} style={{ left: `${context.markerPct}%` }} />
             </i>
-            <small className={`metric-context-${context.tone}`}>{context.label}</small>
           </>
         ) : null}
       </span>
