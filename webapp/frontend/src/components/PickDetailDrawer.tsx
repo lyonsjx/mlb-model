@@ -190,6 +190,11 @@ function launchAngleContext(value?: number | string | null): MetricContext | nul
   return { label: 'Playable angle', tone: 'neutral', deltaText: benchmarkDeltaText(delta, 'degrees'), markerPct: metricMarkerPct(delta, 'degrees') }
 }
 
+function metricTooltip(context: MetricContext, actor: 'player' | 'pitcher' = 'player') {
+  const dotLabel = actor === 'pitcher' ? 'pitcher' : 'player'
+  return `${context.label}. ${context.deltaText} vs MLB average. Tick = MLB average, dot = ${dotLabel}.`
+}
+
 function lineupContext(order?: number | null) {
   if (!order) return 'Lineup spot unavailable'
   if (order <= 3) return 'Top of order'
@@ -309,6 +314,8 @@ function MetricTile({
   tone?: 'positive' | 'negative'
   context?: MetricContext | null
 }) {
+  const tooltip = context ? metricTooltip(context) : null
+
   return (
     <div className="pick-evidence-metric">
       <span>{label}</span>
@@ -317,12 +324,15 @@ function MetricTile({
       {context ? (
         <div
           className={`metric-context metric-context-${context.tone}`}
-          title={`${context.label}. ${context.deltaText}`}
+          aria-label={tooltip ?? undefined}
+          tabIndex={0}
+          title={tooltip ?? undefined}
         >
           <div className="metric-benchmark-meter" aria-hidden="true">
             <i className="metric-average-tick" />
             <i className="metric-player-dot" style={{ left: `${context.markerPct}%` }} />
           </div>
+          <span className="metric-context-tooltip" role="tooltip">{tooltip}</span>
         </div>
       ) : null}
     </div>
@@ -370,16 +380,21 @@ function PitcherRow({
 }) {
   const renderCell = (value?: number | string | null) => {
     const context = benchmark === undefined ? null : metricContext(value, benchmark, 'higher-vulnerable', contextKind)
+    const tooltip = context ? metricTooltip(context, 'pitcher') : null
     return (
       <span className="pitcher-context-cell">
         <b>{formatter(value)}</b>
         {context ? (
-          <>
-            <i className="pitcher-mini-meter" aria-hidden="true" title={context.deltaText}>
-              <em className="metric-average-tick" />
-              <em className={`metric-player-dot metric-context-${context.tone}`} style={{ left: `${context.markerPct}%` }} />
-            </i>
-          </>
+          <i
+            className="pitcher-mini-meter"
+            aria-label={tooltip ?? undefined}
+            tabIndex={0}
+            title={tooltip ?? undefined}
+          >
+            <em className="metric-average-tick" aria-hidden="true" />
+            <em className={`metric-player-dot metric-context-${context.tone}`} aria-hidden="true" style={{ left: `${context.markerPct}%` }} />
+            <span className="metric-context-tooltip pitcher-meter-tooltip" role="tooltip">{tooltip}</span>
+          </i>
         ) : null}
       </span>
     )

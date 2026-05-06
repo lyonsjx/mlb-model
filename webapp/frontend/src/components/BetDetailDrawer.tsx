@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { ChevronUp, Info, UserRound, X } from 'lucide-react'
 import PlayerHeadshot from './PlayerHeadshot'
 import TeamBadge from './TeamBadge'
@@ -43,6 +43,32 @@ function signedPercent(value?: number | null) {
   if (!hasMetricValue(value)) return 'N/A'
   const numericValue = Number(value)
   return `${numericValue > 0 ? '+' : ''}${numericValue.toFixed(1)}%`
+}
+
+function ScoreboardTile({
+  label,
+  value,
+  detail,
+  tooltip,
+}: {
+  label: string
+  value: ReactNode
+  detail?: string
+  tooltip: string
+}) {
+  return (
+    <div
+      className="bet-story-scoreboard-tile"
+      aria-label={tooltip}
+      tabIndex={0}
+      title={tooltip}
+    >
+      <span>{label}</span>
+      <strong>{value}</strong>
+      {detail ? <small>{detail}</small> : null}
+      <span className="metric-context-tooltip scoreboard-tooltip" role="tooltip">{tooltip}</span>
+    </div>
+  )
 }
 
 function formatStat(value?: number | null, suffix = '', decimals = 1) {
@@ -450,17 +476,55 @@ export default function BetDetailDrawer({
 
         {hasUsefulModelMetrics ? (
           <div className="bet-story-scoreboard">
-            <div><span>Model</span><strong>{formatPercent(modelProbability)}</strong><small>Hit Probability</small></div>
-            <div><span>Market</span><strong>{formatPercent(marketProbability)}</strong><small>Implied Probability</small></div>
-            <div><span>Edge</span><strong className={Number(modelEdge) >= 0 ? 'positive-text' : 'negative-text'}>{signedPercent(modelEdge)}</strong><small>Model vs Market</small></div>
-            <div><span>Result</span><strong><span className={resultBadgeClass(bet.result)}>{bet.result || bet.status}</span></strong></div>
+            <ScoreboardTile
+              label="Model"
+              value={formatPercent(modelProbability)}
+              detail="Hit probability"
+              tooltip="The model's saved hit probability for this bet."
+            />
+            <ScoreboardTile
+              label="Market"
+              value={formatPercent(marketProbability)}
+              detail="Implied probability"
+              tooltip="The sportsbook price converted into implied hit probability."
+            />
+            <ScoreboardTile
+              label="Edge"
+              value={<span className={Number(modelEdge) >= 0 ? 'positive-text' : 'negative-text'}>{signedPercent(modelEdge)}</span>}
+              detail="Model vs market"
+              tooltip="Model probability minus sportsbook implied probability. Positive means the model saw value at the logged price."
+            />
+            <ScoreboardTile
+              label="Result"
+              value={<span className={resultBadgeClass(bet.result)}>{bet.result || bet.status}</span>}
+              tooltip="The current settlement status for this logged bet."
+            />
           </div>
         ) : (
           <div className="bet-story-scoreboard wager-scoreboard">
-            <div><span>Odds</span><strong>{formatOdds(Number(bet.american_odds))}</strong><small>Taken price</small></div>
-            <div><span>Stake</span><strong>{formatCurrency(Number(bet.stake_dollars))}</strong><small>Amount risked</small></div>
-            <div><span>Units</span><strong>{Number(bet.stake_units || 0).toFixed(2)}</strong><small>Logged stake</small></div>
-            <div><span>Result</span><strong><span className={resultBadgeClass(bet.result)}>{bet.result || bet.status}</span></strong></div>
+            <ScoreboardTile
+              label="Odds"
+              value={formatOdds(Number(bet.american_odds))}
+              detail="Taken price"
+              tooltip="The American odds logged for this bet."
+            />
+            <ScoreboardTile
+              label="Stake"
+              value={formatCurrency(Number(bet.stake_dollars))}
+              detail="Amount risked"
+              tooltip="The dollar amount risked on this logged bet."
+            />
+            <ScoreboardTile
+              label="Units"
+              value={Number(bet.stake_units || 0).toFixed(2)}
+              detail="Logged stake"
+              tooltip="The logged stake expressed in bankroll units."
+            />
+            <ScoreboardTile
+              label="Result"
+              value={<span className={resultBadgeClass(bet.result)}>{bet.result || bet.status}</span>}
+              tooltip="The current settlement status for this logged bet."
+            />
           </div>
         )}
 

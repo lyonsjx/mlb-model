@@ -31,7 +31,7 @@
   --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.06), 0 8px 22px rgba(16, 24, 40, 0.04);
   --shadow-lifted: 0 10px 26px rgba(16, 24, 40, 0.1);
   --surface-border: rgba(203, 213, 225, 0.78);
-  --content-max-width: 1480px;
+  --content-max-width: 1240px;
   --radius: 8px;
   --radius-sm: 6px;
 }
@@ -261,7 +261,7 @@ h3 {
   width: 100%;
   max-width: var(--content-max-width);
   margin: 0 auto;
-  padding: 24px 24px 36px;
+  padding: 22px clamp(16px, 1.6vw, 24px) 36px;
 }
 
 .centered-state {
@@ -2807,6 +2807,71 @@ h3 {
   gap: 6px;
   line-height: 1.2;
   margin-top: 9px;
+  position: relative;
+}
+
+.metric-context[tabindex],
+.pitcher-mini-meter[tabindex],
+.bet-story-scoreboard-tile[tabindex] {
+  cursor: help;
+}
+
+.metric-context-tooltip {
+  background: #101828;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-sm);
+  bottom: calc(100% + 8px);
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.22);
+  color: #ffffff !important;
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 760;
+  left: 50%;
+  line-height: 1.35;
+  max-width: min(240px, 74vw);
+  opacity: 0;
+  padding: 8px 10px;
+  pointer-events: none;
+  position: absolute;
+  text-align: left;
+  text-transform: none;
+  transform: translate(-50%, 4px);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+  visibility: hidden;
+  white-space: normal;
+  width: max-content;
+  z-index: 40;
+}
+
+.metric-context-tooltip::after {
+  background: #101828;
+  bottom: -4px;
+  content: "";
+  height: 8px;
+  left: 50%;
+  position: absolute;
+  transform: translateX(-50%) rotate(45deg);
+  width: 8px;
+}
+
+.metric-context:hover .metric-context-tooltip,
+.metric-context:focus-visible .metric-context-tooltip,
+.pitcher-mini-meter:hover .metric-context-tooltip,
+.pitcher-mini-meter:focus-visible .metric-context-tooltip,
+.bet-story-scoreboard-tile:hover .scoreboard-tooltip,
+.bet-story-scoreboard-tile:focus-visible .scoreboard-tooltip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  visibility: visible;
+}
+
+.metric-context:focus-visible,
+.pitcher-mini-meter:focus-visible,
+.bet-story-scoreboard-tile:focus-visible {
+  outline: 3px solid rgba(21, 112, 239, 0.16);
+  outline-offset: 3px;
 }
 
 .metric-context-copy {
@@ -2925,7 +2990,7 @@ h3 {
 .pick-pitcher-table {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .pick-pitcher-table-row {
@@ -2985,9 +3050,15 @@ h3 {
   background: #eef2f6;
   border-radius: 999px;
   display: block;
+  font-style: normal;
   height: 7px;
   position: relative;
   width: 100%;
+}
+
+.pitcher-meter-tooltip {
+  bottom: calc(100% + 9px);
+  max-width: min(220px, 70vw);
 }
 
 .pitcher-mini-meter .metric-average-tick {
@@ -3302,6 +3373,36 @@ h3 {
   display: block;
   font-size: 0.92rem;
   margin-top: 9px;
+}
+
+.bet-story-scoreboard-tile {
+  position: relative;
+}
+
+.bet-story-scoreboard strong > span {
+  display: inline-flex;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  margin: 0;
+  text-transform: none;
+}
+
+.bet-story-scoreboard strong > .status-badge {
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.bet-story-scoreboard .scoreboard-tooltip {
+  bottom: calc(100% + 10px);
+  color: #ffffff !important;
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 760;
+  left: 50%;
+  margin: 0;
+  max-width: min(260px, 74vw);
+  text-transform: none;
 }
 
 .positive-text {
@@ -5371,6 +5472,53 @@ input[type='range']::-moz-range-thumb {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1500px) {
+  .metric-grid,
+  .overview-readiness-grid,
+  .todays-slate-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .two-column-main,
+  .overview-command-grid,
+  .performance-main-grid,
+  .performance-segment-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .spotlight-panel {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .spotlight-actions {
+    justify-items: start;
+  }
+
+  .pick-board-row {
+    grid-template-columns: minmax(260px, 1.35fr) minmax(112px, 0.55fr) minmax(210px, 0.9fr);
+  }
+
+  .pick-board-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .performance-kpi-strip,
+  .performance-stat-grid,
+  .performance-insight-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .performance-command-header h2 {
+    font-size: 1.95rem;
+  }
+
+  .bet-story-drawer {
+    width: min(100%, 820px);
   }
 }
 
