@@ -10,6 +10,10 @@ sys.path.append(str(project_root))
 from backend.db import engine
 
 
+TARGET_TABLE = "batter_rolling_features"
+STAGING_TABLE = f"{TARGET_TABLE}__rebuild"
+OLD_TABLE = f"{TARGET_TABLE}__old"
+
 create_table_sql = """
 DROP TABLE IF EXISTS batter_rolling_features;
 
@@ -773,7 +777,41 @@ CREATE INDEX IF NOT EXISTS idx_batter_rolling_features_game
 ON batter_rolling_features (game_pk);
 """
 
+index_sql = """
+CREATE INDEX IF NOT EXISTS idx_batter_rolling_features_date
+ON batter_rolling_features (game_date);
+
+CREATE INDEX IF NOT EXISTS idx_batter_rolling_features_player
+ON batter_rolling_features (player_id);
+
+CREATE INDEX IF NOT EXISTS idx_batter_rolling_features_game
+ON batter_rolling_features (game_pk);
+"""
+
+
+def staged_create_sql() -> str:
+    index_marker = f"CREATE INDEX IF NOT EXISTS idx_{TARGET_TABLE}_date"
+    table_sql, marker, _ = create_table_sql.partition(index_marker)
+    if not marker:
+        raise RuntimeError(f"Could not split index SQL for {TARGET_TABLE}.")
+    return (
+        table_sql
+        .replace(f"DROP TABLE IF EXISTS {TARGET_TABLE};", f"DROP TABLE IF EXISTS {STAGING_TABLE};")
+        .replace(f"CREATE TABLE {TARGET_TABLE} AS", f"CREATE TABLE {STAGING_TABLE} AS")
+    )
+
+
+swap_sql = f"""
+DROP TABLE IF EXISTS {OLD_TABLE};
+ALTER TABLE IF EXISTS {TARGET_TABLE} RENAME TO {OLD_TABLE};
+ALTER TABLE {STAGING_TABLE} RENAME TO {TARGET_TABLE};
+DROP TABLE IF EXISTS {OLD_TABLE};
+"""
+
+
 with engine.begin() as conn:
-    conn.execute(text(create_table_sql))
+    conn.execute(text(staged_create_sql()))
+    conn.execute(text(swap_sql))
+    conn.execute(text(index_sql))
 
 print("Created batter_rolling_features table.")
