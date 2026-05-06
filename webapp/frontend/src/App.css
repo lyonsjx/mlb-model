@@ -2760,7 +2760,7 @@ h3 {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
   min-width: 0;
-  min-height: 76px;
+  min-height: 104px;
   padding: 12px;
 }
 
@@ -2789,6 +2789,108 @@ h3 {
   font-weight: 700;
   line-height: 1.25;
   margin-top: 5px;
+}
+
+.metric-context {
+  display: grid;
+  font-size: 0.7rem;
+  font-style: normal;
+  font-weight: 850;
+  gap: 7px;
+  line-height: 1.2;
+  margin-top: 9px;
+}
+
+.metric-context-copy {
+  align-items: baseline;
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.metric-context-copy b {
+  font-size: 0.7rem;
+  font-weight: 900;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.metric-context-copy small {
+  color: inherit;
+  font-size: 0.66rem;
+  font-weight: 760;
+  margin: 0;
+  opacity: 0.78;
+  overflow: hidden;
+  text-align: right;
+  text-transform: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metric-context-positive,
+.metric-context-positive .metric-context-copy {
+  color: #027a48;
+}
+
+.metric-context-negative,
+.metric-context-negative .metric-context-copy {
+  color: #b42318;
+}
+
+.metric-context-warn,
+.metric-context-warn .metric-context-copy {
+  color: #b54708;
+}
+
+.metric-context-risk,
+.metric-context-risk .metric-context-copy {
+  color: #c4320a;
+}
+
+.metric-context-tough,
+.metric-context-tough .metric-context-copy {
+  color: #175cd3;
+}
+
+.metric-context-neutral,
+.metric-context-neutral .metric-context-copy {
+  color: #344054;
+}
+
+.metric-benchmark-meter {
+  background:
+    linear-gradient(90deg, #fee4e2 0%, #f2f4f7 43%, #f2f4f7 57%, #dcfae6 100%);
+  border: 1px solid #e4e7ec;
+  border-radius: 999px;
+  height: 10px;
+  position: relative;
+}
+
+.metric-average-tick {
+  background: #667085;
+  border-radius: 999px;
+  bottom: -3px;
+  left: 50%;
+  position: absolute;
+  top: -3px;
+  transform: translateX(-50%);
+  width: 2px;
+  z-index: 1;
+}
+
+.metric-player-dot {
+  background: currentColor;
+  border: 2px solid #ffffff;
+  border-radius: 999px;
+  box-shadow: 0 1px 4px rgba(16, 24, 40, 0.25);
+  height: 13px;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 13px;
+  z-index: 2;
 }
 
 .pick-evidence-section {
@@ -2852,6 +2954,45 @@ h3 {
 
 .pick-pitcher-table-row strong {
   color: var(--text-strong);
+}
+
+.pitcher-context-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.15;
+}
+
+.pitcher-context-cell b {
+  color: var(--text-strong);
+  font-size: 0.84rem;
+  font-weight: 850;
+}
+
+.pitcher-context-cell small {
+  font-size: 0.62rem;
+  font-weight: 850;
+  line-height: 1.1;
+}
+
+.pitcher-mini-meter {
+  background: #eef2f6;
+  border-radius: 999px;
+  display: block;
+  height: 6px;
+  position: relative;
+  width: 100%;
+}
+
+.pitcher-mini-meter .metric-average-tick {
+  bottom: -2px;
+  top: -2px;
+  width: 1px;
+}
+
+.pitcher-mini-meter .metric-player-dot {
+  height: 9px;
+  width: 9px;
 }
 
 .pick-evidence-bar-row {

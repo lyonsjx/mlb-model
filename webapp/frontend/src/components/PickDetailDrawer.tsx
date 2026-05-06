@@ -74,6 +74,122 @@ function formatDegrees(value?: number | string | null) {
   return `${numeric.toFixed(1)}°`
 }
 
+type MetricDirection = 'higher-good' | 'lower-good' | 'higher-vulnerable'
+type MetricKind = 'decimal' | 'rate' | 'mph' | 'degrees'
+type MetricTone = 'positive' | 'negative' | 'neutral' | 'warn' | 'risk' | 'tough'
+
+type MetricContext = {
+  label: string
+  tone: MetricTone
+  deltaText: string
+  markerPct: number
+}
+
+const LeagueBenchmarks = {
+  battingAverage: 0.243,
+  woba: 0.316,
+  xwoba: 0.316,
+  xba: 0.243,
+  xslg: 0.408,
+  avgEv: 88.6,
+  hardHitRate: 0.37,
+  barrelRate: 0.076,
+  hitGameRate: 0.565,
+  launchAngle: 12.5,
+}
+
+function benchmarkDeltaText(delta: number, kind: MetricKind) {
+  if (kind === 'mph') return `${delta >= 0 ? '+' : ''}${delta.toFixed(1)} mph vs MLB`
+  if (kind === 'degrees') return `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}° vs MLB`
+  if (kind === 'rate') return `${delta >= 0 ? '+' : ''}${(delta * 100).toFixed(1)} pts vs MLB`
+  return `${delta >= 0 ? '+' : ''}${delta.toFixed(3).replace(/^(-?)0/, '$1')} vs MLB`
+}
+
+function metricThresholds(kind: MetricKind) {
+  if (kind === 'mph') return { good: 1.5, excellent: 3.5 }
+  if (kind === 'rate') return { good: 0.035, excellent: 0.08 }
+  if (kind === 'decimal') return { good: 0.02, excellent: 0.05 }
+  return { good: 4, excellent: 9 }
+}
+
+function metricMarkerPct(delta: number, kind: MetricKind) {
+  const thresholds = metricThresholds(kind)
+  const scale = thresholds.excellent * 1.4
+  if (scale <= 0) return 50
+  return clamp(50 + (delta / scale) * 42, 8, 92)
+}
+
+function metricContext(
+  value: number | string | null | undefined,
+  benchmark: number,
+  direction: MetricDirection,
+  kind: MetricKind = 'decimal',
+): MetricContext | null {
+  const numeric = numericValue(value)
+  if (numeric === null) return null
+  const delta = numeric - benchmark
+  const thresholds = metricThresholds(kind)
+  const favorableDelta = direction === 'lower-good' ? -delta : delta
+  let label = 'Around avg'
+  let tone: MetricTone = 'neutral'
+
+  if (direction === 'higher-vulnerable') {
+    if (favorableDelta >= thresholds.excellent) {
+      label = 'Very vulnerable'
+      tone = 'risk'
+    } else if (favorableDelta >= thresholds.good) {
+      label = 'Vulnerable'
+      tone = 'risk'
+    } else if (favorableDelta <= -thresholds.excellent) {
+      label = 'Very tough'
+      tone = 'tough'
+    } else if (favorableDelta <= -thresholds.good) {
+      label = 'Tough'
+      tone = 'tough'
+    }
+  } else if (favorableDelta >= thresholds.excellent) {
+    label = 'Elite'
+    tone = 'positive'
+  } else if (favorableDelta >= thresholds.good) {
+    label = 'Above avg'
+    tone = 'positive'
+  } else if (favorableDelta <= -thresholds.excellent) {
+    label = 'Poor'
+    tone = 'negative'
+  } else if (favorableDelta <= -thresholds.good) {
+    label = 'Below avg'
+    tone = 'warn'
+  }
+
+  return {
+    label,
+    tone,
+    deltaText: benchmarkDeltaText(delta, kind),
+    markerPct: metricMarkerPct(delta, kind),
+  }
+}
+
+function formContext(value?: number | string | null): MetricContext | null {
+  const numeric = numericValue(value)
+  if (numeric === null) return null
+  const rate = Math.abs(numeric) <= 1 ? numeric : numeric / 100
+  const delta = rate - LeagueBenchmarks.hitGameRate
+  if (rate >= 0.75) return { label: 'Hot', tone: 'positive', deltaText: benchmarkDeltaText(delta, 'rate'), markerPct: metricMarkerPct(delta, 'rate') }
+  if (rate >= 0.62) return { label: 'Above avg', tone: 'positive', deltaText: benchmarkDeltaText(delta, 'rate'), markerPct: metricMarkerPct(delta, 'rate') }
+  if (rate <= 0.40) return { label: 'Cold', tone: 'negative', deltaText: benchmarkDeltaText(delta, 'rate'), markerPct: metricMarkerPct(delta, 'rate') }
+  return { label: 'Normal', tone: 'neutral', deltaText: benchmarkDeltaText(delta, 'rate'), markerPct: metricMarkerPct(delta, 'rate') }
+}
+
+function launchAngleContext(value?: number | string | null): MetricContext | null {
+  const numeric = numericValue(value)
+  if (numeric === null) return null
+  const delta = numeric - LeagueBenchmarks.launchAngle
+  if (numeric >= 8 && numeric <= 20) return { label: 'Ideal window', tone: 'positive', deltaText: 'Line-drive range', markerPct: metricMarkerPct(delta, 'degrees') }
+  if (numeric > 28) return { label: 'Too much loft', tone: 'warn', deltaText: benchmarkDeltaText(delta, 'degrees'), markerPct: metricMarkerPct(delta, 'degrees') }
+  if (numeric < 2) return { label: 'Grounder-heavy', tone: 'warn', deltaText: benchmarkDeltaText(delta, 'degrees'), markerPct: metricMarkerPct(delta, 'degrees') }
+  return { label: 'Playable angle', tone: 'neutral', deltaText: benchmarkDeltaText(delta, 'degrees'), markerPct: metricMarkerPct(delta, 'degrees') }
+}
+
 function lineupContext(order?: number | null) {
   if (!order) return 'Lineup spot unavailable'
   if (order <= 3) return 'Top of order'
@@ -146,17 +262,31 @@ function MetricTile({
   value,
   detail,
   tone,
+  context,
 }: {
   label: string
   value: string
   detail?: string
   tone?: 'positive' | 'negative'
+  context?: MetricContext | null
 }) {
   return (
     <div className="pick-evidence-metric">
       <span>{label}</span>
       <strong className={tone === 'positive' ? 'positive-text' : tone === 'negative' ? 'negative-text' : undefined}>{value}</strong>
       {detail ? <small>{detail}</small> : null}
+      {context ? (
+        <div className={`metric-context metric-context-${context.tone}`}>
+          <div className="metric-context-copy">
+            <b>{context.label}</b>
+            <small>{context.deltaText}</small>
+          </div>
+          <div className="metric-benchmark-meter" aria-hidden="true">
+            <i className="metric-average-tick" />
+            <i className="metric-player-dot" style={{ left: `${context.markerPct}%` }} />
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -189,19 +319,41 @@ function PitcherRow({
   recent,
   split,
   formatter = formatDecimal,
+  benchmark,
+  contextKind = 'decimal',
 }: {
   label: string
   season?: number | string | null
   recent?: number | string | null
   split?: number | string | null
   formatter?: (value?: number | string | null) => string
+  benchmark?: number
+  contextKind?: MetricKind
 }) {
+  const renderCell = (value?: number | string | null) => {
+    const context = benchmark === undefined ? null : metricContext(value, benchmark, 'higher-vulnerable', contextKind)
+    return (
+      <span className="pitcher-context-cell">
+        <b>{formatter(value)}</b>
+        {context ? (
+          <>
+            <i className="pitcher-mini-meter" aria-hidden="true">
+              <em className="metric-average-tick" />
+              <em className={`metric-player-dot metric-context-${context.tone}`} style={{ left: `${context.markerPct}%` }} />
+            </i>
+            <small className={`metric-context-${context.tone}`}>{context.label}</small>
+          </>
+        ) : null}
+      </span>
+    )
+  }
+
   return (
     <div className="pick-pitcher-table-row">
       <strong>{label}</strong>
-      <span>{formatter(season)}</span>
-      <span>{formatter(recent)}</span>
-      <span>{formatter(split)}</span>
+      {renderCell(season)}
+      {renderCell(recent)}
+      {renderCell(split)}
     </div>
   )
 }
@@ -327,11 +479,25 @@ export default function PickDetailDrawer({
             <span className="status-badge ok">Model evidence</span>
           </div>
           <div className="pick-evidence-grid pick-evidence-grid-three">
-            <MetricTile label="Last 7" value={formatRate(pick.batter_last_7_games_hit_rate)} detail="hit games" />
-            <MetricTile label="Last 14" value={formatRate(pick.batter_last_14_games_hit_rate)} detail="hit games" />
-            <MetricTile label="Season AVG" value={formatDecimal(pick.batter_season_batting_avg_before)} />
-            <MetricTile label="wOBA" value={formatDecimal(pick.batter_season_woba_before)} detail="actual" />
-            <MetricTile label="xwOBA" value={formatDecimal(pick.batter_season_xwoba_before)} detail="expected" />
+            <MetricTile label="Last 7" value={formatRate(pick.batter_last_7_games_hit_rate)} detail="hit games" context={formContext(pick.batter_last_7_games_hit_rate)} />
+            <MetricTile label="Last 14" value={formatRate(pick.batter_last_14_games_hit_rate)} detail="hit games" context={formContext(pick.batter_last_14_games_hit_rate)} />
+            <MetricTile
+              label="Season AVG"
+              value={formatDecimal(pick.batter_season_batting_avg_before)}
+              context={metricContext(pick.batter_season_batting_avg_before, LeagueBenchmarks.battingAverage, 'higher-good')}
+            />
+            <MetricTile
+              label="wOBA"
+              value={formatDecimal(pick.batter_season_woba_before)}
+              detail="actual"
+              context={metricContext(pick.batter_season_woba_before, LeagueBenchmarks.woba, 'higher-good')}
+            />
+            <MetricTile
+              label="xwOBA"
+              value={formatDecimal(pick.batter_season_xwoba_before)}
+              detail="expected"
+              context={metricContext(pick.batter_season_xwoba_before, LeagueBenchmarks.xwoba, 'higher-good')}
+            />
             <MetricTile
               label="xwOBA Gap"
               value={formatSignedDecimal(wobaGap)}
@@ -347,12 +513,38 @@ export default function PickDetailDrawer({
             <span className="status-badge">Statcast signals</span>
           </div>
           <div className="pick-evidence-grid pick-evidence-grid-three">
-            <MetricTile label="xBA" value={formatDecimal(pick.batter_season_xba_before)} detail="season" />
-            <MetricTile label="xSLG" value={formatDecimal(pick.batter_season_xslg_before)} detail="season" />
-            <MetricTile label="Avg EV" value={formatMph(pick.batter_last_7_games_avg_exit_velocity ?? pick.batter_season_avg_exit_velocity_before)} />
-            <MetricTile label="Hard hit" value={formatRate(pick.batter_last_7_games_hard_hit_rate ?? pick.batter_season_hard_hit_rate_before)} />
-            <MetricTile label="Barrel" value={formatRate(pick.batter_last_7_games_barrel_rate ?? pick.batter_season_barrel_rate_before)} />
-            <MetricTile label="Launch angle" value={formatDegrees(pick.batter_last_7_games_avg_launch_angle ?? pick.batter_season_avg_launch_angle_before)} />
+            <MetricTile
+              label="xBA"
+              value={formatDecimal(pick.batter_season_xba_before)}
+              detail="season"
+              context={metricContext(pick.batter_season_xba_before, LeagueBenchmarks.xba, 'higher-good')}
+            />
+            <MetricTile
+              label="xSLG"
+              value={formatDecimal(pick.batter_season_xslg_before)}
+              detail="season"
+              context={metricContext(pick.batter_season_xslg_before, LeagueBenchmarks.xslg, 'higher-good')}
+            />
+            <MetricTile
+              label="Avg EV"
+              value={formatMph(pick.batter_last_7_games_avg_exit_velocity ?? pick.batter_season_avg_exit_velocity_before)}
+              context={metricContext(pick.batter_last_7_games_avg_exit_velocity ?? pick.batter_season_avg_exit_velocity_before, LeagueBenchmarks.avgEv, 'higher-good', 'mph')}
+            />
+            <MetricTile
+              label="Hard hit"
+              value={formatRate(pick.batter_last_7_games_hard_hit_rate ?? pick.batter_season_hard_hit_rate_before)}
+              context={metricContext(pick.batter_last_7_games_hard_hit_rate ?? pick.batter_season_hard_hit_rate_before, LeagueBenchmarks.hardHitRate, 'higher-good', 'rate')}
+            />
+            <MetricTile
+              label="Barrel"
+              value={formatRate(pick.batter_last_7_games_barrel_rate ?? pick.batter_season_barrel_rate_before)}
+              context={metricContext(pick.batter_last_7_games_barrel_rate ?? pick.batter_season_barrel_rate_before, LeagueBenchmarks.barrelRate, 'higher-good', 'rate')}
+            />
+            <MetricTile
+              label="Launch angle"
+              value={formatDegrees(pick.batter_last_7_games_avg_launch_angle ?? pick.batter_season_avg_launch_angle_before)}
+              context={launchAngleContext(pick.batter_last_7_games_avg_launch_angle ?? pick.batter_season_avg_launch_angle_before)}
+            />
           </div>
         </section>
 
@@ -375,18 +567,21 @@ export default function PickDetailDrawer({
               season={pick.opp_pitcher_season_xba_allowed_before}
               recent={pick.opp_pitcher_last_3_games_xba_allowed}
               split={pick.pitcher_split_xba_allowed_before}
+              benchmark={LeagueBenchmarks.xba}
             />
             <PitcherRow
               label="xwOBA allowed"
               season={pick.opp_pitcher_season_xwoba_allowed_before}
               recent={pick.opp_pitcher_last_3_games_xwoba_allowed}
               split={pick.pitcher_split_xwoba_allowed_before}
+              benchmark={LeagueBenchmarks.xwoba}
             />
             <PitcherRow
               label="xSLG allowed"
               season={pick.opp_pitcher_season_xslg_allowed_before}
               recent={pick.opp_pitcher_last_3_games_xslg_allowed}
               split={pick.pitcher_split_xslg_allowed_before}
+              benchmark={LeagueBenchmarks.xslg}
             />
             <PitcherRow
               label="Hard-hit allowed"
@@ -394,6 +589,8 @@ export default function PickDetailDrawer({
               recent={pick.opp_pitcher_last_3_games_hard_hit_rate_allowed}
               split={pick.pitcher_split_hard_hit_rate_allowed_before}
               formatter={formatRate}
+              benchmark={LeagueBenchmarks.hardHitRate}
+              contextKind="rate"
             />
             <PitcherRow
               label="Barrel allowed"
@@ -401,6 +598,8 @@ export default function PickDetailDrawer({
               recent={pick.opp_pitcher_last_3_games_barrel_rate_allowed}
               split={pick.pitcher_split_barrel_rate_allowed_before}
               formatter={formatRate}
+              benchmark={LeagueBenchmarks.barrelRate}
+              contextKind="rate"
             />
           </div>
         </section>
