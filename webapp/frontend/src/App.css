@@ -2689,6 +2689,13 @@ h3 {
   width: 88px;
 }
 
+.drawer-starter-line {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 760;
+  margin: 5px 0 0;
+}
+
 .pick-verdict-card {
   background:
     linear-gradient(135deg, #ffffff, #f1f7ff 52%, #fff8ed),

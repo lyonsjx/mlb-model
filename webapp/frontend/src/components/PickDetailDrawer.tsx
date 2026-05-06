@@ -204,7 +204,7 @@ function formatSegmentValue(value?: string | null) {
     middle_4_6: 'Middle 4-6',
     bottom_7_9: 'Bottom 7-9',
     complete: 'Complete data',
-    incomplete: 'Incomplete data',
+    incomplete: 'Partial data',
     unknown: 'Unknown',
   }
   return labels[value] ?? value.replace(/_/g, ' ')
@@ -212,16 +212,55 @@ function formatSegmentValue(value?: string | null) {
 
 function formatCalibrationScope(value?: string | null) {
   if (!value || value === 'global') return 'Overall history'
-  return value
-    .split('+')
-    .map((part) => part.replace(/_/g, ' '))
-    .join(' + ')
+  if (value === 'lineup_bucket+probability_bucket') return 'Same lineup group + probability band'
+  if (value === 'lineup_bucket+probability_bucket+data_quality_bucket') return 'Same lineup, probability, and data profile'
+  if (value === 'probability_bucket+data_quality_bucket') return 'Same probability and data profile'
+  return value.replace(/_/g, ' ').replace(/\+/g, ' + ')
 }
 
 function formatModelVariant(value?: string | null) {
   if (value === 'lineup_bucket_specialists') return 'Lineup specialists'
   if (value === 'global') return 'Global model'
   return formatContextValue(value)
+}
+
+function formatSampleSize(value?: number | string | null) {
+  const numeric = numericValue(value)
+  if (numeric === null) return 'N/A'
+  if (numeric >= 1000) return `${(numeric / 1000).toFixed(numeric >= 10000 ? 1 : 2)}k`
+  return String(Math.round(numeric))
+}
+
+function pickInputQuality(pick: PickRow) {
+  const hasBatterSeason = hasValue(pick.batter_season_batting_avg_before)
+  const hasPitcherSeason = hasValue(pick.opp_pitcher_season_xwoba_allowed_before)
+  const hasBatterSplit = hasValue(pick.batter_split_xwoba_before)
+  const hasPitcherSplit = hasValue(pick.pitcher_split_xwoba_allowed_before)
+  const hasPitcherRecent = hasValue(pick.opp_pitcher_last_3_games_xwoba_allowed)
+
+  if (hasBatterSeason && hasPitcherSeason && hasBatterSplit && hasPitcherSplit) {
+    return {
+      label: 'Complete matchup',
+      bucket: 'Complete',
+      pitcherData: hasPitcherRecent ? 'Ready' : 'Season only',
+      isComplete: true,
+      warning: null,
+    }
+  }
+
+  const missing = []
+  if (!hasBatterSeason) missing.push('batter season')
+  if (!hasPitcherSeason) missing.push('pitcher season')
+  if (!hasBatterSplit) missing.push('batter split')
+  if (!hasPitcherSplit) missing.push('pitcher split')
+
+  return {
+    label: missing.length ? `Missing ${missing.join(' + ')}` : 'Partial matchup data',
+    bucket: 'Partial',
+    pitcherData: hasPitcherSeason && hasPitcherSplit ? 'Ready' : hasPitcherSeason ? 'Season only' : 'Thin',
+    isComplete: false,
+    warning: missing.length ? `Missing ${missing.join(' + ')}.` : 'Some matchup history is incomplete.',
+  }
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -276,12 +315,11 @@ function MetricTile({
       <strong className={tone === 'positive' ? 'positive-text' : tone === 'negative' ? 'negative-text' : undefined}>{value}</strong>
       {detail ? <small>{detail}</small> : null}
       {context ? (
-        <div className={`metric-context metric-context-${context.tone}`}>
-          <div className="metric-context-copy">
-            <b>{context.label}</b>
-            <small>MLB avg</small>
-          </div>
-          <div className="metric-benchmark-meter" aria-hidden="true" title={context.deltaText}>
+        <div
+          className={`metric-context metric-context-${context.tone}`}
+          title={`${context.label}. ${context.deltaText}`}
+        >
+          <div className="metric-benchmark-meter" aria-hidden="true">
             <i className="metric-average-tick" />
             <i className="metric-player-dot" style={{ left: `${context.markerPct}%` }} />
           </div>
@@ -377,12 +415,25 @@ export default function PickDetailDrawer({
     hasValue(pick.batter_season_xwoba_before) && hasValue(pick.batter_season_woba_before)
       ? Number(pick.batter_season_xwoba_before) - Number(pick.batter_season_woba_before)
       : null
+  const inputQuality = pickInputQuality(pick)
   const hitterFormScore = evidenceWidth(numericValue(pick.batter_last_7_games_hit_rate) !== null ? Number(pick.batter_last_7_games_hit_rate) * 100 : null)
   const contactScore = evidenceWidth(numericValue(pick.batter_last_7_games_hard_hit_rate) !== null ? Number(pick.batter_last_7_games_hard_hit_rate) * 100 : null)
-  const pitcherScore = pitcherDataScore(pick.data_quality_flag)
+  const pitcherScore = inputQuality.pitcherData === 'Ready' ? 82 : pitcherDataScore(pick.data_quality_flag)
   const priceScore = evidenceWidth((pick.model_edge_pct ?? 0) > 0 ? 45 + (pick.model_edge_pct ?? 0) * 4 : 18, 18)
   const segmentAdjustment = numericValue(pick.segment_calibration_adjustment_pct)
   const hasSegmentCalibration = numericValue(pick.segment_calibrated_probability_pct) !== null
+  const lineupModelUsed = String(pick.lineup_bucket_model_used ?? '').toLowerCase()
+  const modelUsed =
+    ['true', 'yes', '1', 'lineup_bucket_specialists'].includes(lineupModelUsed) || pick.prediction_model_variant === 'lineup_bucket_specialists'
+      ? 'Lineup specialist'
+      : pick.prediction_model_variant
+        ? formatModelVariant(pick.prediction_model_variant)
+        : 'Current model'
+  const baseProbability =
+    pick.global_calibrated_hit_probability_pct
+    ?? pick.global_raw_hit_probability_pct
+    ?? pick.calibrated_hit_probability_pct
+    ?? pick.blended_hit_probability_pct
   const matchupText = [
     pick.matchup_batter_stand ? `${pick.matchup_batter_stand}HB` : null,
     pick.opposing_starting_pitcher_throws ? `vs ${pick.opposing_starting_pitcher_throws}HP` : null,
@@ -402,6 +453,9 @@ export default function PickDetailDrawer({
                 <span>vs</span>
                 <TeamBadge team={pick.opponent} />
               </p>
+              {pick.opposing_starting_pitcher_name ? (
+                <p className="drawer-starter-line">vs {pick.opposing_starting_pitcher_name}</p>
+              ) : null}
             </div>
           </div>
           <button className="icon-button secondary-button" onClick={onClose} aria-label="Close pick details">
@@ -449,11 +503,11 @@ export default function PickDetailDrawer({
                 tone={(pick.segment_calibrated_edge_pct ?? 0) >= 0 ? 'positive' : 'negative'}
               />
               <MetricTile label="Actual Rate" value={formatPercent(pick.segment_actual_hit_rate_pct)} detail="past results" />
-              <MetricTile label="Sample" value={pick.segment_calibration_sample_size ? String(Math.round(Number(pick.segment_calibration_sample_size))) : 'N/A'} detail="matched rows" />
+              <MetricTile label="History" value={formatSampleSize(pick.segment_calibration_sample_size)} detail="similar past rows" />
             </div>
             <div className="pick-context-grid compact-context-grid">
               <div>
-                <span>Scope</span>
+                <span>Compared against</span>
                 <strong>{formatCalibrationScope(pick.segment_calibration_scope)}</strong>
               </div>
               <div>
@@ -465,8 +519,8 @@ export default function PickDetailDrawer({
                 <strong>{pick.probability_bucket ?? 'Unknown'}</strong>
               </div>
               <div>
-                <span>Data segment</span>
-                <strong>{formatSegmentValue(pick.data_quality_bucket)}</strong>
+                <span>Input quality</span>
+                <strong>{inputQuality.bucket}</strong>
               </div>
             </div>
           </section>
@@ -550,8 +604,8 @@ export default function PickDetailDrawer({
         <section className="pick-evidence-section">
           <div className="pick-evidence-section-title">
             <h3>Pitcher Vulnerability</h3>
-            <span className={String(pick.data_quality_flag ?? '').includes('pitcher') ? 'status-badge warn' : 'status-badge ok'}>
-              {formatContextValue(pick.data_quality_flag)}
+            <span className={inputQuality.pitcherData === 'Ready' ? 'status-badge ok' : 'status-badge warn'}>
+              Pitcher data {inputQuality.pitcherData.toLowerCase()}
             </span>
           </div>
           <div className="pick-pitcher-table">
@@ -610,7 +664,7 @@ export default function PickDetailDrawer({
           </div>
           <EvidenceBar label="Hitter form" value={formatRate(pick.batter_last_7_games_hit_rate)} width={hitterFormScore} />
           <EvidenceBar label="Contact quality" value={formatRate(pick.batter_last_7_games_hard_hit_rate ?? pick.batter_season_hard_hit_rate_before)} width={contactScore} />
-          <EvidenceBar label="Pitcher data" value={String(pick.data_quality_flag ?? '').includes('missing') ? 'Thin' : 'Ready'} width={pitcherScore} tone={pitcherScore < 60 ? 'warn' : 'good'} />
+          <EvidenceBar label="Pitcher data" value={inputQuality.pitcherData} width={pitcherScore} tone={inputQuality.pitcherData === 'Ready' ? 'good' : 'warn'} />
           <EvidenceBar label="Price value" value={formatPercent(pick.model_edge_pct)} width={priceScore} tone={(pick.model_edge_pct ?? 0) < 3 ? 'warn' : 'good'} />
         </section>
 
@@ -621,9 +675,9 @@ export default function PickDetailDrawer({
               <b>{(pick.model_edge_pct ?? 0) > 0 ? '✓' : '!'}</b>
               <span>{(pick.model_edge_pct ?? 0) > 0 ? 'Blended model probability beats the current market price.' : 'Current odds do not clear the blended edge threshold.'}</span>
             </div>
-            <div className={String(pick.data_quality_flag ?? '').includes('missing') ? 'pick-flag warn' : 'pick-flag ok'}>
-              <b>{String(pick.data_quality_flag ?? '').includes('missing') ? '!' : '✓'}</b>
-              <span>{String(pick.data_quality_flag ?? '').includes('missing') ? 'Some matchup history is incomplete, so confidence is capped.' : 'Full matchup inputs are available.'}</span>
+            <div className={inputQuality.isComplete ? 'pick-flag ok' : 'pick-flag warn'}>
+              <b>{inputQuality.isComplete ? '✓' : '!'}</b>
+              <span>{inputQuality.isComplete ? 'Full matchup inputs are available.' : inputQuality.warning}</span>
             </div>
             <div className={battingOrderValue && battingOrderValue <= 6 ? 'pick-flag ok' : 'pick-flag warn'}>
               <b>{battingOrderValue && battingOrderValue <= 6 ? '✓' : '!'}</b>
@@ -659,11 +713,11 @@ export default function PickDetailDrawer({
             </div>
             <div>
               <span>Model used</span>
-              <strong>{formatModelVariant(pick.prediction_model_variant)}</strong>
+              <strong>{modelUsed}</strong>
             </div>
             <div>
-              <span>Global probability</span>
-              <strong>{formatPercent(pick.global_calibrated_hit_probability_pct)}</strong>
+              <span>Base probability</span>
+              <strong>{formatPercent(baseProbability)}</strong>
             </div>
           </div>
         </section>
