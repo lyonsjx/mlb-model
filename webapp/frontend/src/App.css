@@ -2875,6 +2875,55 @@ h3 {
   outline-offset: 3px;
 }
 
+.pick-evidence-grid-four .pick-evidence-metric:nth-child(4n + 1) .metric-context-tooltip,
+.pick-evidence-grid-three .pick-evidence-metric:nth-child(3n + 1) .metric-context-tooltip,
+.bet-story-scoreboard-tile:first-child .scoreboard-tooltip {
+  left: 0;
+  transform: translate(0, 4px);
+}
+
+.pick-evidence-grid-four .pick-evidence-metric:nth-child(4n + 1) .metric-context-tooltip::after,
+.pick-evidence-grid-three .pick-evidence-metric:nth-child(3n + 1) .metric-context-tooltip::after,
+.bet-story-scoreboard-tile:first-child .scoreboard-tooltip::after {
+  left: 24px;
+  transform: rotate(45deg);
+}
+
+.pick-evidence-grid-four .pick-evidence-metric:nth-child(4n) .metric-context-tooltip,
+.pick-evidence-grid-three .pick-evidence-metric:nth-child(3n) .metric-context-tooltip,
+.pick-pitcher-table-row > span:last-child .pitcher-meter-tooltip,
+.bet-story-scoreboard-tile:last-child .scoreboard-tooltip {
+  left: auto;
+  right: 0;
+  transform: translate(0, 4px);
+}
+
+.pick-evidence-grid-four .pick-evidence-metric:nth-child(4n) .metric-context-tooltip::after,
+.pick-evidence-grid-three .pick-evidence-metric:nth-child(3n) .metric-context-tooltip::after,
+.pick-pitcher-table-row > span:last-child .pitcher-meter-tooltip::after,
+.bet-story-scoreboard-tile:last-child .scoreboard-tooltip::after {
+  left: auto;
+  right: 24px;
+  transform: rotate(45deg);
+}
+
+.pick-evidence-grid-four .pick-evidence-metric:nth-child(4n + 1) .metric-context:hover .metric-context-tooltip,
+.pick-evidence-grid-four .pick-evidence-metric:nth-child(4n + 1) .metric-context:focus-visible .metric-context-tooltip,
+.pick-evidence-grid-three .pick-evidence-metric:nth-child(3n + 1) .metric-context:hover .metric-context-tooltip,
+.pick-evidence-grid-three .pick-evidence-metric:nth-child(3n + 1) .metric-context:focus-visible .metric-context-tooltip,
+.pick-evidence-grid-four .pick-evidence-metric:nth-child(4n) .metric-context:hover .metric-context-tooltip,
+.pick-evidence-grid-four .pick-evidence-metric:nth-child(4n) .metric-context:focus-visible .metric-context-tooltip,
+.pick-evidence-grid-three .pick-evidence-metric:nth-child(3n) .metric-context:hover .metric-context-tooltip,
+.pick-evidence-grid-three .pick-evidence-metric:nth-child(3n) .metric-context:focus-visible .metric-context-tooltip,
+.pick-pitcher-table-row > span:last-child .pitcher-mini-meter:hover .pitcher-meter-tooltip,
+.pick-pitcher-table-row > span:last-child .pitcher-mini-meter:focus-visible .pitcher-meter-tooltip,
+.bet-story-scoreboard-tile:first-child:hover .scoreboard-tooltip,
+.bet-story-scoreboard-tile:first-child:focus-visible .scoreboard-tooltip,
+.bet-story-scoreboard-tile:last-child:hover .scoreboard-tooltip,
+.bet-story-scoreboard-tile:last-child:focus-visible .scoreboard-tooltip {
+  transform: translate(0, 0);
+}
+
 .metric-context-copy {
   align-items: baseline;
   display: flex;
@@ -6207,6 +6256,53 @@ input[type='range']::-moz-range-thumb {
   .pick-evidence-grid-three,
   .pick-context-grid {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .pick-evidence-grid-four .pick-evidence-metric:nth-child(2n + 1) .metric-context-tooltip,
+  .pick-evidence-grid-three .pick-evidence-metric:nth-child(2n + 1) .metric-context-tooltip,
+  .bet-story-scoreboard-tile:nth-child(2n + 1) .scoreboard-tooltip {
+    left: 0;
+    right: auto;
+    transform: translate(0, 4px);
+  }
+
+  .pick-evidence-grid-four .pick-evidence-metric:nth-child(2n + 1) .metric-context-tooltip::after,
+  .pick-evidence-grid-three .pick-evidence-metric:nth-child(2n + 1) .metric-context-tooltip::after,
+  .bet-story-scoreboard-tile:nth-child(2n + 1) .scoreboard-tooltip::after {
+    left: 24px;
+    right: auto;
+    transform: rotate(45deg);
+  }
+
+  .pick-evidence-grid-four .pick-evidence-metric:nth-child(2n) .metric-context-tooltip,
+  .pick-evidence-grid-three .pick-evidence-metric:nth-child(2n) .metric-context-tooltip,
+  .bet-story-scoreboard-tile:nth-child(2n) .scoreboard-tooltip {
+    left: auto;
+    right: 0;
+    transform: translate(0, 4px);
+  }
+
+  .pick-evidence-grid-four .pick-evidence-metric:nth-child(2n) .metric-context-tooltip::after,
+  .pick-evidence-grid-three .pick-evidence-metric:nth-child(2n) .metric-context-tooltip::after,
+  .bet-story-scoreboard-tile:nth-child(2n) .scoreboard-tooltip::after {
+    left: auto;
+    right: 24px;
+    transform: rotate(45deg);
+  }
+
+  .pick-evidence-grid-four .pick-evidence-metric:nth-child(2n + 1) .metric-context:hover .metric-context-tooltip,
+  .pick-evidence-grid-four .pick-evidence-metric:nth-child(2n + 1) .metric-context:focus-visible .metric-context-tooltip,
+  .pick-evidence-grid-three .pick-evidence-metric:nth-child(2n + 1) .metric-context:hover .metric-context-tooltip,
+  .pick-evidence-grid-three .pick-evidence-metric:nth-child(2n + 1) .metric-context:focus-visible .metric-context-tooltip,
+  .pick-evidence-grid-four .pick-evidence-metric:nth-child(2n) .metric-context:hover .metric-context-tooltip,
+  .pick-evidence-grid-four .pick-evidence-metric:nth-child(2n) .metric-context:focus-visible .metric-context-tooltip,
+  .pick-evidence-grid-three .pick-evidence-metric:nth-child(2n) .metric-context:hover .metric-context-tooltip,
+  .pick-evidence-grid-three .pick-evidence-metric:nth-child(2n) .metric-context:focus-visible .metric-context-tooltip,
+  .bet-story-scoreboard-tile:nth-child(2n + 1):hover .scoreboard-tooltip,
+  .bet-story-scoreboard-tile:nth-child(2n + 1):focus-visible .scoreboard-tooltip,
+  .bet-story-scoreboard-tile:nth-child(2n):hover .scoreboard-tooltip,
+  .bet-story-scoreboard-tile:nth-child(2n):focus-visible .scoreboard-tooltip {
+    transform: translate(0, 0);
   }
 
   .pick-pitcher-table-row {
