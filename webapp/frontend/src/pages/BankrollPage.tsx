@@ -1,14 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Activity, BarChart3, CircleDollarSign, Gauge, RefreshCw, Save, TrendingDown, TrendingUp, WalletCards } from 'lucide-react'
-import {
-  Area,
-  AreaChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
 import MetricCard from '../components/MetricCard'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatPercent } from '../lib/formatters'
@@ -58,20 +49,16 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
 }
 
-function compactCurrency(value?: number | null) {
-  const numeric = asNumber(value)
-  const sign = numeric < 0 ? '-' : ''
-  const absolute = Math.abs(numeric)
-  if (absolute >= 1000) {
-    const digits = absolute >= 10000 ? 0 : 1
-    return `${sign}$${(absolute / 1000).toFixed(digits)}k`
-  }
-  return `${sign}$${absolute.toFixed(0)}`
-}
-
 function formatUnits(value?: number | null) {
   const numeric = asNumber(value)
   return `${numeric.toFixed(numeric >= 10 ? 1 : 2)}u`
+}
+
+function formatCompactCurrency(value?: number | null) {
+  const numeric = asNumber(value)
+  const absValue = Math.abs(numeric)
+  if (absValue >= 1000) return `$${(numeric / 1000).toFixed(1)}k`
+  return formatCurrency(numeric)
 }
 
 function groupLabel(value?: string | null) {
@@ -244,53 +231,74 @@ function buildStakeBuckets(bets: BetLogRow[]) {
   return buckets.map((bucket) => ({ ...bucket, pct: (bucket.count / total) * 100 }))
 }
 
-type CurveTooltipPayload = Array<{ payload?: BankrollPoint }>
-
-function BankrollCurveTooltip({ active, payload }: { active?: boolean; payload?: CurveTooltipPayload }) {
-  if (!active || !payload?.length) return null
-  const point = payload[0]?.payload
-  if (!point) return null
-
-  return (
-    <div className="bankroll-chart-tooltip">
-      <span>{point.date}</span>
-      <div><small>Account Value</small><strong>{formatCurrency(point.bankroll)}</strong></div>
-      <div><small>Daily Cash Flow</small><strong className={`is-${toneForValue(point.dailyProfit)}`}>{formatCurrency(point.dailyProfit)}</strong></div>
-      <div><small>Drawdown</small><strong>{formatCurrency(point.drawdown)} ({formatPercent(point.drawdownPct)})</strong></div>
-      <div><small>Settled</small><strong>{point.wins}-{point.losses} ({point.settledBets})</strong></div>
-    </div>
-  )
-}
-
 function BankrollCurveChart({ rows, startingBankroll }: { rows: BankrollPoint[]; startingBankroll: number }) {
   if (!rows.length) return <span className="chart-empty">Settle bets to build a bankroll curve</span>
+  const width = 1000
+  const height = 252
+  const padX = 22
+  const padTop = 22
+  const padBottom = 42
+  const low = Math.min(startingBankroll, ...rows.map((row) => row.bankroll))
+  const high = Math.max(startingBankroll, ...rows.map((row) => row.bankroll))
+  const padding = Math.max(16, (high - low) * 0.18)
+  const minY = low - padding
+  const maxY = high + padding
+  const plotWidth = width - padX * 2
+  const plotHeight = height - padTop - padBottom
+  const yFor = (value: number) => padTop + ((maxY - value) / (maxY - minY || 1)) * plotHeight
+  const xFor = (index: number) => padX + (rows.length === 1 ? plotWidth : (index / (rows.length - 1)) * plotWidth)
+  const points = rows.map((row, index) => ({ ...row, x: xFor(index), y: yFor(row.bankroll) }))
+  const linePoints = points.map((point) => `${point.x},${point.y}`).join(' ')
+  const areaPath = `M ${points[0].x} ${height - padBottom} L ${points.map((point) => `${point.x} ${point.y}`).join(' L ')} L ${points.at(-1)?.x ?? padX} ${height - padBottom} Z`
+  const baselineY = yFor(startingBankroll)
+  const gridTicks = [0, 0.33, 0.66, 1].map((tick) => maxY - (maxY - minY) * tick)
+  const lastPoint = points.at(-1)
 
   return (
     <div className="bankroll-chart-shell is-large">
-      <ResponsiveContainer width="100%" height={318}>
-        <AreaChart data={rows} margin={{ top: 16, right: 10, bottom: 4, left: 10 }}>
-          <defs>
-            <linearGradient id="bankrollValueFill" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="#243B53" stopOpacity={0.12} />
-              <stop offset="100%" stopColor="#243B53" stopOpacity={0.015} />
-            </linearGradient>
-          </defs>
-          <XAxis dataKey="shortDate" tick={{ fontSize: 12, fill: '#667085', fontWeight: 700 }} tickLine={false} axisLine={false} minTickGap={20} />
-          <YAxis hide domain={['dataMin - 55', 'dataMax + 55']} tickFormatter={(value) => compactCurrency(Number(value))} />
-          <Tooltip content={<BankrollCurveTooltip />} cursor={{ stroke: '#98a2b3', strokeDasharray: '3 3' }} />
-          <ReferenceLine y={startingBankroll} stroke="#98a2b3" strokeDasharray="5 5" />
-          <Area
-            type="monotone"
-            dataKey="bankroll"
-            name="Bankroll"
-            stroke="#243B53"
-            strokeWidth={3.5}
-            fill="url(#bankrollValueFill)"
-            dot={false}
-            activeDot={{ r: 5, fill: '#ffffff', stroke: '#243B53', strokeWidth: 2 }}
-          />
-        </AreaChart>
-      </ResponsiveContainer>
+      <svg className="bankroll-curve-svg" role="img" viewBox={`0 0 ${width} ${height}`}>
+        <title>Bankroll curve from {rows[0].date} to {rows.at(-1)?.date}</title>
+        <defs>
+          <linearGradient id="bankrollCurveArea" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor="#1769ff" stopOpacity="0.16" />
+            <stop offset="62%" stopColor="#1769ff" stopOpacity="0.06" />
+            <stop offset="100%" stopColor="#1769ff" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id="bankrollCurveStroke" x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0%" stopColor="#1769ff" />
+            <stop offset="100%" stopColor="#009f7f" />
+          </linearGradient>
+        </defs>
+        {gridTicks.map((tick) => {
+          const tickY = yFor(tick)
+          return (
+            <g key={tick}>
+              <line className="bankroll-curve-gridline" x1={padX} x2={width - padX} y1={tickY} y2={tickY} />
+              <text className="bankroll-curve-axis-label" x={padX + 2} y={tickY - 7}>{formatCompactCurrency(tick)}</text>
+            </g>
+          )
+        })}
+        <line className="bankroll-curve-baseline" x1={padX} x2={width - padX} y1={baselineY} y2={baselineY} />
+        <text className="bankroll-curve-baseline-label" x={width - padX - 4} y={baselineY - 8} textAnchor="end">Start {formatCompactCurrency(startingBankroll)}</text>
+        <path className="bankroll-curve-area" d={areaPath} />
+        <polyline className="bankroll-curve-line" points={linePoints} />
+        {points.map((point) => (
+          <g key={point.date}>
+            <circle className="bankroll-curve-dot" cx={point.x} cy={point.y} r="4.5">
+              <title>{point.date}: {formatCurrency(point.bankroll)} account value, {formatCurrency(point.dailyProfit)} daily cash flow</title>
+            </circle>
+            <text className="bankroll-curve-label" x={point.x} y={height - 13} textAnchor="middle">{point.shortDate}</text>
+          </g>
+        ))}
+        {lastPoint ? (
+          <g>
+            <circle className="bankroll-curve-current-ring" cx={lastPoint.x} cy={lastPoint.y} r="9" />
+            <text className="bankroll-curve-current-label" x={lastPoint.x - 10} y={lastPoint.y - 16} textAnchor="end">
+              {formatCompactCurrency(lastPoint.bankroll)}
+            </text>
+          </g>
+        ) : null}
+      </svg>
     </div>
   )
 }

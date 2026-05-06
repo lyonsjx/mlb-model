@@ -1993,14 +1993,29 @@ h3 {
 }
 
 .bankroll-page {
-  --bankroll-ink: #182635;
-  --bankroll-primary: #243b53;
-  --bankroll-primary-soft: #edf2f7;
-  --bankroll-positive: #2f6f73;
-  --bankroll-danger: #9e3b3b;
-  --bankroll-warning: #8f6b2d;
-  --bankroll-muted: #718096;
-  --bankroll-track: #edf2f7;
+  --bankroll-ink: #10233f;
+  --bankroll-primary: #1769ff;
+  --bankroll-primary-soft: #edf6ff;
+  --bankroll-positive: #009f7f;
+  --bankroll-danger: #ea5b50;
+  --bankroll-warning: #e98b24;
+  --bankroll-electric: #20c7ff;
+  --bankroll-muted: #667790;
+  --bankroll-track: #e8eef6;
+  position: relative;
+  isolation: isolate;
+}
+
+.bankroll-page::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -18px -22px auto -22px;
+  height: 240px;
+  border-radius: 0 0 18px 18px;
+  background:
+    linear-gradient(135deg, rgba(23, 105, 255, 0.12), rgba(32, 199, 255, 0.08) 36%, rgba(0, 159, 127, 0.06) 62%, transparent 100%);
+  pointer-events: none;
 }
 
 .bankroll-command-grid,
@@ -2029,18 +2044,31 @@ h3 {
 .bankroll-settings-panel {
   display: grid;
   gap: 12px;
-  border-color: rgba(203, 213, 225, 0.86);
+  border-color: rgba(185, 200, 220, 0.84);
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(251, 252, 254, 0.98)),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(248, 251, 255, 0.98)),
     #ffffff;
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.06),
+    0 16px 34px rgba(15, 35, 65, 0.06);
 }
 
 .bankroll-metric-grid .metric-card {
-  border-color: rgba(203, 213, 225, 0.9);
+  position: relative;
+  overflow: hidden;
+  border-color: rgba(185, 200, 220, 0.88);
   background:
-    linear-gradient(180deg, #ffffff, #fbfcfe),
+    linear-gradient(180deg, #ffffff 0%, #f7fbff 100%),
     #ffffff;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 10px 22px rgba(16, 24, 40, 0.035);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 14px 26px rgba(15, 35, 65, 0.05);
+}
+
+.bankroll-metric-grid .metric-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, var(--bankroll-primary), var(--bankroll-electric), var(--bankroll-positive));
 }
 
 .bankroll-metric-grid .metric-card:hover {
@@ -2049,34 +2077,34 @@ h3 {
 }
 
 .bankroll-metric-grid .metric-icon {
-  background: #f1f5f9;
+  background: #eaf5ff;
   color: var(--bankroll-primary);
 }
 
 .bankroll-metric-grid .metric-green .metric-icon {
-  background: #edf5f4;
+  background: #e7fbf5;
   color: var(--bankroll-positive);
 }
 
 .bankroll-metric-grid .metric-amber .metric-icon {
-  background: #f6f2e8;
+  background: #fff5e8;
   color: var(--bankroll-warning);
 }
 
 .bankroll-metric-grid .metric-red .metric-icon {
-  background: #f7eeee;
+  background: #fff0ee;
   color: var(--bankroll-danger);
 }
 
 .bankroll-page .status-badge.ok {
-  border-color: rgba(47, 111, 115, 0.22);
-  background: rgba(47, 111, 115, 0.08);
+  border-color: rgba(15, 118, 110, 0.24);
+  background: rgba(15, 118, 110, 0.08);
   color: var(--bankroll-positive);
 }
 
 .bankroll-page .status-badge.danger {
-  border-color: rgba(158, 59, 59, 0.24);
-  background: rgba(158, 59, 59, 0.08);
+  border-color: rgba(214, 79, 69, 0.25);
+  background: rgba(214, 79, 69, 0.08);
   color: var(--bankroll-danger);
 }
 
@@ -2086,16 +2114,88 @@ h3 {
 
 .bankroll-chart-shell {
   min-width: 0;
-  border: 1px solid rgba(226, 232, 240, 0.92);
+  border: 1px solid rgba(214, 224, 237, 0.92);
   border-radius: var(--radius-sm);
   background:
-    linear-gradient(180deg, #ffffff 0%, #fbfcfe 100%),
+    linear-gradient(180deg, #ffffff 0%, #f8fbff 100%),
     #ffffff;
   padding: 8px 8px 2px;
 }
 
 .bankroll-chart-shell.is-large {
-  padding: 10px 10px 4px;
+  border-color: rgba(185, 200, 220, 0.92);
+  background:
+    linear-gradient(180deg, #ffffff 0%, #f8fbff 100%),
+    #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 14px 28px rgba(15, 35, 65, 0.06);
+  padding: 14px 12px 6px;
+}
+
+.bankroll-curve-svg {
+  display: block;
+  width: 100%;
+  min-height: 252px;
+}
+
+.bankroll-curve-baseline {
+  stroke: rgba(102, 119, 144, 0.42);
+  stroke-dasharray: 6 6;
+  stroke-width: 1.4;
+}
+
+.bankroll-curve-gridline {
+  stroke: rgba(214, 224, 237, 0.74);
+  stroke-width: 1;
+}
+
+.bankroll-curve-axis-label,
+.bankroll-curve-baseline-label {
+  fill: var(--bankroll-muted);
+  font-size: 11px;
+  font-weight: 760;
+}
+
+.bankroll-curve-baseline-label {
+  fill: var(--bankroll-ink);
+}
+
+.bankroll-curve-area {
+  fill: url("#bankrollCurveArea");
+}
+
+.bankroll-curve-line {
+  fill: none;
+  stroke: url("#bankrollCurveStroke");
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 4;
+  filter: drop-shadow(0 6px 7px rgba(23, 105, 255, 0.12));
+}
+
+.bankroll-curve-dot {
+  fill: #ffffff;
+  stroke: var(--bankroll-primary);
+  stroke-width: 2.5;
+}
+
+.bankroll-curve-current-ring {
+  fill: rgba(0, 159, 127, 0.1);
+  stroke: rgba(0, 159, 127, 0.36);
+  stroke-width: 2;
+}
+
+.bankroll-curve-current-label {
+  fill: var(--bankroll-ink);
+  font-size: 13px;
+  font-weight: 860;
+}
+
+.bankroll-curve-label {
+  fill: var(--bankroll-muted);
+  font-size: 12px;
+  font-weight: 760;
 }
 
 .bankroll-chart-tooltip {
@@ -2145,10 +2245,10 @@ h3 {
   display: grid;
   gap: 10px;
   min-height: 228px;
-  border: 1px solid rgba(226, 232, 240, 0.92);
+  border: 1px solid rgba(214, 224, 237, 0.92);
   border-radius: var(--radius-sm);
   background:
-    linear-gradient(180deg, #ffffff 0%, #fbfcfe 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(247, 251, 255, 0.98)),
     #ffffff;
   padding: 14px;
 }
@@ -2172,6 +2272,12 @@ h3 {
 }
 
 .bankroll-cashflow-date {
+  display: inline-grid;
+  min-height: 24px;
+  place-items: center;
+  border: 1px solid rgba(214, 224, 237, 0.9);
+  border-radius: 999px;
+  background: #ffffff;
   color: var(--bankroll-muted);
   font-size: 0.76rem;
   font-weight: 780;
@@ -2193,12 +2299,10 @@ h3 {
 
 .bankroll-cashflow-track {
   position: relative;
-  height: 18px;
+  height: 16px;
   overflow: hidden;
   border-radius: 999px;
-  background:
-    linear-gradient(90deg, rgba(113, 128, 150, 0.06), rgba(113, 128, 150, 0.1) 50%, rgba(113, 128, 150, 0.06)),
-    #f8fafc;
+  background: #edf3fa;
 }
 
 .bankroll-cashflow-zero {
@@ -2213,18 +2317,19 @@ h3 {
 .bankroll-cashflow-bar {
   position: absolute;
   top: 5px;
-  height: 8px;
+  height: 6px;
   border-radius: 999px;
 }
 
 .bankroll-cashflow-row.is-positive .bankroll-cashflow-bar {
   left: 50%;
-  background: var(--bankroll-positive);
+  background: linear-gradient(90deg, var(--bankroll-electric), var(--bankroll-positive));
+  box-shadow: 0 0 14px rgba(32, 199, 255, 0.18);
 }
 
 .bankroll-cashflow-row.is-negative .bankroll-cashflow-bar {
   right: 50%;
-  background: var(--bankroll-danger);
+  background: linear-gradient(90deg, var(--bankroll-danger), #ff8a68);
 }
 
 .bankroll-exposure-list {
@@ -2256,7 +2361,7 @@ h3 {
 
 .bankroll-exposure-track {
   position: relative;
-  height: 12px;
+  height: 14px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--bankroll-track);
@@ -2266,11 +2371,12 @@ h3 {
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: inherit;
-  background: var(--bankroll-primary);
+  background: linear-gradient(90deg, var(--bankroll-primary), var(--bankroll-electric));
+  box-shadow: 0 0 16px rgba(32, 199, 255, 0.16);
 }
 
 .bankroll-exposure-row.is-concentrated .bankroll-exposure-track span {
-  background: var(--bankroll-warning);
+  background: linear-gradient(90deg, var(--bankroll-primary), var(--bankroll-electric));
 }
 
 .bankroll-exposure-value {
@@ -2280,9 +2386,11 @@ h3 {
 .bankroll-stack-meter {
   display: grid;
   gap: 8px;
-  border: 1px solid rgba(226, 232, 240, 0.9);
+  border: 1px solid rgba(214, 224, 237, 0.9);
   border-radius: var(--radius-sm);
-  background: #fbfcfe;
+  background:
+    linear-gradient(180deg, #ffffff, #f7fbff),
+    #ffffff;
   padding: 12px;
 }
 
@@ -2305,7 +2413,7 @@ h3 {
   width: 100%;
   height: 16px;
   overflow: hidden;
-  border: 1px solid rgba(203, 213, 225, 0.92);
+  border: 1px solid rgba(185, 200, 220, 0.9);
   border-radius: 999px;
   background: #ffffff;
 }
@@ -2316,7 +2424,7 @@ h3 {
 }
 
 .bankroll-stack-fill.is-reserve {
-  background: rgba(47, 111, 115, 0.16);
+  background: linear-gradient(90deg, rgba(32, 199, 255, 0.22), rgba(0, 159, 127, 0.34));
 }
 
 .bankroll-stack-fill.is-exposure.is-ok {
@@ -2328,7 +2436,7 @@ h3 {
 }
 
 .bankroll-stack-fill.is-exposure.is-danger {
-  background: var(--bankroll-danger);
+  background: linear-gradient(90deg, var(--bankroll-danger), #ff8a68);
 }
 
 .bankroll-risk-grid,
@@ -2342,10 +2450,10 @@ h3 {
 .bankroll-ledger-grid div,
 .bankroll-stake-ladder div {
   min-width: 0;
-  border: 1px solid rgba(226, 232, 240, 0.94);
+  border: 1px solid rgba(214, 224, 237, 0.94);
   border-radius: var(--radius-sm);
   background:
-    linear-gradient(180deg, #ffffff, #fbfcfe),
+    linear-gradient(180deg, #ffffff, #f8fbff),
     #ffffff;
   box-shadow: var(--shadow-subtle);
   padding: 11px;
@@ -2401,7 +2509,7 @@ h3 {
   margin-top: 9px;
   overflow: hidden;
   border-radius: 999px;
-  background: #e9eef5;
+  background: #e7eef7;
 }
 
 .bankroll-meter-fill {
@@ -2411,15 +2519,15 @@ h3 {
 }
 
 .bankroll-meter-fill.is-ok {
-  background: var(--bankroll-positive);
+  background: linear-gradient(90deg, var(--bankroll-electric), var(--bankroll-positive));
 }
 
 .bankroll-meter-fill.is-warn {
-  background: var(--bankroll-warning);
+  background: linear-gradient(90deg, var(--bankroll-warning), #ffc247);
 }
 
 .bankroll-meter-fill.is-danger {
-  background: var(--bankroll-danger);
+  background: linear-gradient(90deg, var(--bankroll-danger), #ff8a68);
 }
 
 .bankroll-stake-ladder {
@@ -2437,7 +2545,7 @@ h3 {
 }
 
 .bankroll-strategy-table th {
-  background: #f8fafc;
+  background: #f4f8fd;
 }
 
 .bankroll-strategy-table td {
@@ -2494,7 +2602,7 @@ h3 {
   height: 7px;
   overflow: hidden;
   border-radius: 999px;
-  background: #e9eef5;
+  background: #e7eef7;
 }
 
 .bankroll-bucket-meter span {
@@ -2504,19 +2612,19 @@ h3 {
 }
 
 .bankroll-bucket-meter span.is-light {
-  background: #98a2b3;
+  background: #8aa0b8;
 }
 
 .bankroll-bucket-meter span.is-standard {
-  background: var(--bankroll-primary);
+  background: linear-gradient(90deg, var(--bankroll-primary), var(--bankroll-electric));
 }
 
 .bankroll-bucket-meter span.is-strong {
-  background: var(--bankroll-positive);
+  background: linear-gradient(90deg, var(--bankroll-electric), var(--bankroll-positive));
 }
 
 .bankroll-bucket-meter span.is-max {
-  background: var(--bankroll-warning);
+  background: linear-gradient(90deg, var(--bankroll-warning), #ffc247);
 }
 
 .performance-rank-list,
