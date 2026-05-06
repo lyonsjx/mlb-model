@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, Brain, Database, Download, Play, RefreshCw, UploadCloud } from 'lucide-react'
 import Sidebar from './components/Sidebar'
 import PageHeader from './components/PageHeader'
@@ -7,14 +7,6 @@ import AlertsPanel from './components/AlertsPanel'
 import AutomationStatusPanel from './components/AutomationStatusPanel'
 import LineupWatchPanel from './components/LineupWatchPanel'
 import LoginPage from './components/LoginPage'
-import OverviewPage from './pages/OverviewPage'
-import PerformancePage from './pages/PerformancePage'
-import RecommendedPicksPage from './pages/RecommendedPicksPage'
-import TodaysGamesPage from './pages/TodaysGamesPage'
-import BetTrackingPage from './pages/BetTrackingPage'
-import BankrollPage from './pages/BankrollPage'
-import ReportsPage from './pages/ReportsPage'
-import SettingsPage from './pages/SettingsPage'
 import { apiFetch } from './lib/api'
 import { formatDateTime } from './lib/formatters'
 import type {
@@ -38,10 +30,27 @@ import type {
 } from './types/dashboard'
 import './App.css'
 
+const OverviewPage = lazy(() => import('./pages/OverviewPage'))
+const PerformancePage = lazy(() => import('./pages/PerformancePage'))
+const RecommendedPicksPage = lazy(() => import('./pages/RecommendedPicksPage'))
+const TodaysGamesPage = lazy(() => import('./pages/TodaysGamesPage'))
+const BetTrackingPage = lazy(() => import('./pages/BetTrackingPage'))
+const BankrollPage = lazy(() => import('./pages/BankrollPage'))
+const ReportsPage = lazy(() => import('./pages/ReportsPage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+
 function wait(milliseconds: number) {
   return new Promise((resolve) => {
     window.setTimeout(resolve, milliseconds)
   })
+}
+
+function PageLoadingFallback() {
+  return (
+    <section className="panel page-loading-panel" aria-live="polite">
+      <span className="chart-empty">Loading page...</span>
+    </section>
+  )
 }
 
 function pickRowIdentity(pick: PickRow) {
@@ -567,67 +576,69 @@ function App() {
           onLogout={authStatus?.auth_required ? logout : undefined}
         />
 
-        {activePage === 'overview' ? (
-          <OverviewPage
-            overview={overview}
-            pipelineStatus={pipelineStatus}
-            fileStatus={fileStatus}
-            automationStatus={automationStatus}
-            lineupCoverage={lineupCoverage}
-            betRows={betRows}
-            opportunityPicks={betTrackingPicks}
-          />
-        ) : null}
+        <Suspense fallback={<PageLoadingFallback />}>
+          {activePage === 'overview' ? (
+            <OverviewPage
+              overview={overview}
+              pipelineStatus={pipelineStatus}
+              fileStatus={fileStatus}
+              automationStatus={automationStatus}
+              lineupCoverage={lineupCoverage}
+              betRows={betRows}
+              opportunityPicks={betTrackingPicks}
+            />
+          ) : null}
 
-        {activePage === 'recommended-picks' ? (
-          <RecommendedPicksPage
-            picks={recommendedPicks}
-            watchlistPicks={watchlistPicks}
-            radarBetPicks={radarBetPicks}
-            pickRadarRows={pickRadarRows}
-            preferences={preferences?.preferences}
-            onRefresh={() => loadDashboard({ showFullScreen: false })}
-          />
-        ) : null}
+          {activePage === 'recommended-picks' ? (
+            <RecommendedPicksPage
+              picks={recommendedPicks}
+              watchlistPicks={watchlistPicks}
+              radarBetPicks={radarBetPicks}
+              pickRadarRows={pickRadarRows}
+              preferences={preferences?.preferences}
+              onRefresh={() => loadDashboard({ showFullScreen: false })}
+            />
+          ) : null}
 
-        {activePage === 'performance' ? (
-          <PerformancePage performance={performance} />
-        ) : null}
+          {activePage === 'performance' ? (
+            <PerformancePage performance={performance} />
+          ) : null}
 
-        {activePage === 'todays-games' ? (
-          <TodaysGamesPage
-            overview={overview}
-            lineupCoverage={lineupCoverage}
-            lineupWatch={lineupWatch}
-            automationStatus={automationStatus}
-          />
-        ) : null}
+          {activePage === 'todays-games' ? (
+            <TodaysGamesPage
+              overview={overview}
+              lineupCoverage={lineupCoverage}
+              lineupWatch={lineupWatch}
+              automationStatus={automationStatus}
+            />
+          ) : null}
 
-        {activePage === 'bankroll' ? (
-          <BankrollPage
-            bankroll={overview.bankroll}
-            betSummary={overview.bet_summary}
-            betRows={betRows}
-            performance={performance}
-            onRefresh={loadDashboard}
-          />
-        ) : null}
+          {activePage === 'bankroll' ? (
+            <BankrollPage
+              bankroll={overview.bankroll}
+              betSummary={overview.bet_summary}
+              betRows={betRows}
+              performance={performance}
+              onRefresh={loadDashboard}
+            />
+          ) : null}
 
-        {activePage === 'bet-tracking' ? (
-          <BetTrackingPage
-            picks={betTrackingPicks}
-            playerOptions={playerOptions}
-            betRows={betRows}
-            betSummary={overview.bet_summary}
-            onRefresh={loadDashboard}
-          />
-        ) : null}
+          {activePage === 'bet-tracking' ? (
+            <BetTrackingPage
+              picks={betTrackingPicks}
+              playerOptions={playerOptions}
+              betRows={betRows}
+              betSummary={overview.bet_summary}
+              onRefresh={loadDashboard}
+            />
+          ) : null}
 
-        {activePage === 'reports' ? <ReportsPage /> : null}
+          {activePage === 'reports' ? <ReportsPage /> : null}
 
-        {activePage === 'settings' ? (
-          <SettingsPage preferencesPayload={preferences} onRefresh={() => loadDashboard({ showFullScreen: false })} />
-        ) : null}
+          {activePage === 'settings' ? (
+            <SettingsPage preferencesPayload={preferences} onRefresh={() => loadDashboard({ showFullScreen: false })} />
+          ) : null}
+        </Suspense>
 
         {activePage === 'pipeline-status' ? (
           <>
