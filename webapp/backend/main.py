@@ -43,7 +43,6 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 from backend.project_paths import (
     CONFIG_PATH,
     DATA_PATH,
-    DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
     DEFAULT_MIN_EDGE,
     DEFAULT_MIN_RECOMMENDED_PROBABILITY,
     LOGS_PATH,
@@ -66,7 +65,23 @@ from backend.dashboard_store import (
     upsert_artifact_text,
 )
 from backend.db import engine
+from backend.evidence_metadata import evidence_metadata_payload
+from backend.league_benchmarks import league_benchmarks_payload
 from backend.model_artifacts import restore_lineup_bucket_model_artifact, restore_production_model_artifact
+from backend.recommendation_rules import (
+    DEFAULT_DASHBOARD_PREFERENCES,
+    LINEUP_SLOT_7_MIN_EDGE,
+    LINEUP_SLOT_7_MIN_PROBABILITY,
+    LINEUP_SLOT_8_9_MIN_EDGE,
+    LINEUP_SLOT_8_9_MIN_PROBABILITY,
+    STRATEGY_PROFILES,
+    apply_strategy_profile_defaults,
+    normalize_bet_strategy_mode,
+    normalize_strategy_mode,
+    recommendation_rules_payload,
+    strategy_thresholds,
+    watchlist_thresholds,
+)
 from scripts.odds_quality import trusted_odds_mask
 
 BANKROLL_SETTINGS_PATH = CONFIG_PATH / "bankroll_settings.json"
@@ -264,54 +279,6 @@ DEFAULT_BANKROLL_SETTINGS = {
     "strong_edge_threshold_pct": 2.5,
     "max_units_per_pick": 2.0,
 }
-
-DEFAULT_DASHBOARD_PREFERENCES = {
-    "preferred_sportsbooks": [],
-    "hide_unpreferred_books": False,
-    "strategy_mode": "balanced",
-    "min_edge_pct": DEFAULT_MIN_EDGE,
-    "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
-    "max_implied_probability_pct": None,
-}
-
-STRATEGY_PROFILES = {
-    "balanced": {
-        "label": "Balanced",
-        "description": "Report-tuned default for blended edges with a modest chalk cap.",
-        "min_edge_pct": DEFAULT_MIN_EDGE,
-        "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
-        "max_implied_probability_pct": DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
-    },
-    "selective": {
-        "label": "Selective",
-        "description": "Fewer picks, requiring stronger blended edge and probability.",
-        "min_edge_pct": 3.0,
-        "min_probability_pct": 58.0,
-        "max_implied_probability_pct": DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
-    },
-    "aggressive": {
-        "label": "Aggressive",
-        "description": "More volume, but still anchored to stronger blended probability.",
-        "min_edge_pct": 0.75,
-        "min_probability_pct": 60.0,
-        "max_implied_probability_pct": DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
-    },
-    "custom": {
-        "label": "Custom",
-        "description": "Use the manually configured thresholds.",
-        "min_edge_pct": DEFAULT_MIN_EDGE,
-        "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
-        "max_implied_probability_pct": None,
-    },
-}
-
-LINEUP_SLOT_7_MIN_EDGE = 1.5
-LINEUP_SLOT_7_MIN_PROBABILITY = 58.0
-LINEUP_SLOT_8_9_MIN_EDGE = 2.0
-LINEUP_SLOT_8_9_MIN_PROBABILITY = 58.0
-WATCHLIST_EDGE_RELAXATION_PCT = 1.25
-WATCHLIST_MIN_EDGE_FLOOR_PCT = 0.75
-
 
 app = FastAPI(title="MLB Model API")
 
@@ -949,61 +916,6 @@ def save_dashboard_preferences(username: str, preferences: dict[str, Any]) -> No
     normalized_preferences["strategy_mode"] = normalize_strategy_mode(normalized_preferences.get("strategy_mode"))
     normalized_preferences = apply_strategy_profile_defaults(normalized_preferences)
     save_json_artifact(username, "dashboard_preferences_json", "json", normalized_preferences)
-
-
-def normalize_strategy_mode(value: Any) -> str:
-    mode = str(value or "balanced").strip().lower()
-    return mode if mode in STRATEGY_PROFILES else "balanced"
-
-
-def normalize_bet_strategy_mode(value: Any) -> str:
-    text_value = str(value or "").strip().lower()
-    if not text_value or text_value == "nan":
-        return "untracked"
-    normalized_value = text_value.replace(" ", "_").replace("-", "_")
-    if normalized_value in {*STRATEGY_PROFILES.keys(), "manual", "watchlist", "untracked"}:
-        return normalized_value
-    return normalized_value
-
-
-def apply_strategy_profile_defaults(preferences: dict[str, Any]) -> dict[str, Any]:
-    normalized = preferences.copy()
-    mode = normalize_strategy_mode(normalized.get("strategy_mode"))
-    normalized["strategy_mode"] = mode
-
-    if mode != "custom":
-        profile = STRATEGY_PROFILES[mode]
-        normalized["min_edge_pct"] = profile["min_edge_pct"]
-        normalized["min_probability_pct"] = profile["min_probability_pct"]
-        normalized["max_implied_probability_pct"] = profile["max_implied_probability_pct"]
-
-    return normalized
-
-
-def strategy_thresholds(preferences: dict[str, Any] | None = None) -> dict[str, Any]:
-    normalized = apply_strategy_profile_defaults({**DEFAULT_DASHBOARD_PREFERENCES, **(preferences or {})})
-    return {
-        "strategy_mode": normalize_strategy_mode(normalized.get("strategy_mode")),
-        "min_edge_pct": float(normalized.get("min_edge_pct") or 0),
-        "min_probability_pct": float(normalized.get("min_probability_pct") or 0),
-        "max_implied_probability_pct": clean_value(normalized.get("max_implied_probability_pct")),
-    }
-
-
-def watchlist_thresholds(preferences: dict[str, Any] | None = None) -> dict[str, Any]:
-    """
-    Watchlist is intentionally softer than official recommendation rules.
-    It should surface credible near-misses for review without promoting them as picks.
-    """
-    thresholds = strategy_thresholds(preferences)
-    return {
-        **thresholds,
-        "min_edge_pct": max(
-            WATCHLIST_MIN_EDGE_FLOOR_PCT,
-            float(thresholds["min_edge_pct"]) - WATCHLIST_EDGE_RELAXATION_PCT,
-        ),
-        "max_implied_probability_pct": None,
-    }
 
 
 def read_pick_states(username: str) -> dict[str, str]:
@@ -5690,6 +5602,9 @@ def recommended_picks(request: Request = None):
             "radar_rows": [],
             "radar_bet_rows": [],
             "strategy": strategy,
+            "recommendation_rules": recommendation_rules_payload(),
+            "league_benchmarks": league_benchmarks_payload(),
+            "evidence_metadata": evidence_metadata_payload(),
             "error": str(error),
             "degraded": True,
         }
@@ -5723,13 +5638,27 @@ def build_recommended_picks_payload(request: Request = None):
         picks_df = picks_df[picks_df["sportsbook"].astype(str).str.lower().isin(normalized_books)].copy()
 
     watchlist_rows = build_watchlist_rows_with_fallback(edge_df, username, preferences)
+    benchmark_target_date = current_mlb_date_string()
+    if "game_date" in edge_df.columns:
+        game_dates = edge_df["game_date"].dropna()
+        if len(game_dates) > 0:
+            benchmark_target_date = str(game_dates.iloc[0])
+
     return {
         "rows": dataframe_to_records(picks_df),
         "watchlist_rows": watchlist_rows,
         "radar_rows": build_pick_radar_rows(edge_df, preferences),
         "radar_bet_rows": build_pick_radar_bet_rows(edge_df, username, preferences),
         "strategy": strategy_thresholds(preferences),
+        "recommendation_rules": recommendation_rules_payload(),
+        "league_benchmarks": league_benchmarks_payload(benchmark_target_date),
+        "evidence_metadata": evidence_metadata_payload(),
     }
+
+
+@app.get("/api/league-benchmarks")
+def league_benchmarks(target_date: str | None = None):
+    return league_benchmarks_payload(target_date)
 
 
 @app.get("/api/preferences")
@@ -5744,6 +5673,7 @@ def preferences(request: Request = None):
             ]
         ),
         "strategy_profiles": STRATEGY_PROFILES,
+        "recommendation_rules": recommendation_rules_payload(),
         "password_management": "Logins are controlled by Railway environment variables.",
     }
 

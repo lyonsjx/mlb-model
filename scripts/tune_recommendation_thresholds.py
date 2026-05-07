@@ -27,6 +27,12 @@ from backend.project_paths import (
     DEFAULT_MIN_EDGE,
     DEFAULT_MIN_RECOMMENDED_PROBABILITY,
 )
+from backend.recommendation_rules import (
+    LINEUP_SLOT_7_MIN_EDGE,
+    LINEUP_SLOT_7_MIN_PROBABILITY,
+    LINEUP_SLOT_8_9_MIN_EDGE,
+    LINEUP_SLOT_8_9_MIN_PROBABILITY,
+)
 
 
 EDGE_THRESHOLDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8]
@@ -111,12 +117,12 @@ def apply_lineup_slot_rules(rows: pd.DataFrame) -> pd.DataFrame:
     allowed = batting_order.isna() | (batting_order <= 6)
     allowed = allowed | (
         (batting_order == 7)
-        & ((edge >= 1.5) | (probability >= 58.0))
+        & ((edge >= LINEUP_SLOT_7_MIN_EDGE) | (probability >= LINEUP_SLOT_7_MIN_PROBABILITY))
     )
     allowed = allowed | (
         batting_order.isin([8, 9])
-        & (edge >= 2.0)
-        & (probability >= 58.0)
+        & (edge >= LINEUP_SLOT_8_9_MIN_EDGE)
+        & (probability >= LINEUP_SLOT_8_9_MIN_PROBABILITY)
     )
     return output[allowed].copy()
 

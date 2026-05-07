@@ -104,6 +104,15 @@ class ProjectSmokeTest(unittest.TestCase):
 
         self.assertIn("scripts/create_batter_hit_matchup_training.py", script_text)
         self.assertIn("scripts/create_batter_pitcher_split_features.py", script_text)
+        self.assertIn("write_storage_report", script_text)
+
+    def test_recommended_picks_payload_exposes_shared_rules_and_benchmarks(self):
+        payload = api.recommended_picks()
+
+        self.assertIn("recommendation_rules", payload)
+        self.assertIn("league_benchmarks", payload)
+        self.assertIn("values", payload["league_benchmarks"])
+        self.assertIn("barrelRate", payload["league_benchmarks"]["values"])
 
     def test_games_summary_rolls_team_rows_up_to_covered_games(self):
         coverage_df = pd.DataFrame(

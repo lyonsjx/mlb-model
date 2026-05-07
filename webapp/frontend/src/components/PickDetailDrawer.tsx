@@ -3,7 +3,7 @@ import PlayerHeadshot from './PlayerHeadshot'
 import TeamBadge from './TeamBadge'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import { getPickConfidence } from '../lib/pickConfidence'
-import type { PickRow } from '../types/dashboard'
+import type { LeagueBenchmarksPayload, LeagueBenchmarkValues, PickRow } from '../types/dashboard'
 
 function formatContextValue(value?: string | number | null) {
   if (value === null || value === undefined || value === '') return 'Unknown'
@@ -94,7 +94,7 @@ type MetricContext = {
   markerPct: number
 }
 
-const LeagueBenchmarks = {
+const DefaultLeagueBenchmarks: LeagueBenchmarkValues = {
   battingAverage: 0.243,
   woba: 0.316,
   xwoba: 0.316,
@@ -180,20 +180,20 @@ function metricContext(
   }
 }
 
-function formContext(value?: number | string | null): MetricContext | null {
+function formContext(value?: number | string | null, benchmark = DefaultLeagueBenchmarks.hitGameRate): MetricContext | null {
   const rate = rateValue(value)
   if (rate === null) return null
-  const delta = rate - LeagueBenchmarks.hitGameRate
+  const delta = rate - benchmark
   if (rate >= 0.75) return { label: 'Hot', tone: 'positive', deltaText: benchmarkDeltaText(delta, 'rate'), markerPct: metricMarkerPct(delta, 'rate') }
   if (rate >= 0.62) return { label: 'Above avg', tone: 'positive', deltaText: benchmarkDeltaText(delta, 'rate'), markerPct: metricMarkerPct(delta, 'rate') }
   if (rate <= 0.40) return { label: 'Cold', tone: 'negative', deltaText: benchmarkDeltaText(delta, 'rate'), markerPct: metricMarkerPct(delta, 'rate') }
   return { label: 'Normal', tone: 'neutral', deltaText: benchmarkDeltaText(delta, 'rate'), markerPct: metricMarkerPct(delta, 'rate') }
 }
 
-function launchAngleContext(value?: number | string | null): MetricContext | null {
+function launchAngleContext(value?: number | string | null, benchmark = DefaultLeagueBenchmarks.launchAngle): MetricContext | null {
   const numeric = numericValue(value)
   if (numeric === null) return null
-  const delta = numeric - LeagueBenchmarks.launchAngle
+  const delta = numeric - benchmark
   if (numeric >= 8 && numeric <= 20) return { label: 'Ideal window', tone: 'positive', deltaText: 'Line-drive range', markerPct: metricMarkerPct(delta, 'degrees') }
   if (numeric > 28) return { label: 'Too much loft', tone: 'warn', deltaText: benchmarkDeltaText(delta, 'degrees'), markerPct: metricMarkerPct(delta, 'degrees') }
   if (numeric < 2) return { label: 'Grounder-heavy', tone: 'warn', deltaText: benchmarkDeltaText(delta, 'degrees'), markerPct: metricMarkerPct(delta, 'degrees') }
@@ -205,25 +205,25 @@ function metricTooltip(context: MetricContext, actor: 'player' | 'pitcher' = 'pl
 
   if (actor === 'pitcher') {
     if (context.tone === 'risk') {
-      return `Pitcher looks hittable here: ${delta} allowed. Tick = MLB average.`
+      return `This is a softer pitcher spot: ${delta} allowed compared with MLB average.`
     }
     if (context.tone === 'tough') {
-      return `Pitcher suppresses this: ${delta} allowed. Tick = MLB average.`
+      return `This pitcher has been tougher here: ${delta} allowed compared with MLB average.`
     }
-    return `Neutral pitcher read: ${delta} allowed. Tick = MLB average.`
+    return `Pretty close to league average: ${delta} allowed.`
   }
 
   if (context.deltaText === 'Line-drive range') {
-    return 'Good contact shape: inside the line-drive window. Tick = MLB average.'
+    return 'Good contact shape: right in the line-drive window.'
   }
 
   if (context.tone === 'positive') {
-    return `Strong bat signal: ${delta}. Tick = MLB average.`
+    return `Strong hitter signal: ${delta} better than MLB average.`
   }
   if (context.tone === 'negative' || context.tone === 'warn') {
-    return `Weak spot: ${delta}. Tick = MLB average.`
+    return `A weaker part of the profile: ${delta} from MLB average.`
   }
-  return `Neutral hitter read: ${delta}. Tick = MLB average.`
+  return `Basically league-average: ${delta}.`
 }
 
 function lineupContext(order?: number | null) {
@@ -444,9 +444,11 @@ function PitcherRow({
 export default function PickDetailDrawer({
   pick,
   onClose,
+  leagueBenchmarks,
 }: {
   pick: PickRow | null
   onClose: () => void
+  leagueBenchmarks?: LeagueBenchmarksPayload | null
 }) {
   if (!pick) {
     return null
@@ -499,6 +501,13 @@ export default function PickDetailDrawer({
     pick.matchup_batter_stand ? `${pick.matchup_batter_stand}HB` : null,
     pick.opposing_starting_pitcher_throws ? `vs ${pick.opposing_starting_pitcher_throws}HP` : null,
   ].filter(Boolean).join(' ')
+  const leagueBenchmarkValues: LeagueBenchmarkValues = {
+    ...DefaultLeagueBenchmarks,
+    ...(leagueBenchmarks?.values ?? {}),
+  }
+  const benchmarkSource = leagueBenchmarks
+    ? `${leagueBenchmarks.degraded ? 'Fallback' : `${leagueBenchmarks.season_year} MLB`} benchmarks through ${leagueBenchmarks.as_of_date}. Barrel% is barrels per tracked batted ball.`
+    : 'Default MLB benchmarks. Barrel% is barrels per tracked batted ball.'
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
@@ -593,24 +602,24 @@ export default function PickDetailDrawer({
             <span className="status-badge ok">Model evidence</span>
           </div>
           <div className="pick-evidence-grid pick-evidence-grid-three">
-            <MetricTile label="Last 7" value={formatRate(pick.batter_last_7_games_hit_rate)} detail="hit games" context={formContext(pick.batter_last_7_games_hit_rate)} />
-            <MetricTile label="Last 14" value={formatRate(pick.batter_last_14_games_hit_rate)} detail="hit games" context={formContext(pick.batter_last_14_games_hit_rate)} />
+            <MetricTile label="Last 7" value={formatRate(pick.batter_last_7_games_hit_rate)} detail="hit games" context={formContext(pick.batter_last_7_games_hit_rate, leagueBenchmarkValues.hitGameRate)} />
+            <MetricTile label="Last 14" value={formatRate(pick.batter_last_14_games_hit_rate)} detail="hit games" context={formContext(pick.batter_last_14_games_hit_rate, leagueBenchmarkValues.hitGameRate)} />
             <MetricTile
               label="Season AVG"
               value={formatDecimal(pick.batter_season_batting_avg_before)}
-              context={metricContext(pick.batter_season_batting_avg_before, LeagueBenchmarks.battingAverage, 'higher-good')}
+              context={metricContext(pick.batter_season_batting_avg_before, leagueBenchmarkValues.battingAverage, 'higher-good')}
             />
             <MetricTile
               label="wOBA"
               value={formatDecimal(pick.batter_season_woba_before)}
               detail="actual"
-              context={metricContext(pick.batter_season_woba_before, LeagueBenchmarks.woba, 'higher-good')}
+              context={metricContext(pick.batter_season_woba_before, leagueBenchmarkValues.woba, 'higher-good')}
             />
             <MetricTile
               label="xwOBA"
               value={formatDecimal(pick.batter_season_xwoba_before)}
               detail="expected"
-              context={metricContext(pick.batter_season_xwoba_before, LeagueBenchmarks.xwoba, 'higher-good')}
+              context={metricContext(pick.batter_season_xwoba_before, leagueBenchmarkValues.xwoba, 'higher-good')}
             />
             <MetricTile
               label="xwOBA Gap"
@@ -631,35 +640,35 @@ export default function PickDetailDrawer({
               label="xBA"
               value={formatDecimal(pick.batter_season_xba_before)}
               detail="season"
-              context={metricContext(pick.batter_season_xba_before, LeagueBenchmarks.xba, 'higher-good')}
+              context={metricContext(pick.batter_season_xba_before, leagueBenchmarkValues.xba, 'higher-good')}
             />
             <MetricTile
               label="xSLG"
               value={formatDecimal(pick.batter_season_xslg_before)}
               detail="season"
-              context={metricContext(pick.batter_season_xslg_before, LeagueBenchmarks.xslg, 'higher-good')}
+              context={metricContext(pick.batter_season_xslg_before, leagueBenchmarkValues.xslg, 'higher-good')}
             />
             <MetricTile
               label="Avg EV"
               value={formatMph(pick.batter_last_7_games_avg_exit_velocity ?? pick.batter_season_avg_exit_velocity_before)}
-              context={metricContext(pick.batter_last_7_games_avg_exit_velocity ?? pick.batter_season_avg_exit_velocity_before, LeagueBenchmarks.avgEv, 'higher-good', 'mph')}
+              context={metricContext(pick.batter_last_7_games_avg_exit_velocity ?? pick.batter_season_avg_exit_velocity_before, leagueBenchmarkValues.avgEv, 'higher-good', 'mph')}
             />
             <MetricTile
               label="Hard hit"
               value={formatRate(hitterSeasonHardHitRate)}
               detail={hardHitDetail}
-              context={metricContext(hitterSeasonHardHitRate, LeagueBenchmarks.hardHitRate, 'higher-good', 'rate')}
+              context={metricContext(hitterSeasonHardHitRate, leagueBenchmarkValues.hardHitRate, 'higher-good', 'rate')}
             />
             <MetricTile
               label="Barrel %"
               value={formatRate(hitterSeasonBarrelRate)}
               detail={barrelDetail}
-              context={metricContext(hitterSeasonBarrelRate, LeagueBenchmarks.barrelRate, 'higher-good', 'rate')}
+              context={metricContext(hitterSeasonBarrelRate, leagueBenchmarkValues.barrelRate, 'higher-good', 'rate')}
             />
             <MetricTile
               label="Launch angle"
               value={formatDegrees(pick.batter_last_7_games_avg_launch_angle ?? pick.batter_season_avg_launch_angle_before)}
-              context={launchAngleContext(pick.batter_last_7_games_avg_launch_angle ?? pick.batter_season_avg_launch_angle_before)}
+              context={launchAngleContext(pick.batter_last_7_games_avg_launch_angle ?? pick.batter_season_avg_launch_angle_before, leagueBenchmarkValues.launchAngle)}
             />
           </div>
         </section>
@@ -683,21 +692,21 @@ export default function PickDetailDrawer({
               season={pick.opp_pitcher_season_xba_allowed_before}
               recent={pick.opp_pitcher_last_3_games_xba_allowed}
               split={pick.pitcher_split_xba_allowed_before}
-              benchmark={LeagueBenchmarks.xba}
+              benchmark={leagueBenchmarkValues.xba}
             />
             <PitcherRow
               label="xwOBA allowed"
               season={pick.opp_pitcher_season_xwoba_allowed_before}
               recent={pick.opp_pitcher_last_3_games_xwoba_allowed}
               split={pick.pitcher_split_xwoba_allowed_before}
-              benchmark={LeagueBenchmarks.xwoba}
+              benchmark={leagueBenchmarkValues.xwoba}
             />
             <PitcherRow
               label="xSLG allowed"
               season={pick.opp_pitcher_season_xslg_allowed_before}
               recent={pick.opp_pitcher_last_3_games_xslg_allowed}
               split={pick.pitcher_split_xslg_allowed_before}
-              benchmark={LeagueBenchmarks.xslg}
+              benchmark={leagueBenchmarkValues.xslg}
             />
             <PitcherRow
               label="Hard-hit allowed"
@@ -705,7 +714,7 @@ export default function PickDetailDrawer({
               recent={pick.opp_pitcher_last_3_games_hard_hit_rate_allowed}
               split={pick.pitcher_split_hard_hit_rate_allowed_before}
               formatter={formatRate}
-              benchmark={LeagueBenchmarks.hardHitRate}
+              benchmark={leagueBenchmarkValues.hardHitRate}
               contextKind="rate"
             />
             <PitcherRow
@@ -714,7 +723,7 @@ export default function PickDetailDrawer({
               recent={pick.opp_pitcher_last_3_games_barrel_rate_allowed}
               split={pick.pitcher_split_barrel_rate_allowed_before}
               formatter={formatRate}
-              benchmark={LeagueBenchmarks.barrelRate}
+              benchmark={leagueBenchmarkValues.barrelRate}
               contextKind="rate"
             />
           </div>
@@ -729,6 +738,7 @@ export default function PickDetailDrawer({
           <EvidenceBar label="Contact quality" value={formatRate(hitterContactRate)} width={contactScore} />
           <EvidenceBar label="Pitcher data" value={inputQuality.pitcherData} width={pitcherScore} tone={inputQuality.pitcherData === 'Ready' ? 'good' : 'warn'} />
           <EvidenceBar label="Price value" value={formatPercent(pick.model_edge_pct)} width={priceScore} tone={(pick.model_edge_pct ?? 0) < 3 ? 'warn' : 'good'} />
+          <p className="pick-evidence-source">{benchmarkSource}</p>
         </section>
 
         <section className="pick-evidence-section">

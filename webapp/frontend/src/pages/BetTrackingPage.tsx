@@ -28,7 +28,7 @@ import ToastStack, { type ToastMessage } from '../components/ToastStack'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent, getLocalDateString } from '../lib/formatters'
 import { getPickConfidence } from '../lib/pickConfidence'
-import type { BetLogRow, BetSummary, PickRow, PlayerOption } from '../types/dashboard'
+import type { BetLogRow, BetSummary, LeagueBenchmarksPayload, PickRow, PlayerOption } from '../types/dashboard'
 
 type BetIdentityInput = {
   gameDate?: string | null
@@ -251,12 +251,14 @@ export default function BetTrackingPage({
   playerOptions,
   betRows,
   betSummary,
+  leagueBenchmarks,
   onRefresh,
 }: {
   picks: PickRow[]
   playerOptions: PlayerOption[]
   betRows: BetLogRow[]
   betSummary: BetSummary
+  leagueBenchmarks?: LeagueBenchmarksPayload | null
   onRefresh: () => Promise<void>
 }) {
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
@@ -1700,7 +1702,7 @@ export default function BetTrackingPage({
           />
         )}
       </section>
-      <PickDetailDrawer pick={selectedPick} onClose={() => setSelectedPick(null)} />
+      <PickDetailDrawer pick={selectedPick} leagueBenchmarks={leagueBenchmarks} onClose={() => setSelectedPick(null)} />
       <BetDetailDrawer bet={selectedBet} onClose={() => setSelectedBet(null)} />
     </>
   )

@@ -195,6 +195,59 @@ export type PickRadarRow = {
   book_implied_spread_pct?: number | null
 }
 
+export type LeagueBenchmarkValues = {
+  battingAverage: number
+  woba: number
+  xwoba: number
+  xba: number
+  xslg: number
+  avgEv: number
+  hardHitRate: number
+  barrelRate: number
+  hitGameRate: number
+  launchAngle: number
+}
+
+export type LeagueBenchmarksPayload = {
+  as_of_date: string
+  season_year: number
+  source: string
+  degraded: boolean
+  values: LeagueBenchmarkValues
+  labels?: Partial<Record<keyof LeagueBenchmarkValues, string>>
+}
+
+export type RecommendationRulesPayload = {
+  strategy_profiles?: Record<string, {
+    label: string
+    description: string
+    min_edge_pct: number
+    min_probability_pct: number
+    max_implied_probability_pct?: number | null
+  }>
+  lineup_slot_rules?: Record<string, {
+    min_edge_pct: number
+    min_probability_pct: number
+  }>
+  watchlist?: {
+    edge_relaxation_pct: number
+    min_edge_floor_pct: number
+  }
+}
+
+export type RecommendedPicksPayload = {
+  rows?: PickRow[]
+  watchlist_rows?: PickRow[]
+  radar_bet_rows?: PickRow[]
+  radar_rows?: PickRadarRow[]
+  strategy?: Record<string, string | number | null>
+  recommendation_rules?: RecommendationRulesPayload
+  league_benchmarks?: LeagueBenchmarksPayload
+  evidence_metadata?: Record<string, Record<string, string>>
+  error?: string
+  degraded?: boolean
+}
+
 export type GameTopEdgeRow = {
   batter_id?: string | number | null
   batter_name?: string | null
@@ -579,13 +632,8 @@ export type DashboardPreferences = {
 export type PreferencesPayload = {
   preferences: DashboardPreferences
   available_sportsbooks: string[]
-  strategy_profiles?: Record<string, {
-    label: string
-    description: string
-    min_edge_pct: number
-    min_probability_pct: number
-    max_implied_probability_pct?: number | null
-  }>
+  strategy_profiles?: RecommendationRulesPayload['strategy_profiles']
+  recommendation_rules?: RecommendationRulesPayload
   password_management: string
 }
 

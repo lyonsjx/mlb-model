@@ -3982,6 +3982,14 @@ h3 {
   white-space: nowrap;
 }
 
+.pick-evidence-source {
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  margin: 12px 0 0;
+}
+
 .metric-context-positive,
 .metric-context-positive .metric-context-copy {
   color: #027a48;

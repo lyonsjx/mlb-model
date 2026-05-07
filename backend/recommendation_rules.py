@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from backend.project_paths import (
+    DEFAULT_MIN_EDGE,
+    DEFAULT_MIN_RECOMMENDED_PROBABILITY,
+)
+
+
+DEFAULT_DASHBOARD_PREFERENCES = {
+    "preferred_sportsbooks": [],
+    "hide_unpreferred_books": False,
+    "strategy_mode": "balanced",
+    "min_edge_pct": DEFAULT_MIN_EDGE,
+    "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
+    "max_implied_probability_pct": None,
+}
+
+STRATEGY_PROFILES = {
+    "balanced": {
+        "label": "Balanced",
+        "description": "Latest tuning default: still needs a real edge, but no longer blocks strong higher-implied hit spots.",
+        "min_edge_pct": 0.75,
+        "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
+        "max_implied_probability_pct": None,
+    },
+    "selective": {
+        "label": "Selective",
+        "description": "Fewer picks by prioritizing higher blended hit probability over the old chalk cap.",
+        "min_edge_pct": 0.5,
+        "min_probability_pct": 62.0,
+        "max_implied_probability_pct": None,
+    },
+    "aggressive": {
+        "label": "Aggressive",
+        "description": "More volume from any positive tuned edge, with lineup and data-quality gates still active.",
+        "min_edge_pct": 0.5,
+        "min_probability_pct": 50.0,
+        "max_implied_probability_pct": None,
+    },
+    "custom": {
+        "label": "Custom",
+        "description": "Use the manually configured thresholds.",
+        "min_edge_pct": DEFAULT_MIN_EDGE,
+        "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
+        "max_implied_probability_pct": None,
+    },
+}
+
+LINEUP_SLOT_7_MIN_EDGE = 1.5
+LINEUP_SLOT_7_MIN_PROBABILITY = 58.0
+LINEUP_SLOT_8_9_MIN_EDGE = 2.0
+LINEUP_SLOT_8_9_MIN_PROBABILITY = 58.0
+WATCHLIST_EDGE_RELAXATION_PCT = 0.5
+WATCHLIST_MIN_EDGE_FLOOR_PCT = 0.25
+
+
+def _clean_optional_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(numeric) or math.isinf(numeric):
+        return None
+    return numeric
+
+
+def normalize_strategy_mode(value: Any) -> str:
+    mode = str(value or "balanced").strip().lower()
+    return mode if mode in STRATEGY_PROFILES else "balanced"
+
+
+def normalize_bet_strategy_mode(value: Any) -> str:
+    text_value = str(value or "").strip().lower()
+    if not text_value or text_value == "nan":
+        return "untracked"
+    normalized_value = text_value.replace(" ", "_").replace("-", "_")
+    if normalized_value in {*STRATEGY_PROFILES.keys(), "manual", "watchlist", "untracked"}:
+        return normalized_value
+    return normalized_value
+
+
+def apply_strategy_profile_defaults(preferences: dict[str, Any]) -> dict[str, Any]:
+    normalized = preferences.copy()
+    mode = normalize_strategy_mode(normalized.get("strategy_mode"))
+    normalized["strategy_mode"] = mode
+
+    if mode != "custom":
+        profile = STRATEGY_PROFILES[mode]
+        normalized["min_edge_pct"] = profile["min_edge_pct"]
+        normalized["min_probability_pct"] = profile["min_probability_pct"]
+        normalized["max_implied_probability_pct"] = profile["max_implied_probability_pct"]
+
+    return normalized
+
+
+def strategy_thresholds(preferences: dict[str, Any] | None = None) -> dict[str, Any]:
+    normalized = apply_strategy_profile_defaults({**DEFAULT_DASHBOARD_PREFERENCES, **(preferences or {})})
+    return {
+        "strategy_mode": normalize_strategy_mode(normalized.get("strategy_mode")),
+        "min_edge_pct": float(normalized.get("min_edge_pct") or 0),
+        "min_probability_pct": float(normalized.get("min_probability_pct") or 0),
+        "max_implied_probability_pct": _clean_optional_float(normalized.get("max_implied_probability_pct")),
+    }
+
+
+def watchlist_thresholds(preferences: dict[str, Any] | None = None) -> dict[str, Any]:
+    """
+    Watchlist is intentionally softer than official recommendation rules.
+    It should surface credible near-misses for review without promoting them as picks.
+    """
+    thresholds = strategy_thresholds(preferences)
+    return {
+        **thresholds,
+        "min_edge_pct": max(
+            WATCHLIST_MIN_EDGE_FLOOR_PCT,
+            float(thresholds["min_edge_pct"]) - WATCHLIST_EDGE_RELAXATION_PCT,
+        ),
+        "max_implied_probability_pct": None,
+    }
+
+
+def recommendation_rules_payload() -> dict[str, Any]:
+    return {
+        "strategy_profiles": STRATEGY_PROFILES,
+        "lineup_slot_rules": {
+            "slot_7": {
+                "min_edge_pct": LINEUP_SLOT_7_MIN_EDGE,
+                "min_probability_pct": LINEUP_SLOT_7_MIN_PROBABILITY,
+            },
+            "slots_8_9": {
+                "min_edge_pct": LINEUP_SLOT_8_9_MIN_EDGE,
+                "min_probability_pct": LINEUP_SLOT_8_9_MIN_PROBABILITY,
+            },
+        },
+        "watchlist": {
+            "edge_relaxation_pct": WATCHLIST_EDGE_RELAXATION_PCT,
+            "min_edge_floor_pct": WATCHLIST_MIN_EDGE_FLOOR_PCT,
+        },
+        "latest_tuning_basis": {
+            "report": "reports/latest_recommendation_threshold_tuning.md",
+            "balanced_profile": "edge >= 0.75%, probability >= 60%, no implied-probability cap",
+            "selective_profile": "edge >= 0.5%, probability >= 62%, no implied-probability cap",
+            "note": "The prior 62% implied-probability cap left too few validation rows to be useful.",
+        },
+    }

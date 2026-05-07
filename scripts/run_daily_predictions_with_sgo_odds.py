@@ -8,17 +8,14 @@ import sys
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-from backend.project_paths import (
-    DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
-    DEFAULT_MIN_EDGE,
-    DEFAULT_MIN_RECOMMENDED_PROBABILITY,
-)
+from backend.recommendation_rules import strategy_thresholds
 
 
 project_root = Path(__file__).resolve().parents[1]
 python_executable = sys.executable
 DEFAULT_SGO_ODDS_CACHE_MINUTES = float(os.getenv("SGO_ODDS_CACHE_MINUTES", "20"))
 DEFAULT_SGO_ODDS_CACHE_MIN_COVERAGE_RATIO = float(os.getenv("SGO_ODDS_CACHE_MIN_COVERAGE_RATIO", "0.75"))
+DEFAULT_RECOMMENDATION_THRESHOLDS = strategy_thresholds({"strategy_mode": "balanced"})
 
 
 def run_step(step_name, command):
@@ -300,21 +297,20 @@ def run_daily_predictions_with_sgo_odds(
             str(min_edge),
         ],
     )
-    run_step(
-        "8. Create recommended batter hit picks",
-        [
-            python_executable,
-            "scripts/create_recommended_batter_hit_picks.py",
-            "--date",
-            prediction_date,
-            "--min-edge",
-            str(min_edge),
-            "--min-probability",
-            str(min_probability),
-            "--max-implied-probability",
-            str(max_implied_probability),
-        ],
-    )
+    recommended_command = [
+        python_executable,
+        "scripts/create_recommended_batter_hit_picks.py",
+        "--date",
+        prediction_date,
+        "--min-edge",
+        str(min_edge),
+        "--min-probability",
+        str(min_probability),
+    ]
+    if max_implied_probability is not None:
+        recommended_command.extend(["--max-implied-probability", str(max_implied_probability)])
+
+    run_step("8. Create recommended batter hit picks", recommended_command)
 
     dated_edge_report = project_root / "reports" / f"batter_hit_predictions_with_odds_{prediction_date}.csv"
     dated_daily_card = project_root / "reports" / f"daily_batter_hit_card_{prediction_date}.md"
@@ -392,25 +388,25 @@ if __name__ == "__main__":
     parser.add_argument(
         "--min-edge",
         type=float,
-        default=DEFAULT_MIN_EDGE,
-        help=f"Minimum model edge percentage for positive-edge card sections. Defaults to {DEFAULT_MIN_EDGE}.",
+        default=DEFAULT_RECOMMENDATION_THRESHOLDS["min_edge_pct"],
+        help=f"Minimum model edge percentage for positive-edge card sections. Defaults to {DEFAULT_RECOMMENDATION_THRESHOLDS['min_edge_pct']}.",
     )
     parser.add_argument(
         "--min-probability",
         type=float,
-        default=DEFAULT_MIN_RECOMMENDED_PROBABILITY,
+        default=DEFAULT_RECOMMENDATION_THRESHOLDS["min_probability_pct"],
         help=(
             "Minimum blended hit probability percentage for recommended picks. "
-            f"Defaults to {DEFAULT_MIN_RECOMMENDED_PROBABILITY}."
+            f"Defaults to {DEFAULT_RECOMMENDATION_THRESHOLDS['min_probability_pct']}."
         ),
     )
     parser.add_argument(
         "--max-implied-probability",
         type=float,
-        default=DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
+        default=DEFAULT_RECOMMENDATION_THRESHOLDS["max_implied_probability_pct"],
         help=(
             "Maximum sportsbook implied probability percentage for recommended picks. "
-            f"Defaults to {DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY}."
+            f"Defaults to {DEFAULT_RECOMMENDATION_THRESHOLDS['max_implied_probability_pct']}."
         ),
     )
     parser.add_argument(

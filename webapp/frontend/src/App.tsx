@@ -16,6 +16,7 @@ import type {
   BetLogRow,
   DeploymentPayload,
   FileStatusPayload,
+  LeagueBenchmarksPayload,
   LineupCoveragePayload,
   LineupWatchPayload,
   OverviewPayload,
@@ -27,6 +28,7 @@ import type {
   PipelineStatus,
   PlayerOption,
   PreferencesPayload,
+  RecommendedPicksPayload,
 } from './types/dashboard'
 import './App.css'
 
@@ -193,6 +195,7 @@ function App() {
   const [watchlistPicks, setWatchlistPicks] = useState<PickRow[]>([])
   const [radarBetPicks, setRadarBetPicks] = useState<PickRow[]>([])
   const [pickRadarRows, setPickRadarRows] = useState<PickRadarRow[]>([])
+  const [leagueBenchmarks, setLeagueBenchmarks] = useState<LeagueBenchmarksPayload | null>(null)
   const [playerOptions, setPlayerOptions] = useState<PlayerOption[]>([])
   const [betRows, setBetRows] = useState<BetLogRow[]>([])
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null)
@@ -334,7 +337,8 @@ function App() {
       setOverview(await overviewResponse.json())
       setPipelineStatus(await statusResponse.json())
 
-      const recommendedPicksPayload = await recommendedPicksResponse.json()
+      const recommendedPicksPayload = (await recommendedPicksResponse.json()) as RecommendedPicksPayload
+      setLeagueBenchmarks(recommendedPicksPayload.league_benchmarks ?? null)
       const preserveCurrentPicks =
         preservePicksOnEmpty && !hasAnyPickPayload(recommendedPicksPayload)
       if (!preserveCurrentPicks) {
@@ -586,6 +590,7 @@ function App() {
               lineupCoverage={lineupCoverage}
               betRows={betRows}
               opportunityPicks={betTrackingPicks}
+              leagueBenchmarks={leagueBenchmarks}
             />
           ) : null}
 
@@ -596,6 +601,7 @@ function App() {
               radarBetPicks={radarBetPicks}
               pickRadarRows={pickRadarRows}
               preferences={preferences?.preferences}
+              leagueBenchmarks={leagueBenchmarks}
               onRefresh={() => loadDashboard({ showFullScreen: false })}
             />
           ) : null}
@@ -629,6 +635,7 @@ function App() {
               playerOptions={playerOptions}
               betRows={betRows}
               betSummary={overview.bet_summary}
+              leagueBenchmarks={leagueBenchmarks}
               onRefresh={loadDashboard}
             />
           ) : null}

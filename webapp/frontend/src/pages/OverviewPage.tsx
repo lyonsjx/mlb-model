@@ -26,6 +26,7 @@ import type {
   AutomationStatusPayload,
   BetLogRow,
   FileStatusPayload,
+  LeagueBenchmarksPayload,
   LineupCoveragePayload,
   LineupCoverageRow,
   OverviewPayload,
@@ -277,6 +278,7 @@ export default function OverviewPage({
   lineupCoverage,
   betRows,
   opportunityPicks,
+  leagueBenchmarks,
 }: {
   overview: OverviewPayload
   pipelineStatus: PipelineStatus | null
@@ -285,6 +287,7 @@ export default function OverviewPage({
   lineupCoverage: LineupCoveragePayload | null
   betRows: BetLogRow[]
   opportunityPicks: PickRow[]
+  leagueBenchmarks?: LeagueBenchmarksPayload | null
 }) {
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
   const lineupRows = lineupCoverage?.rows ?? EMPTY_LINEUP_ROWS
@@ -560,7 +563,7 @@ export default function OverviewPage({
         </div>
       </section>
 
-      <PickDetailDrawer pick={selectedPick} onClose={() => setSelectedPick(null)} />
+      <PickDetailDrawer pick={selectedPick} leagueBenchmarks={leagueBenchmarks} onClose={() => setSelectedPick(null)} />
     </>
   )
 }

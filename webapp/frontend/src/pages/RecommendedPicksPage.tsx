@@ -11,7 +11,7 @@ import TeamBadge from '../components/TeamBadge'
 import ToastStack, { type ToastMessage } from '../components/ToastStack'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
-import type { DashboardPreferences, PickRadarRow, PickRow } from '../types/dashboard'
+import type { DashboardPreferences, LeagueBenchmarksPayload, PickRadarRow, PickRow } from '../types/dashboard'
 
 function pickProbability(pick: PickRow) {
   return pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct
@@ -81,6 +81,7 @@ export default function RecommendedPicksPage({
   radarBetPicks,
   pickRadarRows,
   preferences,
+  leagueBenchmarks,
   onRefresh,
 }: {
   picks: PickRow[]
@@ -88,6 +89,7 @@ export default function RecommendedPicksPage({
   radarBetPicks: PickRow[]
   pickRadarRows: PickRadarRow[]
   preferences?: DashboardPreferences | null
+  leagueBenchmarks?: LeagueBenchmarksPayload | null
   onRefresh: () => Promise<void>
 }) {
   const [selectedTeam, setSelectedTeam] = useState('All')
@@ -531,7 +533,7 @@ export default function RecommendedPicksPage({
         )}
       </section>
 
-      <PickDetailDrawer pick={selectedPick} onClose={() => setSelectedPick(null)} />
+      <PickDetailDrawer pick={selectedPick} leagueBenchmarks={leagueBenchmarks} onClose={() => setSelectedPick(null)} />
     </>
   )
 }
