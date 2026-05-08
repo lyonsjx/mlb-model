@@ -25,6 +25,31 @@ LATEST_REPORT_PATH = REPORTS_PATH / "latest_weekly_model_retrain.md"
 HISTORY_CSV_PATH = REPORTS_PATH / "weekly_model_retrain_history.csv"
 
 
+def post_retrain_report_commands(model_family: str) -> list[tuple[str, str, list[str]]]:
+    return [
+        (
+            "Lineup bucket model comparison",
+            "scripts/compare_lineup_bucket_models.py",
+            ["--model-family", model_family],
+        ),
+        (
+            "Model-market blend backtest",
+            "scripts/backtest_model_market_blends.py",
+            ["--include-live-odds"],
+        ),
+        (
+            "Portfolio rule tuning",
+            "scripts/tune_portfolio_rules.py",
+            ["--include-live-odds"],
+        ),
+        (
+            "Model quality audit",
+            "scripts/create_model_quality_audit.py",
+            [],
+        ),
+    ]
+
+
 @dataclass
 class TrainingStatus:
     total_rows: int
@@ -186,6 +211,7 @@ def write_report(
     training_status: TrainingStatus | None,
     previous_metadata: dict,
     backup_path: Path | None,
+    post_report_commands: list[tuple[str, str, list[str]]] | None = None,
     error_message: str | None = None,
 ) -> None:
     REPORTS_PATH.mkdir(parents=True, exist_ok=True)
@@ -214,6 +240,13 @@ def write_report(
 
     if backup_path:
         lines.append(f"- Backup model: {backup_path}")
+
+    if post_report_commands:
+        lines.extend(["", "## Scheduled Post-Retrain Reports", ""])
+        for step_name, script_path, script_args in post_report_commands:
+            command = " ".join([script_path, *script_args]).strip()
+            lines.append(f"- {step_name}: `{command}`")
+        lines.append("- Dashboard artifact sync: `scripts/sync_dashboard_artifacts.py`")
 
     latest_metadata = load_model_metadata()
     if latest_metadata:
@@ -308,6 +341,7 @@ def main() -> int:
     run_date = parse_iso_date(args.today)
     previous_metadata = load_model_metadata()
     backup_path = None
+    post_report_commands: list[tuple[str, str, list[str]]] = []
 
     if not args.force and not is_monday(run_date):
         reason = "Weekly retraining only runs automatically on Mondays."
@@ -353,11 +387,9 @@ def main() -> int:
         )
 
         if not args.skip_post_reports:
-            run_python_script("scripts/compare_lineup_bucket_models.py", ["--model-family", args.model_family])
-            run_python_script("scripts/backtest_model_market_blends.py", ["--include-live-odds"])
-            run_python_script("scripts/tune_portfolio_rules.py", ["--include-live-odds"])
-            run_python_script("scripts/create_model_quality_audit.py")
-            run_python_script("scripts/sync_dashboard_artifacts.py")
+            post_report_commands = post_retrain_report_commands(args.model_family)
+            for _, script_path, script_args in post_report_commands:
+                run_python_script(script_path, script_args)
 
         write_report(
             run_date=run_date,
@@ -366,7 +398,10 @@ def main() -> int:
             training_status=training_status,
             previous_metadata=previous_metadata,
             backup_path=backup_path,
+            post_report_commands=post_report_commands,
         )
+        if not args.skip_post_reports:
+            run_python_script("scripts/sync_dashboard_artifacts.py")
         print(f"Weekly retrain report written to: {LATEST_REPORT_PATH}")
         return 0
     except Exception as exc:

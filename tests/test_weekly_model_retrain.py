@@ -63,6 +63,21 @@ class WeeklyModelRetrainTest(unittest.TestCase):
         self.assertTrue(should_run)
         self.assertIn("force", reason.lower())
 
+    def test_post_retrain_reports_include_portfolio_tuning_before_artifact_sync(self):
+        commands = weekly.post_retrain_report_commands("hist_gradient_boosting")
+        scripts = [script_path for _, script_path, _ in commands]
+
+        self.assertIn("scripts/tune_portfolio_rules.py", scripts)
+        self.assertLess(
+            scripts.index("scripts/backtest_model_market_blends.py"),
+            scripts.index("scripts/tune_portfolio_rules.py"),
+        )
+        self.assertLess(
+            scripts.index("scripts/tune_portfolio_rules.py"),
+            scripts.index("scripts/create_model_quality_audit.py"),
+        )
+        self.assertNotIn("scripts/sync_dashboard_artifacts.py", scripts)
+
     def test_load_model_metadata_handles_missing_or_legacy_model(self):
         self.assertEqual(weekly.load_model_metadata(Path("/tmp/not-a-real-model.joblib")), {})
 
