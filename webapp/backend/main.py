@@ -5387,6 +5387,16 @@ def read_prediction_rows_for_coverage_dates(coverage_df: pd.DataFrame) -> pd.Dat
     return pd.concat(prediction_frames, ignore_index=True)
 
 
+def dataframe_has_matched_odds(df: pd.DataFrame) -> bool:
+    for column in ["sportsbook", "american_odds", "sportsbook_implied_probability_pct"]:
+        if column not in df.columns:
+            continue
+        values = df[column].dropna().astype(str).str.strip()
+        if values.replace({"nan": "", "None": "", "null": ""}).ne("").any():
+            return True
+    return False
+
+
 def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, Any] | None = None) -> str | None:
     if len(edge_df) == 0:
         return None
@@ -5398,7 +5408,12 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
             working_df[column] = pd.to_numeric(working_df[column], errors="coerce")
 
     if "model_edge_pct" not in working_df.columns:
+        if not dataframe_has_matched_odds(working_df):
+            return "No matched odds available"
         return "Missing edge values"
+
+    if working_df["model_edge_pct"].notna().sum() == 0 and not dataframe_has_matched_odds(working_df):
+        return "No matched odds available"
 
     positive_edge_df = working_df[working_df["model_edge_pct"] >= thresholds["min_edge_pct"]].copy()
     if len(positive_edge_df) == 0:

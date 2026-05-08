@@ -239,6 +239,39 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertEqual(sync_dashboard_artifacts.csv_data_row_count("a,b\n,\n"), 0)
         self.assertEqual(sync_dashboard_artifacts.csv_data_row_count("a,b\n1,2\n"), 1)
 
+    def test_dashboard_artifact_sync_replaces_stored_recs_with_old_schema(self):
+        original_local_count = sync_dashboard_artifacts.local_csv_data_row_count
+        original_read_artifact = sync_dashboard_artifacts.read_artifact_text
+        try:
+            sync_dashboard_artifacts.local_csv_data_row_count = lambda path: 0
+            sync_dashboard_artifacts.read_artifact_text = lambda key: (
+                "game_date,batter_id,batter_name,team,opponent,sportsbook,american_odds,model_edge_pct\n"
+                "2026-05-02,1,Old Pick,TOR,TB,betmgm,-120,3.1\n"
+            )
+
+            self.assertFalse(sync_dashboard_artifacts.should_preserve_existing_artifact("recommended_picks_csv"))
+        finally:
+            sync_dashboard_artifacts.local_csv_data_row_count = original_local_count
+            sync_dashboard_artifacts.read_artifact_text = original_read_artifact
+
+    def test_dashboard_artifact_sync_preserves_valid_stored_recs_when_local_empty(self):
+        original_local_count = sync_dashboard_artifacts.local_csv_data_row_count
+        original_read_artifact = sync_dashboard_artifacts.read_artifact_text
+        contract = sync_dashboard_artifacts.artifact_contract_for_path(
+            sync_dashboard_artifacts.RECOMMENDED_PICK_CSV_PATH
+        )
+        self.assertIsNotNone(contract)
+        valid_header = ",".join(contract.required_columns)
+        valid_row = ",".join("1" for _ in contract.required_columns)
+        try:
+            sync_dashboard_artifacts.local_csv_data_row_count = lambda path: 0
+            sync_dashboard_artifacts.read_artifact_text = lambda key: f"{valid_header}\n{valid_row}\n"
+
+            self.assertTrue(sync_dashboard_artifacts.should_preserve_existing_artifact("recommended_picks_csv"))
+        finally:
+            sync_dashboard_artifacts.local_csv_data_row_count = original_local_count
+            sync_dashboard_artifacts.read_artifact_text = original_read_artifact
+
     def test_weekly_model_retrain_scheduler_due_window(self):
         monday_after_schedule = datetime(2026, 5, 4, 9, 16, tzinfo=ZoneInfo("America/Toronto"))
         monday_before_schedule = datetime(2026, 5, 4, 9, 14, tzinfo=ZoneInfo("America/Toronto"))

@@ -16,6 +16,7 @@ from backend.model_artifacts import (
     persist_production_model_artifact,
 )
 from backend.project_paths import CONFIG_PATH, DATA_PATH, LOGS_PATH, REPORTS_PATH
+from scripts.artifact_contracts import ARTIFACT_CONTRACTS
 
 
 ARTIFACTS = [
@@ -124,13 +125,58 @@ def stored_csv_data_row_count(artifact_key):
         return 0
 
 
+def artifact_contract_for_path(path):
+    path = Path(path)
+    for contract in ARTIFACT_CONTRACTS:
+        if Path(contract.path) == path:
+            return contract
+    return None
+
+
+def csv_header_columns(content_text):
+    if not content_text:
+        return []
+
+    reader = csv.reader(StringIO(content_text))
+    try:
+        return [str(column).strip() for column in next(reader)]
+    except StopIteration:
+        return []
+
+
+def stored_csv_matches_current_contract(artifact_key, path):
+    contract = artifact_contract_for_path(path)
+    if contract is None:
+        return True
+
+    try:
+        content_text = read_artifact_text(artifact_key)
+    except Exception:
+        return False
+
+    header_columns = set(csv_header_columns(content_text))
+    missing_columns = [column for column in contract.required_columns if column not in header_columns]
+    if missing_columns:
+        print(
+            "Stored dashboard artifact does not match the current schema; "
+            f"replacing {artifact_key}. Missing columns: {', '.join(missing_columns)}"
+        )
+        return False
+
+    return True
+
+
 def should_preserve_existing_artifact(artifact_key):
     if artifact_key in PRESERVE_ON_EMPTY_CSV_ARTIFACT_KEYS:
-        local_rows = local_csv_data_row_count(PRESERVE_ON_EMPTY_CSV_ARTIFACT_KEYS[artifact_key])
+        artifact_path = PRESERVE_ON_EMPTY_CSV_ARTIFACT_KEYS[artifact_key]
+        local_rows = local_csv_data_row_count(artifact_path)
         if local_rows > 0:
             return False
 
-        return stored_csv_data_row_count(artifact_key) > 0
+        return (
+            stored_csv_data_row_count(artifact_key) > 0
+            and stored_csv_matches_current_contract(artifact_key, artifact_path)
+        )
 
     if artifact_key not in PRESERVE_WITH_RECOMMENDED_CSV_ARTIFACT_KEYS:
         return False
@@ -139,7 +185,10 @@ def should_preserve_existing_artifact(artifact_key):
     if local_rows > 0:
         return False
 
-    return stored_csv_data_row_count(RECOMMENDED_PICK_CSV_ARTIFACT_KEY) > 0
+    return (
+        stored_csv_data_row_count(RECOMMENDED_PICK_CSV_ARTIFACT_KEY) > 0
+        and stored_csv_matches_current_contract(RECOMMENDED_PICK_CSV_ARTIFACT_KEY, RECOMMENDED_PICK_CSV_PATH)
+    )
 
 
 def format_optional_artifact_summary(artifact_keys):

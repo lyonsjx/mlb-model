@@ -82,6 +82,24 @@ class StrategyModeTest(unittest.TestCase):
         self.assertEqual(explainer["detail"], "Missing edge values")
         self.assertEqual(explainer["rows_evaluated"], 1)
 
+    def test_prediction_rows_without_odds_explain_matched_odds_gap(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "batter_name": "No Odds",
+                    "team": "TOR",
+                    "opponent": "TB",
+                    "calibrated_hit_probability_pct": 60.0,
+                },
+            ]
+        )
+
+        rows = build_strategy_recommendation_rows(source_df, {"strategy_mode": "balanced"})
+        explainer = build_pick_board_explainer(source_df, rows, {"strategy_mode": "balanced"})
+
+        self.assertEqual(len(rows), 0)
+        self.assertEqual(explainer["detail"], "No matched odds available")
+
     def test_strategy_recommendation_rows_are_tagged(self):
         source_df = pd.DataFrame(
             [

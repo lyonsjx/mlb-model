@@ -385,7 +385,7 @@ export default function OverviewPage({
           tone={lineupsReady === scheduleGames.length && scheduleGames.length > 0 ? 'green' : 'amber'}
         />
         <MetricCard
-          label="Odds Synced"
+          label="Matched Odds"
           value={oddsSynced}
           icon={<RadioTower size={22} />}
           tone={oddsSynced > 0 ? 'green' : 'amber'}
@@ -545,8 +545,8 @@ export default function OverviewPage({
               </div>
               <div>
                 <span className={oddsSynced > 0 ? 'overview-health-dot ok' : 'overview-health-dot warn'} />
-                <span>Odds API</span>
-                <strong>{oddsSynced > 0 ? 'Synced' : 'Pending'}</strong>
+                <span>Matched Odds</span>
+                <strong>{oddsSynced > 0 ? 'Ready' : 'Pending'}</strong>
               </div>
               <div>
                 <span className={modelStatus.healthy ? 'overview-health-dot ok' : 'overview-health-dot warn'} />
