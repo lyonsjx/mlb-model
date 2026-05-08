@@ -371,7 +371,8 @@ export default function BetDetailDrawer({
   useEffect(() => {
     let isActive = true
 
-    if (!bet?.game_date || !bet?.batter_id) {
+    const requestGameDate = bet?.game_date || bet?.bet_date || ''
+    if (!requestGameDate || !bet?.batter_id) {
       queueMicrotask(() => {
         if (!isActive) return
         setStory(null)
@@ -385,7 +386,7 @@ export default function BetDetailDrawer({
 
     const controller = new AbortController()
     const params = new URLSearchParams({
-      game_date: queryValue(bet.game_date),
+      game_date: queryValue(requestGameDate),
       batter_id: queryValue(bet.batter_id),
       game_pk: queryValue(bet.game_pk),
       team: queryValue(bet.team),
@@ -434,6 +435,17 @@ export default function BetDetailDrawer({
   const modelProbability = enrichedModel?.calibrated_hit_probability_pct
   const marketProbability = enrichedModel?.sportsbook_implied_probability_pct
   const modelEdge = enrichedModel?.model_edge_pct
+  const hasModelSnapshot = Boolean(
+    enrichedModel && [
+      enrichedModel.calibrated_hit_probability_pct,
+      enrichedModel.blended_hit_probability_pct,
+      enrichedModel.sportsbook_implied_probability_pct,
+      enrichedModel.model_edge_pct,
+      enrichedModel.batting_order,
+      enrichedModel.opposing_starting_pitcher_name,
+      enrichedModel.data_quality_flag,
+    ].some((value) => value !== null && value !== undefined && value !== ''),
+  )
   const hasUsefulModelMetrics =
     hasMetricValue(blendedProbability) ||
     hasMetricValue(modelProbability) ||
@@ -446,6 +458,10 @@ export default function BetDetailDrawer({
       ? 'Settled bet. Statcast plate appearances are not attached yet.'
       : 'Pregame or open bet. Plate appearances will appear after first pitch.'
   }, [bet?.status, isStoryLoading, story?.summary])
+  const modelQualityLabel = hasModelSnapshot ? formatDetailValue(enrichedModel?.data_quality_flag) : 'Unavailable'
+  const battingOrderLabel = hasModelSnapshot ? (enrichedModel?.batting_order || 'Unknown') : 'Unavailable'
+  const pitcherLabel = hasModelSnapshot ? (enrichedModel?.opposing_starting_pitcher_name || 'Unknown') : 'Unavailable'
+  const recentFormLabel = modelQualityLabel === 'Complete Matchup' ? 'Ready' : hasModelSnapshot ? 'Limited' : 'Unavailable'
 
   if (!bet) return null
 
@@ -621,11 +637,16 @@ export default function BetDetailDrawer({
             <ChevronUp size={18} />
           </div>
           <div className="model-context-grid">
-            <div><span><UserRound size={16} /> Batting order</span><strong>{enrichedModel?.batting_order ?? 'Unknown'}</strong></div>
-            <div><span><UserRound size={16} /> Batter recent form</span><strong>{formatDetailValue(enrichedModel?.data_quality_flag) === 'Complete Matchup' ? 'Ready' : 'Limited'}</strong></div>
-            <div><span><UserRound size={16} /> Opposing starter</span><strong>{enrichedModel?.opposing_starting_pitcher_name ?? 'Unknown'}</strong></div>
-            <div><span><UserRound size={16} /> Pitcher matchup</span><strong>{formatDetailValue(enrichedModel?.data_quality_flag)}</strong></div>
+            <div><span><UserRound size={16} /> Batting order</span><strong>{battingOrderLabel}</strong></div>
+            <div><span><UserRound size={16} /> Batter recent form</span><strong>{recentFormLabel}</strong></div>
+            <div><span><UserRound size={16} /> Opposing starter</span><strong>{pitcherLabel}</strong></div>
+            <div><span><UserRound size={16} /> Model inputs</span><strong>{modelQualityLabel}</strong></div>
           </div>
+          {!hasModelSnapshot ? (
+            <p className="drawer-note model-context-note">
+              No saved model snapshot is attached to this older bet-log row.
+            </p>
+          ) : null}
         </section>
 
         {bet.notes ? (

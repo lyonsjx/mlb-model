@@ -268,7 +268,7 @@ ARTIFACT_KEYS_BY_PATH = {
     str(LOGS_PATH / "run_if_ready_log.csv"): "run_if_ready_log_csv",
 }
 
-BET_LOG_COLUMNS = [
+BET_LOG_BASE_COLUMNS = [
     "bet_date",
     "game_date",
     "game_pk",
@@ -286,6 +286,30 @@ BET_LOG_COLUMNS = [
     "result",
     "profit_loss_dollars",
     "strategy_mode",
+]
+
+BET_LOG_MODEL_CONTEXT_COLUMNS = [
+    "prediction_model_variant",
+    "lineup_bucket_model_used",
+    "global_calibrated_hit_probability_pct",
+    "global_raw_hit_probability_pct",
+    "calibrated_hit_probability_pct",
+    "blended_hit_probability_pct",
+    "raw_hit_probability_pct",
+    "sportsbook_implied_probability_pct",
+    "model_edge_pct",
+    "raw_model_edge_pct",
+    "data_quality_flag",
+    "batting_order",
+    "opposing_starting_pitcher_name",
+    "batter_stand",
+    "matchup_batter_stand",
+    "opposing_starting_pitcher_throws",
+]
+
+BET_LOG_COLUMNS = [
+    *BET_LOG_BASE_COLUMNS,
+    *BET_LOG_MODEL_CONTEXT_COLUMNS,
     "notes",
 ]
 
@@ -590,6 +614,22 @@ class BetLogRow(BaseModel):
     result: str = "Pending"
     profit_loss_dollars: float = 0
     strategy_mode: str = "manual"
+    prediction_model_variant: str = ""
+    lineup_bucket_model_used: str = ""
+    global_calibrated_hit_probability_pct: float | None = None
+    global_raw_hit_probability_pct: float | None = None
+    calibrated_hit_probability_pct: float | None = None
+    blended_hit_probability_pct: float | None = None
+    raw_hit_probability_pct: float | None = None
+    sportsbook_implied_probability_pct: float | None = None
+    model_edge_pct: float | None = None
+    raw_model_edge_pct: float | None = None
+    data_quality_flag: str = ""
+    batting_order: str = ""
+    opposing_starting_pitcher_name: str = ""
+    batter_stand: str = ""
+    matchup_batter_stand: str = ""
+    opposing_starting_pitcher_throws: str = ""
     notes: str = ""
 
     @field_validator(
@@ -605,6 +645,14 @@ class BetLogRow(BaseModel):
         "status",
         "result",
         "strategy_mode",
+        "prediction_model_variant",
+        "lineup_bucket_model_used",
+        "data_quality_flag",
+        "batting_order",
+        "opposing_starting_pitcher_name",
+        "batter_stand",
+        "matchup_batter_stand",
+        "opposing_starting_pitcher_throws",
         "notes",
         mode="before",
     )
@@ -2036,6 +2084,18 @@ def normalize_date_string(value: Any) -> str:
         return text_value
 
 
+def normalize_optional_text(value: Any) -> str:
+    if value is None:
+        return ""
+    try:
+        if pd.isna(value):
+            return ""
+    except TypeError:
+        pass
+    text_value = str(value).strip()
+    return "" if text_value.lower() == "nan" else text_value
+
+
 def normalize_bet_log_df(df: pd.DataFrame) -> pd.DataFrame:
     if len(df) == 0:
         return pd.DataFrame(columns=BET_LOG_COLUMNS)
@@ -2061,10 +2121,33 @@ def normalize_bet_log_df(df: pd.DataFrame) -> pd.DataFrame:
     working_df["opponent"] = working_df["opponent"].astype(str).str.strip().str.upper()
     working_df["sportsbook"] = working_df["sportsbook"].astype(str).str.strip()
     working_df["market"] = working_df["market"].apply(normalize_market_value)
-    working_df["notes"] = working_df["notes"].astype(str).str.strip()
+    for column in [
+        "prediction_model_variant",
+        "lineup_bucket_model_used",
+        "data_quality_flag",
+        "batting_order",
+        "opposing_starting_pitcher_name",
+        "batter_stand",
+        "matchup_batter_stand",
+        "opposing_starting_pitcher_throws",
+        "notes",
+    ]:
+        working_df[column] = working_df[column].apply(normalize_optional_text)
 
     for column in ["line", "american_odds", "stake_units", "stake_dollars", "profit_loss_dollars"]:
         working_df[column] = pd.to_numeric(working_df[column], errors="coerce").fillna(0)
+
+    for column in [
+        "global_calibrated_hit_probability_pct",
+        "global_raw_hit_probability_pct",
+        "calibrated_hit_probability_pct",
+        "blended_hit_probability_pct",
+        "raw_hit_probability_pct",
+        "sportsbook_implied_probability_pct",
+        "model_edge_pct",
+        "raw_model_edge_pct",
+    ]:
+        working_df[column] = pd.to_numeric(working_df[column], errors="coerce")
 
     working_df["status"] = working_df["status"].astype(str).str.strip().replace({"": "Pending"})
     working_df["result"] = working_df["result"].astype(str).str.strip().replace({"": "Pending"})
@@ -2385,18 +2468,23 @@ def build_bet_detail_rows(
 
         eval_row = matched_eval.iloc[0].to_dict() if len(matched_eval) else {}
         clv_row = clv_lookup.loc[index].to_dict() if len(clv_lookup) and index in clv_lookup.index else {}
+
+        def model_value(field: str):
+            eval_value = clean_value(eval_row.get(field))
+            return eval_value if eval_value is not None else clean_value(bet.get(field))
+
         rows.append(
             {
                 **sanitize_for_json(bet.to_dict()),
                 "row_index": int(index),
                 "actual_hits": clean_value(eval_row.get("actual_hits")),
                 "actual_hit": clean_value(eval_row.get("actual_hit")),
-                "model_edge_pct": clean_value(eval_row.get("model_edge_pct")),
-                "raw_model_edge_pct": clean_value(eval_row.get("raw_model_edge_pct")),
-                "calibrated_hit_probability_pct": clean_value(eval_row.get("calibrated_hit_probability_pct")),
-                "blended_hit_probability_pct": clean_value(eval_row.get("blended_hit_probability_pct")),
-                "sportsbook_implied_probability_pct": clean_value(eval_row.get("sportsbook_implied_probability_pct")),
-                "data_quality_flag": clean_value(eval_row.get("data_quality_flag")),
+                "model_edge_pct": model_value("model_edge_pct"),
+                "raw_model_edge_pct": model_value("raw_model_edge_pct"),
+                "calibrated_hit_probability_pct": model_value("calibrated_hit_probability_pct"),
+                "blended_hit_probability_pct": model_value("blended_hit_probability_pct"),
+                "sportsbook_implied_probability_pct": model_value("sportsbook_implied_probability_pct"),
+                "data_quality_flag": model_value("data_quality_flag"),
                 "opening_implied_probability_pct": clean_value(clv_row.get("opening_implied_probability_pct")),
                 "latest_american_odds": clean_value(clv_row.get("latest_american_odds")),
                 "latest_implied_probability_pct": clean_value(clv_row.get("latest_implied_probability_pct")),
@@ -2410,7 +2498,7 @@ def build_bet_detail_rows(
 
 
 def build_performance_payload(username: str) -> dict[str, Any]:
-    bet_log_df = normalize_bet_log_df(read_bet_log(username))
+    bet_log_df = enrich_bet_log_model_context(read_bet_log(username))
     evaluation_df = read_csv(LATEST_FILES["evaluation_results_csv"])
     evaluation_history_df = read_csv(LATEST_FILES["evaluation_history_csv"])
     edge_df = read_csv(LATEST_FILES["edge_report_csv"])
@@ -2880,26 +2968,49 @@ def load_lineup_game_context(game_pks: list[Any]) -> dict[str, dict[str, Any]]:
     return context_by_game_pk
 
 
+def load_bet_model_context_frames(normalized_date: str) -> list[pd.DataFrame]:
+    source_paths = [
+        REPORTS_PATH / f"batter_hit_predictions_with_odds_{normalized_date}.csv",
+        REPORTS_PATH / f"recommended_batter_hit_picks_{normalized_date}.csv",
+        REPORTS_PATH / f"batter_hit_prediction_results_{normalized_date}.csv",
+        REPORTS_PATH / f"batter_hit_predictions_{normalized_date}.csv",
+        LATEST_FILES["edge_report_csv"],
+        LATEST_FILES["recommended_picks_csv"],
+        LATEST_FILES["evaluation_results_csv"],
+    ]
+    seen_paths: set[str] = set()
+    source_frames = []
+    for source_path in source_paths:
+        source_key = str(source_path)
+        if source_key in seen_paths:
+            continue
+        seen_paths.add(source_key)
+        source_frames.append(read_csv(source_path))
+    return source_frames
+
+
 def find_bet_model_context(
     game_date: str,
     batter_id: str,
     team: str | None = None,
     opponent: str | None = None,
     sportsbook: str | None = None,
+    source_frames: list[pd.DataFrame] | None = None,
 ) -> dict[str, Any] | None:
-    source_frames = [
-        read_csv(LATEST_FILES["evaluation_results_csv"]),
-        read_csv(LATEST_FILES["edge_report_csv"]),
-    ]
+    normalized_date = normalize_date_string(game_date)
+    if source_frames is None:
+        source_frames = load_bet_model_context_frames(normalized_date)
 
     for source_df in source_frames:
         if len(source_df) == 0 or not {"game_date", "batter_id"}.issubset(source_df.columns):
             continue
 
         working_df = source_df.copy()
+        working_df["_context_batter_key"] = working_df["batter_id"].apply(lambda value: clv_player_key({"batter_id": value}))
+        target_batter_key = clv_player_key({"batter_id": batter_id})
         mask = (
-            working_df["game_date"].astype(str).eq(str(game_date))
-            & working_df["batter_id"].astype(str).eq(str(batter_id))
+            working_df["game_date"].astype(str).eq(str(normalized_date))
+            & working_df["_context_batter_key"].eq(target_batter_key)
         )
         if team and "team" in working_df.columns:
             mask &= working_df["team"].astype(str).str.upper().eq(str(team).upper())
@@ -2924,14 +3035,22 @@ def find_bet_model_context(
 
         row = matched_df.iloc[0]
         fields = [
+            "prediction_model_variant",
+            "lineup_bucket_model_used",
+            "global_calibrated_hit_probability_pct",
+            "global_raw_hit_probability_pct",
             "calibrated_hit_probability_pct",
             "blended_hit_probability_pct",
+            "raw_hit_probability_pct",
             "sportsbook_implied_probability_pct",
             "model_edge_pct",
             "raw_model_edge_pct",
             "data_quality_flag",
             "batting_order",
             "opposing_starting_pitcher_name",
+            "batter_stand",
+            "matchup_batter_stand",
+            "opposing_starting_pitcher_throws",
             "sportsbook",
             "american_odds",
             "actual_hits",
@@ -2940,6 +3059,58 @@ def find_bet_model_context(
         return sanitize_for_json({field: clean_value(row.get(field)) for field in fields if field in matched_df.columns})
 
     return None
+
+
+def bet_row_has_model_context(row: pd.Series) -> bool:
+    for column in [
+        "calibrated_hit_probability_pct",
+        "blended_hit_probability_pct",
+        "sportsbook_implied_probability_pct",
+        "model_edge_pct",
+        "batting_order",
+        "opposing_starting_pitcher_name",
+        "data_quality_flag",
+    ]:
+        value = clean_value(row.get(column))
+        if value not in (None, ""):
+            return True
+    return False
+
+
+def enrich_bet_log_model_context(bet_log_df: pd.DataFrame) -> pd.DataFrame:
+    if len(bet_log_df) == 0:
+        return normalize_bet_log_df(bet_log_df)
+
+    enriched_df = normalize_bet_log_df(bet_log_df).copy().astype(object)
+    source_frames_by_date: dict[str, list[pd.DataFrame]] = {}
+    for index, row in enriched_df.iterrows():
+        if bet_row_has_model_context(row):
+            continue
+
+        lookup_date = normalize_date_string(row.get("game_date")) or normalize_date_string(row.get("bet_date"))
+        batter_id = str(clean_value(row.get("batter_id")) or "").strip()
+        if not lookup_date or not batter_id:
+            continue
+
+        if lookup_date not in source_frames_by_date:
+            source_frames_by_date[lookup_date] = load_bet_model_context_frames(lookup_date)
+
+        context = find_bet_model_context(
+            lookup_date,
+            batter_id,
+            team=clean_value(row.get("team")),
+            opponent=clean_value(row.get("opponent")),
+            sportsbook=clean_value(row.get("sportsbook")),
+            source_frames=source_frames_by_date[lookup_date],
+        )
+        if not context:
+            continue
+
+        for column in BET_LOG_MODEL_CONTEXT_COLUMNS:
+            if column in context:
+                enriched_df.at[index, column] = context[column]
+
+    return normalize_bet_log_df(enriched_df)
 
 
 def pick_identity_key(row: pd.Series | dict[str, Any]) -> str:
@@ -6994,7 +7165,7 @@ def update_bankroll(settings: BankrollSettings, request: Request = None):
 
 @app.get("/api/bet-log")
 def bet_log(request: Request = None):
-    df = normalize_bet_log_df(read_bet_log(current_username(request)))
+    df = enrich_bet_log_model_context(read_bet_log(current_username(request)))
     return {
         "summary": summarize_bet_log(df),
         "rows": dataframe_to_records(df),

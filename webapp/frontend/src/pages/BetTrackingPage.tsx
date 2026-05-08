@@ -578,6 +578,27 @@ export default function BetTrackingPage({
     return [watchlistNote, portfolioNote, notes].filter(Boolean).join(' | ')
   }
 
+  function modelSnapshotForPick(pick: PickRow) {
+    return {
+      prediction_model_variant: pick.prediction_model_variant ?? '',
+      lineup_bucket_model_used: pick.lineup_bucket_model_used ?? '',
+      global_calibrated_hit_probability_pct: pick.global_calibrated_hit_probability_pct ?? null,
+      global_raw_hit_probability_pct: pick.global_raw_hit_probability_pct ?? null,
+      calibrated_hit_probability_pct: pick.calibrated_hit_probability_pct ?? null,
+      blended_hit_probability_pct: pick.blended_hit_probability_pct ?? null,
+      raw_hit_probability_pct: pick.raw_hit_probability_pct ?? null,
+      sportsbook_implied_probability_pct: pick.sportsbook_implied_probability_pct ?? null,
+      model_edge_pct: pick.model_edge_pct ?? null,
+      raw_model_edge_pct: pick.raw_model_edge_pct ?? null,
+      data_quality_flag: pick.data_quality_flag ?? '',
+      batting_order: pick.batting_order ?? '',
+      opposing_starting_pitcher_name: pick.opposing_starting_pitcher_name ?? '',
+      batter_stand: pick.batter_stand ?? '',
+      matchup_batter_stand: pick.matchup_batter_stand ?? '',
+      opposing_starting_pitcher_throws: pick.opposing_starting_pitcher_throws ?? '',
+    }
+  }
+
   function updateManualBet(key: keyof BetLogRow, value: string | number) {
     setManualBet((currentBet) => ({
       ...currentBet,
@@ -789,6 +810,7 @@ export default function BetTrackingPage({
               : pick.recommendation_tier === 'Watchlist'
                 ? 'watchlist'
                 : 'untracked'),
+          ...modelSnapshotForPick(pick),
           notes: notesForPick(pick),
         }))
 

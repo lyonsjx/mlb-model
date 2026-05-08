@@ -358,6 +358,22 @@ export type BetLogRow = {
   result: string
   profit_loss_dollars: number
   strategy_mode?: string
+  prediction_model_variant?: string | null
+  lineup_bucket_model_used?: string | null
+  global_calibrated_hit_probability_pct?: number | null
+  global_raw_hit_probability_pct?: number | null
+  calibrated_hit_probability_pct?: number | null
+  blended_hit_probability_pct?: number | null
+  raw_hit_probability_pct?: number | null
+  sportsbook_implied_probability_pct?: number | null
+  model_edge_pct?: number | null
+  raw_model_edge_pct?: number | null
+  data_quality_flag?: string | null
+  batting_order?: string | number | null
+  opposing_starting_pitcher_name?: string | null
+  batter_stand?: string | null
+  matchup_batter_stand?: string | null
+  opposing_starting_pitcher_throws?: string | null
   notes: string
 }
 

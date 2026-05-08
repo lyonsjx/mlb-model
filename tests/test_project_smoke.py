@@ -71,6 +71,109 @@ class ProjectSmokeTest(unittest.TestCase):
 
         self.assertTrue(df.empty)
 
+    def test_bet_model_context_uses_dated_prediction_reports(self):
+        with TemporaryDirectory() as temp_dir:
+            reports_path = Path(temp_dir)
+            original_reports_path = api.REPORTS_PATH
+
+            try:
+                api.REPORTS_PATH = reports_path
+                pd.DataFrame(
+                    [
+                        {
+                            "game_date": "2099-05-08",
+                            "batter_id": "123",
+                            "batter_name": "Context Batter",
+                            "team": "TOR",
+                            "opponent": "LAA",
+                            "sportsbook": "fanduel",
+                            "american_odds": -135,
+                            "calibrated_hit_probability_pct": 52.0,
+                            "blended_hit_probability_pct": 56.0,
+                            "sportsbook_implied_probability_pct": 57.4,
+                            "model_edge_pct": -1.4,
+                            "data_quality_flag": "complete_matchup",
+                            "batting_order": 9,
+                            "opposing_starting_pitcher_name": "Reid Detmers",
+                        }
+                    ]
+                ).to_csv(reports_path / "batter_hit_predictions_with_odds_2099-05-08.csv", index=False)
+
+                context = api.find_bet_model_context(
+                    "2099-05-08",
+                    "123",
+                    team="TOR",
+                    opponent="LAA",
+                    sportsbook="fanduel",
+                )
+            finally:
+                api.REPORTS_PATH = original_reports_path
+
+        self.assertIsNotNone(context)
+        self.assertEqual(context["batting_order"], 9)
+        self.assertEqual(context["opposing_starting_pitcher_name"], "Reid Detmers")
+        self.assertEqual(context["model_edge_pct"], -1.4)
+
+    def test_bet_log_enrichment_backfills_missing_model_snapshot(self):
+        with TemporaryDirectory() as temp_dir:
+            reports_path = Path(temp_dir)
+            original_reports_path = api.REPORTS_PATH
+
+            try:
+                api.REPORTS_PATH = reports_path
+                pd.DataFrame(
+                    [
+                        {
+                            "game_date": "2099-05-08",
+                            "batter_id": "456",
+                            "batter_name": "Saved Batter",
+                            "team": "MIA",
+                            "opponent": "BAL",
+                            "sportsbook": "draftkings",
+                            "american_odds": -121,
+                            "calibrated_hit_probability_pct": 61.0,
+                            "blended_hit_probability_pct": 62.5,
+                            "sportsbook_implied_probability_pct": 54.8,
+                            "model_edge_pct": 7.7,
+                            "data_quality_flag": "complete_matchup",
+                            "batting_order": 1,
+                            "opposing_starting_pitcher_name": "Example Starter",
+                        }
+                    ]
+                ).to_csv(reports_path / "batter_hit_predictions_with_odds_2099-05-08.csv", index=False)
+
+                enriched_df = api.enrich_bet_log_model_context(
+                    pd.DataFrame(
+                        [
+                            {
+                                "bet_date": "2099-05-08",
+                                "game_date": "2099-05-08",
+                                "batter_id": "456",
+                                "batter_name": "Saved Batter",
+                                "team": "MIA",
+                                "opponent": "BAL",
+                                "sportsbook": "draftkings",
+                                "market": "over_hits",
+                                "line": 0.5,
+                                "american_odds": -121,
+                                "stake_units": 1,
+                                "stake_dollars": 10,
+                                "status": "Pending",
+                                "result": "Pending",
+                                "profit_loss_dollars": 0,
+                                "strategy_mode": "radar",
+                                "notes": "",
+                            }
+                        ]
+                    )
+                )
+            finally:
+                api.REPORTS_PATH = original_reports_path
+
+        self.assertEqual(float(enriched_df.loc[0, "model_edge_pct"]), 7.7)
+        self.assertEqual(enriched_df.loc[0, "batting_order"], "1")
+        self.assertEqual(enriched_df.loc[0, "opposing_starting_pitcher_name"], "Example Starter")
+
     def test_evidence_stat_merge_normalizes_numeric_ids(self):
         rows_df = pd.DataFrame([{"batter_id": 676439.0, "batter_name": "Hunter Feduccia"}])
         stats_df = pd.DataFrame([{"batter_id": "676439", "batter_season_batting_avg_before": 0.272727}])
