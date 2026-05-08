@@ -7690,6 +7690,18 @@ input[type='range']::-moz-range-thumb {
     touch-action: manipulation;
   }
 
+  .icon-button.primary-button,
+  .icon-button.secondary-button,
+  .icon-button.danger-button {
+    flex: 0 0 42px;
+    width: 42px;
+    min-width: 42px;
+    height: 42px;
+    min-height: 42px;
+    padding: 0;
+    white-space: nowrap;
+  }
+
   .header-actions {
     flex-direction: row;
     align-items: stretch;
@@ -8270,6 +8282,25 @@ input[type='range']::-moz-range-thumb {
     top: -15px;
     margin: -15px -15px 0;
     padding: 17px 15px 14px;
+  }
+
+  .drawer-header {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .pick-evidence-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .pick-evidence-header .drawer-player {
+    min-width: 0;
+    align-items: center;
+  }
+
+  .pick-evidence-header .drawer-title-block {
+    min-width: 0;
   }
 
   .drawer-stat-grid {
