@@ -25,11 +25,11 @@ export default function Sidebar({
 }) {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
   const navItems: Array<{ key: PageKey; label: string; mobileLabel?: string; icon: ReactNode; mobilePrimary?: boolean }> = [
-    { key: 'overview', label: 'Overview', icon: <LayoutDashboard size={18} />, mobilePrimary: true },
+    { key: 'overview', label: 'Overview', mobileLabel: 'Home', icon: <LayoutDashboard size={18} />, mobilePrimary: true },
     { key: 'performance', label: 'Performance', icon: <TrendingUp size={18} /> },
     { key: 'recommended-picks', label: 'Recommended Picks', mobileLabel: 'Picks', icon: <Activity size={18} />, mobilePrimary: true },
     { key: 'todays-games', label: "Today's Games", mobileLabel: 'Games', icon: <CalendarDays size={18} />, mobilePrimary: true },
-    { key: 'bankroll', label: 'Bankroll', icon: <WalletCards size={18} />, mobilePrimary: true },
+    { key: 'bankroll', label: 'Bankroll', mobileLabel: 'Bank', icon: <WalletCards size={18} />, mobilePrimary: true },
     { key: 'bet-tracking', label: 'Bet Tracking', mobileLabel: 'Bets', icon: <ReceiptText size={18} />, mobilePrimary: true },
     { key: 'settings', label: 'Settings', icon: <Settings size={18} /> },
     { key: 'reports', label: 'Reports', icon: <BookOpen size={18} /> },
@@ -78,7 +78,7 @@ export default function Sidebar({
           type="button"
         >
           <MoreHorizontal size={18} />
-          <span>{secondaryActiveItem?.mobileLabel ?? secondaryActiveItem?.label ?? 'More'}</span>
+          <span>More</span>
         </button>
         {mobileMoreOpen ? (
           <div className="mobile-nav-overflow">
