@@ -4,6 +4,7 @@ import pandas as pd
 
 from webapp.backend.main import (
     BET_LOG_COLUMNS,
+    build_pick_board_explainer,
     build_recommendation_candidate_df,
     build_strategy_recommendation_rows,
     build_watchlist_candidate_df,
@@ -59,6 +60,27 @@ class StrategyModeTest(unittest.TestCase):
         filtered_df = build_recommendation_candidate_df(source_df, {"strategy_mode": "selective"})
 
         self.assertEqual(filtered_df["batter_name"].tolist(), ["Keep"])
+
+    def test_missing_edge_column_does_not_break_empty_board_explainer(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "batter_name": "Missing Edge",
+                    "team": "TOR",
+                    "opponent": "TB",
+                    "blended_hit_probability_pct": 60.0,
+                    "sportsbook_implied_probability_pct": 55.0,
+                },
+            ]
+        )
+
+        rows = build_strategy_recommendation_rows(source_df, {"strategy_mode": "balanced"})
+        explainer = build_pick_board_explainer(source_df, rows, {"strategy_mode": "balanced"})
+
+        self.assertEqual(len(rows), 0)
+        self.assertEqual(explainer["status"], "blocked")
+        self.assertEqual(explainer["detail"], "Missing edge values")
+        self.assertEqual(explainer["rows_evaluated"], 1)
 
     def test_strategy_recommendation_rows_are_tagged(self):
         source_df = pd.DataFrame(

@@ -3016,6 +3016,8 @@ def strategy_other_books(group: pd.DataFrame, best_index) -> str:
 def dedupe_strategy_pick_rows(candidate_df: pd.DataFrame) -> pd.DataFrame:
     if len(candidate_df) == 0:
         return candidate_df.copy()
+    if "model_edge_pct" not in candidate_df.columns:
+        return candidate_df.iloc[0:0].copy()
 
     group_columns = [
         "game_date",
@@ -5175,6 +5177,8 @@ def apply_lineup_slot_filters(candidate_df: pd.DataFrame) -> pd.DataFrame:
 def build_recommendation_candidate_df(edge_df: pd.DataFrame, preferences: dict[str, Any] | None = None) -> pd.DataFrame:
     if len(edge_df) == 0:
         return edge_df.copy()
+    if "model_edge_pct" not in edge_df.columns:
+        return edge_df.iloc[0:0].copy()
 
     thresholds = strategy_thresholds(preferences)
     candidate_df = edge_df.copy()
