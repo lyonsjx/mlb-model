@@ -229,6 +229,7 @@ export type RecommendationRulesPayload = {
     min_edge_pct: number
     min_probability_pct: number
     max_implied_probability_pct?: number | null
+    min_american_odds?: number | null
   }>
   lineup_slot_rules?: Record<string, {
     min_edge_pct: number
@@ -237,6 +238,10 @@ export type RecommendationRulesPayload = {
   watchlist?: {
     edge_relaxation_pct: number
     min_edge_floor_pct: number
+  }
+  price?: {
+    min_american_odds?: number | null
+    description?: string
   }
   portfolio?: {
     max_official_per_team_game: number
@@ -697,6 +702,7 @@ export type DashboardPreferences = {
   min_edge_pct: number
   min_probability_pct: number
   max_implied_probability_pct?: number | null
+  min_american_odds?: number | null
 }
 
 export type PreferencesPayload = {

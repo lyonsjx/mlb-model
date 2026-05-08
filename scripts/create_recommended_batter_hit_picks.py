@@ -383,7 +383,7 @@ def apply_lineup_slot_filters(df, probability_metric_column):
     ].copy()
 
 
-def apply_recommended_filters(df, min_edge, min_probability, max_implied_probability):
+def apply_recommended_filters(df, min_edge, min_probability, max_implied_probability, min_american_odds=None):
     filtered_df = df.copy()
     min_probability_column = probability_column(filtered_df)
     filtered_df = filtered_df[filtered_df["model_edge_pct"] >= min_edge].copy()
@@ -393,6 +393,10 @@ def apply_recommended_filters(df, min_edge, min_probability, max_implied_probabi
         filtered_df = filtered_df[
             filtered_df["sportsbook_implied_probability_pct"] <= max_implied_probability
         ].copy()
+
+    if min_american_odds is not None and "american_odds" in filtered_df.columns:
+        filtered_df["american_odds"] = pd.to_numeric(filtered_df["american_odds"], errors="coerce")
+        filtered_df = filtered_df[filtered_df["american_odds"] >= min_american_odds].copy()
 
     if "data_quality_flag" in filtered_df.columns:
         filtered_df = filtered_df[
@@ -416,7 +420,15 @@ def apply_recommended_filters(df, min_edge, min_probability, max_implied_probabi
     return filtered_df
 
 
-def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min_probability, max_implied_probability):
+def build_recommended_markdown(
+    report_date,
+    picks_df,
+    source_rows,
+    min_edge,
+    min_probability,
+    max_implied_probability,
+    min_american_odds=None,
+):
     min_probability_label = "blended hit probability" if "blended_hit_probability_pct" in picks_df.columns else "calibrated hit probability"
     probability_metric_column = probability_column(picks_df)
     lines = [
@@ -431,6 +443,7 @@ def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min
         f"- Minimum blended edge: **{min_edge:.1f}%**",
         f"- Minimum {min_probability_label}: **{min_probability:.1f}%**",
         f"- Maximum sportsbook implied probability: **{format_pct(max_implied_probability) if max_implied_probability is not None else 'None'}**",
+        f"- Worst acceptable American odds: **{format_odds(min_american_odds) if min_american_odds is not None else 'None'}**",
         "- `data_quality_flag` is `complete_matchup` or `missing_pitcher_split`",
         "- `event_matchup_matches_prediction == True`",
         "- `odds_quality_flag == fresh_pregame`",
@@ -500,7 +513,13 @@ def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min
     return "\n".join(lines)
 
 
-def create_recommended_batter_hit_picks(report_date, min_edge, min_probability, max_implied_probability):
+def create_recommended_batter_hit_picks(
+    report_date,
+    min_edge,
+    min_probability,
+    max_implied_probability,
+    min_american_odds=None,
+):
     source_path = reports_path / f"batter_hit_predictions_with_odds_{report_date}.csv"
 
     if not source_path.exists():
@@ -526,6 +545,7 @@ def create_recommended_batter_hit_picks(report_date, min_edge, min_probability, 
         min_edge=min_edge,
         min_probability=min_probability,
         max_implied_probability=max_implied_probability,
+        min_american_odds=min_american_odds,
     )
     picks_df = apply_portfolio_controls(dedupe_to_best_pick_rows(filtered_df))
 
@@ -551,6 +571,7 @@ def create_recommended_batter_hit_picks(report_date, min_edge, min_probability, 
             min_edge=min_edge,
             min_probability=min_probability,
             max_implied_probability=max_implied_probability,
+            min_american_odds=min_american_odds,
         )
     )
 
@@ -571,6 +592,7 @@ if __name__ == "__main__":
     parser.add_argument("--min-edge", type=float, default=DEFAULT_RECOMMENDATION_THRESHOLDS["min_edge_pct"])
     parser.add_argument("--min-probability", type=float, default=DEFAULT_RECOMMENDATION_THRESHOLDS["min_probability_pct"])
     parser.add_argument("--max-implied-probability", type=float, default=DEFAULT_RECOMMENDATION_THRESHOLDS["max_implied_probability_pct"])
+    parser.add_argument("--min-american-odds", type=float, default=DEFAULT_RECOMMENDATION_THRESHOLDS["min_american_odds"])
     args = parser.parse_args()
 
     create_recommended_batter_hit_picks(
@@ -578,4 +600,5 @@ if __name__ == "__main__":
         min_edge=args.min_edge,
         min_probability=args.min_probability,
         max_implied_probability=args.max_implied_probability,
+        min_american_odds=args.min_american_odds,
     )

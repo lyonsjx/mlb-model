@@ -631,6 +631,7 @@ class DashboardPreferences(BaseModel):
     min_edge_pct: float = DEFAULT_MIN_EDGE
     min_probability_pct: float = DEFAULT_MIN_RECOMMENDED_PROBABILITY
     max_implied_probability_pct: float | None = None
+    min_american_odds: float | None = None
 
 
 class PickStateUpdate(BaseModel):
@@ -5122,6 +5123,11 @@ def build_pick_radar_rows(edge_df: pd.DataFrame, preferences: dict[str, Any] | N
             max_implied_probability = thresholds.get("max_implied_probability_pct")
             if max_implied_probability is not None:
                 target_implied_probability = min(target_implied_probability, float(max_implied_probability))
+            min_american_odds = thresholds.get("min_american_odds")
+            if min_american_odds is not None:
+                price_floor_implied_probability = american_odds_to_implied_probability_pct(min_american_odds)
+                if price_floor_implied_probability is not None:
+                    target_implied_probability = min(target_implied_probability, price_floor_implied_probability)
             target_american_odds = implied_probability_pct_to_american_odds(target_implied_probability)
 
         blocker = row_recommendation_block_reason(best_row, preferences)
@@ -5131,7 +5137,11 @@ def build_pick_radar_rows(edge_df: pd.DataFrame, preferences: dict[str, Any] | N
             radar_status = "Green light"
             radar_reason = "Qualifies as a recommended pick at the current best price."
             status_priority = 0
-        elif blocker and ("Edge below" in blocker or "Implied probability above" in blocker):
+        elif blocker and (
+            "Edge below" in blocker
+            or "Implied probability above" in blocker
+            or "Price worse than" in blocker
+        ):
             radar_status = "Wait for price"
             radar_reason = blocker
             status_priority = 1
@@ -5384,6 +5394,7 @@ def build_recommendation_candidate_df(edge_df: pd.DataFrame, preferences: dict[s
         "calibrated_hit_probability_pct",
         "blended_hit_probability_pct",
         "sportsbook_implied_probability_pct",
+        "american_odds",
     ]:
         if column in candidate_df.columns:
             candidate_df[column] = pd.to_numeric(candidate_df[column], errors="coerce")
@@ -5402,6 +5413,10 @@ def build_recommendation_candidate_df(edge_df: pd.DataFrame, preferences: dict[s
         candidate_df = candidate_df[
             candidate_df["sportsbook_implied_probability_pct"] <= float(max_implied_probability)
         ].copy()
+
+    min_american_odds = thresholds.get("min_american_odds")
+    if min_american_odds is not None and "american_odds" in candidate_df.columns:
+        candidate_df = candidate_df[candidate_df["american_odds"] >= float(min_american_odds)].copy()
 
     if "odds_quality_flag" in candidate_df.columns:
         candidate_df = candidate_df[trusted_odds_mask(candidate_df)].copy()
@@ -5495,6 +5510,14 @@ def row_recommendation_block_reason(row: pd.Series, preferences: dict[str, Any] 
         and float(implied_probability) > float(max_implied_probability)
     ):
         return f"Implied probability above {float(max_implied_probability):.0f}%"
+
+    min_american_odds = thresholds.get("min_american_odds")
+    american_odds = pd.to_numeric(pd.Series([row.get("american_odds")]), errors="coerce").iloc[0]
+    if min_american_odds is not None:
+        if pd.isna(american_odds):
+            return "Price missing"
+        if float(american_odds) < float(min_american_odds):
+            return f"Price worse than {format_american_odds(min_american_odds)}"
 
     if "odds_quality_flag" in row.index and not trusted_odds_mask(pd.DataFrame([row])).iloc[0]:
         return "Odds are not fresh pregame"
@@ -5599,7 +5622,14 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
 
     thresholds = strategy_thresholds(preferences)
     working_df = edge_df.copy()
-    for column in ["model_edge_pct", "raw_model_edge_pct", "calibrated_hit_probability_pct", "blended_hit_probability_pct", "sportsbook_implied_probability_pct"]:
+    for column in [
+        "model_edge_pct",
+        "raw_model_edge_pct",
+        "calibrated_hit_probability_pct",
+        "blended_hit_probability_pct",
+        "sportsbook_implied_probability_pct",
+        "american_odds",
+    ]:
         if column in working_df.columns:
             working_df[column] = pd.to_numeric(working_df[column], errors="coerce")
 
@@ -5635,12 +5665,20 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
     else:
         implied_df = probability_df
 
-    if "odds_quality_flag" in implied_df.columns:
-        odds_quality_df = implied_df[trusted_odds_mask(implied_df)].copy()
+    min_american_odds = thresholds.get("min_american_odds")
+    if min_american_odds is not None and "american_odds" in implied_df.columns:
+        price_df = implied_df[implied_df["american_odds"] >= float(min_american_odds)].copy()
+        if len(price_df) == 0:
+            return f"High-edge bets priced worse than {format_american_odds(min_american_odds)}"
+    else:
+        price_df = implied_df
+
+    if "odds_quality_flag" in price_df.columns:
+        odds_quality_df = price_df[trusted_odds_mask(price_df)].copy()
         if len(odds_quality_df) == 0:
             return "High-edge bets need fresh pregame odds"
     else:
-        odds_quality_df = implied_df
+        odds_quality_df = price_df
 
     if "data_quality_flag" in odds_quality_df.columns:
         quality_df = odds_quality_df[

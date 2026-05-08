@@ -6,11 +6,13 @@ from webapp.backend.main import (
     BET_LOG_COLUMNS,
     add_bet_sizing,
     build_pick_board_explainer,
+    build_pick_radar_rows,
     build_recommendation_candidate_df,
     build_strategy_recommendation_portfolio,
     build_strategy_recommendation_rows,
     build_watchlist_candidate_df,
     normalize_bet_log_df,
+    row_recommendation_block_reason,
     strategy_thresholds,
 )
 
@@ -22,6 +24,76 @@ class StrategyModeTest(unittest.TestCase):
         self.assertEqual(thresholds["min_edge_pct"], 0.5)
         self.assertEqual(thresholds["min_probability_pct"], 62.0)
         self.assertIsNone(thresholds["max_implied_probability_pct"])
+        self.assertEqual(thresholds["min_american_odds"], -200.0)
+
+    def test_recommendation_builder_rejects_prices_worse_than_strategy_floor(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "batter_name": "Playable Price",
+                    "model_edge_pct": 1.0,
+                    "blended_hit_probability_pct": 62.0,
+                    "sportsbook_implied_probability_pct": 60.0,
+                    "sportsbook": "betmgm",
+                    "american_odds": -190,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "batter_name": "Too Much Chalk",
+                    "model_edge_pct": 2.0,
+                    "blended_hit_probability_pct": 70.0,
+                    "sportsbook_implied_probability_pct": 68.0,
+                    "sportsbook": "betmgm",
+                    "american_odds": -220,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        filtered_df = build_recommendation_candidate_df(source_df, {"strategy_mode": "balanced"})
+
+        self.assertEqual(filtered_df["batter_name"].tolist(), ["Playable Price"])
+        self.assertEqual(
+            row_recommendation_block_reason(source_df.iloc[1], {"strategy_mode": "balanced"}),
+            "Price worse than -200",
+        )
+
+    def test_price_blocked_rows_stay_available_as_watchlist_and_radar_price_targets(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": "1",
+                    "batter_name": "Wait For Better Price",
+                    "team": "BOS",
+                    "opponent": "NYY",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "model_edge_pct": 2.0,
+                    "blended_hit_probability_pct": 70.0,
+                    "sportsbook_implied_probability_pct": 68.8,
+                    "sportsbook": "betmgm",
+                    "american_odds": -220,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        watchlist_df = build_watchlist_candidate_df(source_df, {"strategy_mode": "balanced"})
+        radar_rows = build_pick_radar_rows(source_df, {"strategy_mode": "balanced"})
+
+        self.assertEqual(watchlist_df["batter_name"].tolist(), ["Wait For Better Price"])
+        self.assertEqual(radar_rows[0]["radar_status"], "Wait for price")
+        self.assertEqual(radar_rows[0]["target_american_odds"], -200)
 
     def test_strategy_filter_applies_tuned_edge_and_probability_gates(self):
         source_df = pd.DataFrame(

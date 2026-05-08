@@ -171,6 +171,7 @@ def run_daily_predictions_with_sgo_odds(
     min_edge,
     min_probability,
     max_implied_probability,
+    min_american_odds,
     skip_db_update,
     force_odds_refresh=False,
     odds_cache_minutes=DEFAULT_SGO_ODDS_CACHE_MINUTES,
@@ -309,6 +310,8 @@ def run_daily_predictions_with_sgo_odds(
     ]
     if max_implied_probability is not None:
         recommended_command.extend(["--max-implied-probability", str(max_implied_probability)])
+    if min_american_odds is not None:
+        recommended_command.extend(["--min-american-odds", str(min_american_odds)])
 
     run_step("8. Create recommended batter hit picks", recommended_command)
 
@@ -431,6 +434,15 @@ if __name__ == "__main__":
         ),
     )
     parser.add_argument(
+        "--min-american-odds",
+        type=float,
+        default=DEFAULT_RECOMMENDATION_THRESHOLDS["min_american_odds"],
+        help=(
+            "Worst acceptable American odds for recommended picks. "
+            f"Defaults to {DEFAULT_RECOMMENDATION_THRESHOLDS['min_american_odds']}."
+        ),
+    )
+    parser.add_argument(
         "--force-odds-refresh",
         action="store_true",
         help="Ignore the local SGO odds cache and request fresh odds.",
@@ -461,6 +473,7 @@ if __name__ == "__main__":
         min_edge=args.min_edge,
         min_probability=args.min_probability,
         max_implied_probability=args.max_implied_probability,
+        min_american_odds=args.min_american_odds,
         skip_db_update=args.skip_db_update,
         force_odds_refresh=args.force_odds_refresh,
         odds_cache_minutes=args.odds_cache_minutes,

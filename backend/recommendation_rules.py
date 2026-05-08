@@ -16,6 +16,7 @@ DEFAULT_DASHBOARD_PREFERENCES = {
     "min_edge_pct": DEFAULT_MIN_EDGE,
     "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
     "max_implied_probability_pct": None,
+    "min_american_odds": None,
 }
 
 STRATEGY_PROFILES = {
@@ -25,6 +26,7 @@ STRATEGY_PROFILES = {
         "min_edge_pct": 0.75,
         "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
         "max_implied_probability_pct": None,
+        "min_american_odds": -200,
     },
     "selective": {
         "label": "Selective",
@@ -32,6 +34,7 @@ STRATEGY_PROFILES = {
         "min_edge_pct": 0.5,
         "min_probability_pct": 62.0,
         "max_implied_probability_pct": None,
+        "min_american_odds": -200,
     },
     "aggressive": {
         "label": "Aggressive",
@@ -39,6 +42,7 @@ STRATEGY_PROFILES = {
         "min_edge_pct": 0.5,
         "min_probability_pct": 50.0,
         "max_implied_probability_pct": None,
+        "min_american_odds": -200,
     },
     "custom": {
         "label": "Custom",
@@ -46,6 +50,7 @@ STRATEGY_PROFILES = {
         "min_edge_pct": DEFAULT_MIN_EDGE,
         "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
         "max_implied_probability_pct": None,
+        "min_american_odds": None,
     },
 }
 
@@ -97,6 +102,7 @@ def apply_strategy_profile_defaults(preferences: dict[str, Any]) -> dict[str, An
         normalized["min_edge_pct"] = profile["min_edge_pct"]
         normalized["min_probability_pct"] = profile["min_probability_pct"]
         normalized["max_implied_probability_pct"] = profile["max_implied_probability_pct"]
+        normalized["min_american_odds"] = profile["min_american_odds"]
 
     return normalized
 
@@ -108,6 +114,7 @@ def strategy_thresholds(preferences: dict[str, Any] | None = None) -> dict[str, 
         "min_edge_pct": float(normalized.get("min_edge_pct") or 0),
         "min_probability_pct": float(normalized.get("min_probability_pct") or 0),
         "max_implied_probability_pct": _clean_optional_float(normalized.get("max_implied_probability_pct")),
+        "min_american_odds": _clean_optional_float(normalized.get("min_american_odds")),
     }
 
 
@@ -144,6 +151,10 @@ def recommendation_rules_payload() -> dict[str, Any]:
             "edge_relaxation_pct": WATCHLIST_EDGE_RELAXATION_PCT,
             "min_edge_floor_pct": WATCHLIST_MIN_EDGE_FLOOR_PCT,
         },
+        "price": {
+            "min_american_odds": STRATEGY_PROFILES["balanced"]["min_american_odds"],
+            "description": "Official picks need an American odds price at this number or better; shorter chalk stays review-only.",
+        },
         "portfolio": {
             "max_official_per_team_game": PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME,
             "max_official_per_game": PORTFOLIO_MAX_OFFICIAL_PER_GAME,
@@ -152,8 +163,8 @@ def recommendation_rules_payload() -> dict[str, Any]:
         },
         "latest_tuning_basis": {
             "report": "reports/latest_recommendation_threshold_tuning.md",
-            "balanced_profile": "edge >= 0.75%, probability >= 60%, no implied-probability cap",
-            "selective_profile": "edge >= 0.5%, probability >= 62%, no implied-probability cap",
-            "note": "The prior 62% implied-probability cap left too few validation rows to be useful.",
+            "balanced_profile": "edge >= 0.75%, probability >= 60%, no implied-probability cap, price >= -200",
+            "selective_profile": "edge >= 0.5%, probability >= 62%, no implied-probability cap, price >= -200",
+            "note": "The prior implied-probability cap left too few validation rows; the -200 American-odds floor protects against overpriced chalk.",
         },
     }

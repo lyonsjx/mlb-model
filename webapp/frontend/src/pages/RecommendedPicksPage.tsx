@@ -359,6 +359,7 @@ export default function RecommendedPicksPage({
     : 'Balanced'
   const activeStrategyRules = recommendationRules?.strategy_profiles?.[preferences?.strategy_mode ?? 'balanced']
   const activeMaxImplied = activeStrategyRules?.max_implied_probability_pct
+  const activeMinAmericanOdds = activeStrategyRules?.min_american_odds
   const watchlistFloor = recommendationRules?.watchlist?.min_edge_floor_pct
   const watchlistRelaxation = recommendationRules?.watchlist?.edge_relaxation_pct
   const slot7Rules = recommendationRules?.lineup_slot_rules?.slot_7
@@ -448,6 +449,7 @@ export default function RecommendedPicksPage({
             <strong>
               {activeStrategyRules.min_edge_pct.toFixed(2)}% edge · {activeStrategyRules.min_probability_pct.toFixed(0)}% model
               {activeMaxImplied === null || activeMaxImplied === undefined ? ' · no chalk cap' : ` · implied <= ${activeMaxImplied.toFixed(0)}%`}
+              {activeMinAmericanOdds === null || activeMinAmericanOdds === undefined ? '' : ` · price >= ${formatOdds(activeMinAmericanOdds)}`}
             </strong>
           </div>
           <div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Save, ShieldCheck } from 'lucide-react'
 import { apiFetch } from '../lib/api'
+import { formatOdds } from '../lib/formatters'
 import type { PreferencesPayload } from '../types/dashboard'
 
 export default function SettingsPage({
@@ -16,6 +17,7 @@ export default function SettingsPage({
   const [minEdge, setMinEdge] = useState(2)
   const [minProbability, setMinProbability] = useState(60)
   const [maxImpliedProbability, setMaxImpliedProbability] = useState<number | ''>('')
+  const [minAmericanOdds, setMinAmericanOdds] = useState<number | ''>('')
   const [message, setMessage] = useState<string | null>(null)
   const [messageTone, setMessageTone] = useState<'info' | 'danger'>('info')
   const [isSaving, setIsSaving] = useState(false)
@@ -29,6 +31,7 @@ export default function SettingsPage({
     setMinEdge(preferencesPayload.preferences.min_edge_pct ?? 2)
     setMinProbability(preferencesPayload.preferences.min_probability_pct ?? 60)
     setMaxImpliedProbability(preferencesPayload.preferences.max_implied_probability_pct ?? '')
+    setMinAmericanOdds(preferencesPayload.preferences.min_american_odds ?? '')
   }, [preferencesPayload])
 
   function toggleBook(book: string) {
@@ -57,6 +60,11 @@ export default function SettingsPage({
         setMessage('Max implied probability must be between 0% and 100%.')
         return
       }
+      if (minAmericanOdds !== '' && minAmericanOdds === 0) {
+        setMessageTone('danger')
+        setMessage('American odds cannot be 0.')
+        return
+      }
 
       const response = await apiFetch('/api/preferences', {
         method: 'PUT',
@@ -68,6 +76,7 @@ export default function SettingsPage({
           min_edge_pct: minEdge,
           min_probability_pct: minProbability,
           max_implied_probability_pct: maxImpliedProbability === '' ? null : maxImpliedProbability,
+          min_american_odds: minAmericanOdds === '' ? null : minAmericanOdds,
         }),
       })
       if (!response.ok) {
@@ -97,8 +106,13 @@ export default function SettingsPage({
       setMinEdge(profile.min_edge_pct)
       setMinProbability(profile.min_probability_pct)
       setMaxImpliedProbability(profile.max_implied_probability_pct ?? '')
+      setMinAmericanOdds(profile.min_american_odds ?? '')
     }
   }
+
+  const priceRuleText = minAmericanOdds === ''
+    ? 'No American-odds floor.'
+    : `American odds must be ${formatOdds(minAmericanOdds)} or better.`
 
   return (
     <>
@@ -162,6 +176,17 @@ export default function SettingsPage({
               onChange={(event) => setMaxImpliedProbability(event.target.value === '' ? '' : Number(event.target.value))}
             />
           </label>
+          <label className="filter-control">
+            <span>Worst acceptable odds</span>
+            <input
+              type="number"
+              step="1"
+              placeholder="Any"
+              value={minAmericanOdds}
+              disabled={strategyMode !== 'custom'}
+              onChange={(event) => setMinAmericanOdds(event.target.value === '' ? '' : Number(event.target.value))}
+            />
+          </label>
           <label className="filter-control toggle-control">
             <span>
               <strong>Only show preferred books</strong>
@@ -175,6 +200,7 @@ export default function SettingsPage({
           <p className="muted">
             {activeStrategyProfile.description} Current filters: edge {minEdge.toFixed(1)}%+, probability {minProbability.toFixed(0)}%+
             {maxImpliedProbability === '' ? ', any implied probability.' : `, implied ${Number(maxImpliedProbability).toFixed(0)}% or lower.`}
+            {' '}{priceRuleText}
           </p>
         ) : null}
 
@@ -211,7 +237,10 @@ export default function SettingsPage({
           <div>
             <span>Official gate</span>
             <strong>{minEdge.toFixed(2)}% edge · {minProbability.toFixed(0)}% model</strong>
-            <p>{maxImpliedProbability === '' ? 'No implied-probability cap.' : `Market implied must be ${Number(maxImpliedProbability).toFixed(0)}% or lower.`}</p>
+            <p>
+              {maxImpliedProbability === '' ? 'No implied-probability cap.' : `Market implied must be ${Number(maxImpliedProbability).toFixed(0)}% or lower.`}
+              {' '}{priceRuleText}
+            </p>
           </div>
           <div>
             <span>Lower lineup gate</span>

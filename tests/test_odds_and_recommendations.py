@@ -267,6 +267,46 @@ class RecommendedPickFiltersTest(unittest.TestCase):
 
         self.assertEqual(filtered_df["batter_name"].tolist(), ["Fresh Price"])
 
+    def test_apply_recommended_filters_rejects_prices_worse_than_floor(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "batter_name": "Playable",
+                    "model_edge_pct": 3.0,
+                    "blended_hit_probability_pct": 62.0,
+                    "sportsbook_implied_probability_pct": 60.0,
+                    "american_odds": -190,
+                    "odds_quality_flag": "fresh_pregame",
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "batter_name": "Too Chalky",
+                    "model_edge_pct": 3.0,
+                    "blended_hit_probability_pct": 70.0,
+                    "sportsbook_implied_probability_pct": 67.0,
+                    "american_odds": -220,
+                    "odds_quality_flag": "fresh_pregame",
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        filtered_df = apply_recommended_filters(
+            source_df,
+            min_edge=3.0,
+            min_probability=55.0,
+            max_implied_probability=None,
+            min_american_odds=-200,
+        )
+
+        self.assertEqual(filtered_df["batter_name"].tolist(), ["Playable"])
+
     def test_backend_recommendation_builder_rejects_untrusted_odds(self):
         source_df = pd.DataFrame(
             [

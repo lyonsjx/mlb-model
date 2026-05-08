@@ -346,6 +346,7 @@ function recommendationThresholds(pick: PickRow, rules?: RecommendationRulesPayl
     min_edge_pct: 0.75,
     min_probability_pct: 60,
     max_implied_probability_pct: null,
+    min_american_odds: -200,
   }
 }
 
@@ -406,12 +407,30 @@ function buildRationaleItems(
   const probability = numericValue(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct)
   const edge = numericValue(pick.model_edge_pct)
   const implied = numericValue(pick.sportsbook_implied_probability_pct)
+  const americanOdds = numericValue(pick.american_odds)
   const maxImplied = thresholds.max_implied_probability_pct
+  const minAmericanOdds = thresholds.min_american_odds
   const lineupGate = lineupGateText(battingOrderValue, pick, rules)
   const eventMatch = String(pick.event_matchup_matches_prediction ?? '').toLowerCase()
   const matchupOk = !eventMatch || eventMatch === 'true' || eventMatch === '1'
   const portfolioPickNumber = numericValue(pick.portfolio_team_game_pick_number)
   const gamePickNumber = numericValue(pick.portfolio_game_pick_number)
+  const marketDetails: string[] = []
+  if (minAmericanOdds !== null && minAmericanOdds !== undefined) {
+    marketDetails.push(`Needs ${formatOdds(minAmericanOdds)} or better.`)
+  }
+  if (maxImplied !== null && maxImplied !== undefined) {
+    marketDetails.push(`Implied probability must be ${maxImplied.toFixed(0)}% or lower.`)
+  }
+  if (implied !== null) {
+    marketDetails.push(`Current implied: ${implied.toFixed(1)}%.`)
+  }
+  const marketStatus =
+    minAmericanOdds !== null && minAmericanOdds !== undefined && (americanOdds === null || americanOdds < minAmericanOdds)
+      ? 'warn' as RationaleStatus
+      : maxImplied !== null && maxImplied !== undefined && implied !== null && implied > maxImplied
+        ? 'warn' as RationaleStatus
+        : 'pass' as RationaleStatus
 
   return [
     {
@@ -428,15 +447,9 @@ function buildRationaleItems(
     },
     {
       label: 'Market gate',
-      value: implied === null ? 'N/A' : `${implied.toFixed(1)}%`,
-      detail:
-        maxImplied === null || maxImplied === undefined
-          ? 'No current chalk cap is applied to this strategy.'
-          : `Needs market implied probability at or below ${maxImplied.toFixed(0)}%.`,
-      status:
-        maxImplied === null || maxImplied === undefined || implied === null || implied <= maxImplied
-          ? 'pass' as RationaleStatus
-          : 'warn' as RationaleStatus,
+      value: americanOdds === null ? (implied === null ? 'N/A' : `${implied.toFixed(1)}%`) : formatOdds(americanOdds),
+      detail: marketDetails.length ? marketDetails.join(' ') : 'No current market cap is applied to this strategy.',
+      status: marketStatus,
     },
     {
       label: 'Lineup gate',
