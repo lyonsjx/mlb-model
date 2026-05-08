@@ -6244,6 +6244,41 @@ def pick_record_identity(row: dict[str, Any]) -> str:
     )
 
 
+def pick_context_identity(row: dict[str, Any]) -> str:
+    player_key = row.get("batter_id") or row.get("batter_name") or ""
+    line_value = clean_value(row.get("line"))
+    try:
+        line_key = f"{float(line_value):.2f}" if line_value not in (None, "") else ""
+    except (TypeError, ValueError):
+        line_key = str(line_value or "").strip()
+
+    return "|".join(
+        [
+            str(clean_value(row.get("game_date")) or "").strip(),
+            str(clean_value(player_key) or "").strip().lower(),
+            str(clean_value(row.get("team")) or "").strip().upper(),
+            str(clean_value(row.get("opponent")) or "").strip().upper(),
+            str(clean_value(row.get("market")) or "over_hits").strip().lower(),
+            line_key,
+        ]
+    )
+
+
+def filter_pick_records_excluding_contexts(
+    records: list[dict[str, Any]],
+    excluded_contexts: set[str],
+) -> list[dict[str, Any]]:
+    output_rows = []
+    seen_contexts = set(excluded_contexts)
+    for row in records:
+        context_key = pick_context_identity(row)
+        if context_key in seen_contexts:
+            continue
+        seen_contexts.add(context_key)
+        output_rows.append(row)
+    return output_rows
+
+
 def merge_pick_records(*record_groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
     merged_rows = []
     seen_keys = set()
@@ -6294,11 +6329,18 @@ def build_recommended_picks_payload(request: Request = None):
         normalized_books = {str(book).lower() for book in preferred_books}
         picks_df = picks_df[picks_df["sportsbook"].astype(str).str.lower().isin(normalized_books)].copy()
 
+    pick_rows = dataframe_to_records(picks_df)
+    official_contexts = {pick_context_identity(row) for row in pick_rows}
+
     watchlist_rows = build_watchlist_rows_with_fallback(edge_df, username, preferences)
     if len(portfolio_overflow_df) > 0:
         watchlist_rows = merge_pick_records(dataframe_to_records(portfolio_overflow_df), watchlist_rows)
+    watchlist_rows = filter_pick_records_excluding_contexts(watchlist_rows, official_contexts)
+
+    secondary_contexts = official_contexts | {pick_context_identity(row) for row in watchlist_rows}
     radar_rows = build_pick_radar_rows(edge_df, preferences)
     radar_bet_rows = build_pick_radar_bet_rows(edge_df, username, preferences)
+    radar_bet_rows = filter_pick_records_excluding_contexts(radar_bet_rows, secondary_contexts)
     benchmark_target_date = current_mlb_date_string()
     if "game_date" in edge_df.columns:
         game_dates = edge_df["game_date"].dropna()
@@ -6306,7 +6348,7 @@ def build_recommended_picks_payload(request: Request = None):
             benchmark_target_date = str(game_dates.iloc[0])
 
     return {
-        "rows": dataframe_to_records(picks_df),
+        "rows": pick_rows,
         "watchlist_rows": watchlist_rows,
         "radar_rows": radar_rows,
         "radar_bet_rows": radar_bet_rows,

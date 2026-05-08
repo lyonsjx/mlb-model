@@ -11,13 +11,47 @@ from webapp.backend.main import (
     build_strategy_recommendation_portfolio,
     build_strategy_recommendation_rows,
     build_watchlist_candidate_df,
+    filter_pick_records_excluding_contexts,
     normalize_bet_log_df,
+    pick_context_identity,
     row_recommendation_block_reason,
     strategy_thresholds,
 )
 
 
 class StrategyModeTest(unittest.TestCase):
+    def test_lower_tier_pick_filter_uses_player_game_context(self):
+        official_row = {
+            "game_date": "2026-05-08",
+            "batter_id": "123",
+            "batter_name": "Same Player",
+            "team": "COL",
+            "opponent": "PHI",
+            "market": "over_hits",
+            "line": 0.5,
+            "sportsbook": "espnbet",
+            "american_odds": -150,
+        }
+        duplicate_lower_tier = {
+            **official_row,
+            "recommendation_tier": "Radar",
+            "sportsbook": "draftkings",
+            "american_odds": -145,
+        }
+        unique_lower_tier = {
+            **official_row,
+            "batter_id": "456",
+            "batter_name": "Different Player",
+            "recommendation_tier": "Radar",
+        }
+
+        filtered_rows = filter_pick_records_excluding_contexts(
+            [duplicate_lower_tier, unique_lower_tier],
+            {pick_context_identity(official_row)},
+        )
+
+        self.assertEqual(filtered_rows, [unique_lower_tier])
+
     def test_selective_strategy_uses_backtest_thresholds(self):
         thresholds = strategy_thresholds({"strategy_mode": "selective"})
 

@@ -61,6 +61,34 @@ function rowRefreshKey(pick: PickRow) {
     .join('|')
 }
 
+function pickBoardContextKey(pick: PickRow) {
+  const lineValue = Number(pick.line)
+  const lineKey = Number.isFinite(lineValue) ? lineValue.toFixed(2) : String(pick.line ?? '').trim()
+
+  return [
+    pick.game_date ?? '',
+    pick.batter_id ?? String(pick.batter_name ?? '').trim().toLowerCase(),
+    String(pick.team ?? '').trim().toUpperCase(),
+    String(pick.opponent ?? '').trim().toUpperCase(),
+    String(pick.market ?? 'over_hits').trim().toLowerCase(),
+    lineKey,
+  ].join('|')
+}
+
+function pickBoardContextSet(rows: PickRow[]) {
+  return new Set(rows.map((pick) => pickBoardContextKey(pick)))
+}
+
+function filterLowerTierDuplicates(rows: PickRow[], excludedContexts: Set<string>) {
+  const seenContexts = new Set(excludedContexts)
+  return rows.filter((pick) => {
+    const contextKey = pickBoardContextKey(pick)
+    if (seenContexts.has(contextKey)) return false
+    seenContexts.add(contextKey)
+    return true
+  })
+}
+
 function tierLabel(pick: PickRow) {
   if (pick.recommendation_tier) return pick.recommendation_tier
   if (pick.radar_status || pick.price_target) return 'Radar'
@@ -256,7 +284,24 @@ export default function RecommendedPicksPage({
   const [activePickTab, setActivePickTab] = useState<'recommended' | 'watchlist' | 'radar' | 'all'>('recommended')
   const [toast, setToast] = useState<ToastMessage | null>(null)
 
-  const allPickRows = useMemo(() => [...picks, ...watchlistPicks, ...radarBetPicks], [picks, watchlistPicks, radarBetPicks])
+  const recommendedContexts = useMemo(() => pickBoardContextSet(picks), [picks])
+  const displayWatchlistPicks = useMemo(
+    () => filterLowerTierDuplicates(watchlistPicks, recommendedContexts),
+    [watchlistPicks, recommendedContexts],
+  )
+  const watchlistContexts = useMemo(() => pickBoardContextSet(displayWatchlistPicks), [displayWatchlistPicks])
+  const lowerTierExcludedContexts = useMemo(
+    () => new Set([...recommendedContexts, ...watchlistContexts]),
+    [recommendedContexts, watchlistContexts],
+  )
+  const displayRadarBetPicks = useMemo(
+    () => filterLowerTierDuplicates(radarBetPicks, lowerTierExcludedContexts),
+    [radarBetPicks, lowerTierExcludedContexts],
+  )
+  const allPickRows = useMemo(
+    () => [...picks, ...displayWatchlistPicks, ...displayRadarBetPicks],
+    [picks, displayWatchlistPicks, displayRadarBetPicks],
+  )
   const teamOptions = Array.from(new Set(allPickRows.map((pick) => pick.team).filter(Boolean))).sort()
   const sportsbookOptions = Array.from(new Set(allPickRows.map((pick) => pick.sportsbook).filter(Boolean))).sort()
 
@@ -274,7 +319,7 @@ export default function RecommendedPicksPage({
     .filter((pick) => maxImpliedProbability === null || (pick.sportsbook_implied_probability_pct ?? 999) <= maxImpliedProbability)
     .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
 
-  const filteredWatchlist = watchlistPicks
+  const filteredWatchlist = displayWatchlistPicks
     .filter((pick) => selectedTeam === 'All' || pick.team === selectedTeam)
     .filter((pick) => selectedSportsbook === 'All' || pick.sportsbook === selectedSportsbook)
     .filter(
@@ -288,7 +333,7 @@ export default function RecommendedPicksPage({
     .filter((pick) => maxImpliedProbability === null || (pick.sportsbook_implied_probability_pct ?? 999) <= maxImpliedProbability)
     .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
 
-  const filteredRadarBets = radarBetPicks
+  const filteredRadarBets = displayRadarBetPicks
     .filter((pick) => selectedTeam === 'All' || pick.team === selectedTeam)
     .filter((pick) => selectedSportsbook === 'All' || pick.sportsbook === selectedSportsbook)
     .filter(
@@ -313,10 +358,10 @@ export default function RecommendedPicksPage({
   const recommendedEmptyBody = picks.length
     ? 'The current filters are hiding the official plays. Reset filters or loosen the edge and probability settings.'
     : "No official plays are on the board right now. That usually means lineups, matched odds, price, or model gates are not all lined up yet."
-  const watchlistEmptyBody = watchlistPicks.length
+  const watchlistEmptyBody = displayWatchlistPicks.length
     ? 'The current filters are hiding watchlist rows. Reset filters to review candidates that need manual review.'
     : 'No watchlist candidates are available in the latest board.'
-  const radarEmptyBody = radarBetPicks.length
+  const radarEmptyBody = displayRadarBetPicks.length
     ? 'The current filters are hiding radar rows. Reset filters to review price targets and near-misses.'
     : 'Radar fills when the model has playable-looking rows that need a better price or one more data check.'
   const topRadarRows = pickRadarRows.slice(0, 8)
@@ -333,7 +378,7 @@ export default function RecommendedPicksPage({
           : allFilteredPicks
 
   const boardStatusText = allPickRows.length
-    ? `${picks.length} official ${picks.length === 1 ? 'play' : 'plays'}, ${watchlistPicks.length} watchlist ${watchlistPicks.length === 1 ? 'candidate' : 'candidates'}, and ${radarBetPicks.length} radar ${radarBetPicks.length === 1 ? 'target' : 'targets'} from the latest board.`
+    ? `${picks.length} ${picks.length === 1 ? 'play is' : 'plays are'} ready now. ${displayWatchlistPicks.length} ${displayWatchlistPicks.length === 1 ? 'needs' : 'need'} a manual look. ${displayRadarBetPicks.length} ${displayRadarBetPicks.length === 1 ? 'price target is' : 'price targets are'} worth tracking.`
     : 'No board is loaded yet. Generate picks after lineups and odds refresh to populate this page.'
   const shouldShowBoardExplainer =
     activePickTab === 'recommended' && !filteredPicks.length && !picks.length
@@ -405,8 +450,8 @@ export default function RecommendedPicksPage({
         <MetricCard label="Recommended" value={filteredPicks.length} icon={<Activity size={22} />} tone="green" />
         <MetricCard label="Watchlist" value={filteredWatchlist.length} icon={<ShieldCheck size={22} />} tone="amber" />
         <MetricCard label="Radar" value={filteredRadarBets.length} icon={<Target size={22} />} tone="neutral" />
-        <MetricCard label="Max Blend Edge" value={formatPercent(maxEdge)} icon={<ShieldCheck size={22} />} tone="green" />
-        <MetricCard label="Avg Blend Edge" value={formatPercent(avgEdge)} icon={<BarChart3 size={22} />} tone="neutral" />
+        <MetricCard label="Best Edge" value={formatPercent(maxEdge)} icon={<ShieldCheck size={22} />} tone="green" />
+        <MetricCard label="Avg Edge" value={formatPercent(avgEdge)} icon={<BarChart3 size={22} />} tone="neutral" />
       </section>
       <ToastStack toast={toast} onDismiss={() => setToast(null)} />
 
@@ -445,25 +490,23 @@ export default function RecommendedPicksPage({
       {activeStrategyRules ? (
         <section className="recommendation-rule-strip" aria-label="Recommendation bucket rules">
           <div>
-            <span>Recommended</span>
+            <span>Ready to bet</span>
             <strong>
-              {activeStrategyRules.min_edge_pct.toFixed(2)}% edge · {activeStrategyRules.min_probability_pct.toFixed(0)}% model
-              {activeMaxImplied === null || activeMaxImplied === undefined ? ' · no chalk cap' : ` · implied <= ${activeMaxImplied.toFixed(0)}%`}
-              {activeMinAmericanOdds === null || activeMinAmericanOdds === undefined ? '' : ` · price >= ${formatOdds(activeMinAmericanOdds)}`}
+              Needs {activeStrategyRules.min_edge_pct.toFixed(2)}%+ edge and {activeStrategyRules.min_probability_pct.toFixed(0)}%+ model probability
+              {activeMaxImplied === null || activeMaxImplied === undefined ? '' : `, with market probability under ${activeMaxImplied.toFixed(0)}%`}
+              {activeMinAmericanOdds === null || activeMinAmericanOdds === undefined ? '.' : ` and price ${formatOdds(activeMinAmericanOdds)} or better.`}
             </strong>
           </div>
           <div>
-            <span>Watchlist</span>
+            <span>Needs review</span>
             <strong>
-              Softened by {watchlistRelaxation?.toFixed(2) ?? '0.50'} pts, floor {watchlistFloor?.toFixed(2) ?? '0.25'}%
+              Close misses stay here when they are within {watchlistRelaxation?.toFixed(2) ?? '0.50'} pts of the edge cut, down to {watchlistFloor?.toFixed(2) ?? '0.25'}%.
             </strong>
           </div>
           <div>
-            <span>Lower lineup gate</span>
+            <span>Bottom-order tax</span>
             <strong>
-              7th: {slot7Rules?.min_edge_pct.toFixed(1) ?? '1.5'}% / {slot7Rules?.min_probability_pct.toFixed(0) ?? '58'}%
-              {' · '}
-              8-9: {slot89Rules?.min_edge_pct.toFixed(1) ?? '2.0'}% / {slot89Rules?.min_probability_pct.toFixed(0) ?? '58'}%
+              Batting 7th needs {slot7Rules?.min_edge_pct.toFixed(1) ?? '1.5'}% edge at {slot7Rules?.min_probability_pct.toFixed(0) ?? '58'}% model. Spots 8-9 need {slot89Rules?.min_edge_pct.toFixed(1) ?? '2.0'}% at {slot89Rules?.min_probability_pct.toFixed(0) ?? '58'}%.
             </strong>
           </div>
         </section>

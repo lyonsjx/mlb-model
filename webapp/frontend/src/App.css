@@ -860,10 +860,10 @@ h3 {
 .recommendation-rule-strip span {
   display: block;
   color: var(--text-muted);
-  font-size: 0.68rem;
-  font-weight: 850;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 0.76rem;
+  font-weight: 780;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .recommendation-rule-strip strong {
