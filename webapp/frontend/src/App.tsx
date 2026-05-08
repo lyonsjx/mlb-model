@@ -22,6 +22,7 @@ import type {
   OverviewPayload,
   PageKey,
   PerformancePayload,
+  PickBoardExplainer,
   PickRadarRow,
   PickRow,
   PipelineJob,
@@ -195,6 +196,7 @@ function App() {
   const [watchlistPicks, setWatchlistPicks] = useState<PickRow[]>([])
   const [radarBetPicks, setRadarBetPicks] = useState<PickRow[]>([])
   const [pickRadarRows, setPickRadarRows] = useState<PickRadarRow[]>([])
+  const [pickBoardExplainer, setPickBoardExplainer] = useState<PickBoardExplainer | null>(null)
   const [leagueBenchmarks, setLeagueBenchmarks] = useState<LeagueBenchmarksPayload | null>(null)
   const [playerOptions, setPlayerOptions] = useState<PlayerOption[]>([])
   const [betRows, setBetRows] = useState<BetLogRow[]>([])
@@ -339,6 +341,7 @@ function App() {
 
       const recommendedPicksPayload = (await recommendedPicksResponse.json()) as RecommendedPicksPayload
       setLeagueBenchmarks(recommendedPicksPayload.league_benchmarks ?? null)
+      setPickBoardExplainer(recommendedPicksPayload.board_explainer ?? null)
       const preserveCurrentPicks =
         preservePicksOnEmpty && !hasAnyPickPayload(recommendedPicksPayload)
       if (!preserveCurrentPicks) {
@@ -599,6 +602,7 @@ function App() {
               watchlistPicks={watchlistPicks}
               radarBetPicks={radarBetPicks}
               pickRadarRows={pickRadarRows}
+              boardExplainer={pickBoardExplainer}
               preferences={preferences?.preferences}
               recommendationRules={preferences?.recommendation_rules}
               leagueBenchmarks={leagueBenchmarks}

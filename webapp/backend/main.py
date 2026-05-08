@@ -3,6 +3,7 @@
 from pathlib import Path
 import base64
 import binascii
+from collections import Counter
 import hashlib
 import hmac
 from io import StringIO
@@ -803,6 +804,92 @@ def get_file_status_for_user_artifact(username: str, artifact_name: str, path: P
         pass
 
     return get_file_status(path)
+
+
+def summarize_audit_csv(path: Path, label: str) -> dict[str, Any]:
+    status_entry = get_file_status(path)
+    if not status_entry.get("exists"):
+        return {
+            "label": label,
+            "status": "missing",
+            "status_label": "Missing",
+            "row_count": 0,
+            "pass_count": 0,
+            "warn_count": 0,
+            "fail_count": 0,
+            "issue_count": 0,
+            "summary": f"{label} has not run yet.",
+            "top_issues": [],
+        }
+
+    df = read_csv(path)
+    if len(df) == 0 or "status" not in df.columns:
+        return {
+            "label": label,
+            "status": "warn",
+            "status_label": "Review",
+            "row_count": int(len(df)),
+            "pass_count": 0,
+            "warn_count": 0,
+            "fail_count": 0,
+            "issue_count": 1,
+            "summary": f"{label} report is present but does not include check status rows.",
+            "top_issues": [],
+        }
+
+    statuses = df["status"].astype(str).str.lower().str.strip()
+    fail_count = int(statuses.eq("fail").sum())
+    warn_count = int(statuses.eq("warn").sum())
+    pass_count = int(statuses.eq("pass").sum())
+    issue_count = fail_count + warn_count
+    if fail_count:
+        status = "fail"
+        status_label = "Fail"
+    elif warn_count:
+        status = "warn"
+        status_label = "Warn"
+    else:
+        status = "pass"
+        status_label = "Pass"
+
+    issue_rows = df[statuses.isin(["fail", "warn"])].head(4)
+    top_issues = []
+    for _, row in issue_rows.iterrows():
+        name = clean_value(row.get("label")) or clean_value(row.get("name")) or clean_value(row.get("column")) or "Check"
+        issue = clean_value(row.get("issue")) or clean_value(row.get("missing_columns")) or clean_value(row.get("empty_required_columns")) or "Needs review"
+        top_issues.append(
+            {
+                "label": name,
+                "status": str(row.get("status", "")).upper(),
+                "issue": issue,
+            }
+        )
+
+    summary = (
+        f"{label}: {status_label.upper()} · {pass_count} pass"
+        f"{f', {warn_count} warn' if warn_count else ''}"
+        f"{f', {fail_count} fail' if fail_count else ''}"
+    )
+
+    return {
+        "label": label,
+        "status": status,
+        "status_label": status_label,
+        "row_count": int(len(df)),
+        "pass_count": pass_count,
+        "warn_count": warn_count,
+        "fail_count": fail_count,
+        "issue_count": issue_count,
+        "summary": summary,
+        "top_issues": top_issues,
+    }
+
+
+def dashboard_audit_summaries() -> dict[str, Any]:
+    return {
+        "stats_audit": summarize_audit_csv(LATEST_FILES["stats_audit_csv"], "Stats audit"),
+        "artifact_validation": summarize_audit_csv(LATEST_FILES["artifact_validation_csv"], "Artifact validation"),
+    }
 
 
 def read_bankroll_settings(username: str | None = None) -> dict[str, Any]:
@@ -5373,6 +5460,89 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
     return None
 
 
+def pick_blocker_summary(edge_df: pd.DataFrame, preferences: dict[str, Any] | None = None, limit: int = 5) -> list[dict[str, Any]]:
+    if len(edge_df) == 0:
+        return []
+
+    reasons = Counter()
+    for _, row in edge_df.iterrows():
+        reason = row_recommendation_block_reason(row, preferences) or "Passes recommendation rules"
+        reasons[reason] += 1
+
+    return [
+        {
+            "reason": reason,
+            "count": int(count),
+        }
+        for reason, count in reasons.most_common(limit)
+    ]
+
+
+def build_pick_board_explainer(
+    edge_df: pd.DataFrame,
+    picks_df: pd.DataFrame,
+    preferences: dict[str, Any] | None = None,
+    watchlist_count: int = 0,
+    radar_bet_count: int = 0,
+    pre_book_filter_recommended_count: int | None = None,
+) -> dict[str, Any]:
+    thresholds = strategy_thresholds(preferences)
+    total_edge_rows = int(len(edge_df))
+    recommended_count = int(len(picks_df))
+    pre_book_count = int(pre_book_filter_recommended_count or recommended_count)
+
+    if total_edge_rows == 0:
+        return {
+            "status": "waiting",
+            "headline": "No matched odds board loaded",
+            "detail": "The app has no current model-plus-odds rows to score. Run the lineup/odds workflow after lineups post.",
+            "rows_evaluated": 0,
+            "recommended_count": recommended_count,
+            "watchlist_count": int(watchlist_count),
+            "radar_bet_count": int(radar_bet_count),
+            "strategy_mode": thresholds["strategy_mode"],
+            "blockers": [],
+            "top_edge_rows": [],
+        }
+
+    if recommended_count > 0:
+        return {
+            "status": "ready",
+            "headline": "Official plays are available",
+            "detail": "At least one row passed the current price, model, data, and lineup gates.",
+            "rows_evaluated": total_edge_rows,
+            "recommended_count": recommended_count,
+            "watchlist_count": int(watchlist_count),
+            "radar_bet_count": int(radar_bet_count),
+            "strategy_mode": thresholds["strategy_mode"],
+            "blockers": pick_blocker_summary(edge_df, preferences),
+            "top_edge_rows": build_game_blocker_rows(edge_df, limit=6, preferences=preferences),
+        }
+
+    if pre_book_count > 0:
+        headline = "Qualifying rows are hidden by book preference"
+        detail = "The model found playable rows, but the current sportsbook preference filter removed them from the official board."
+        status = "filtered"
+    else:
+        board_blocker = recommendation_block_reason(edge_df, preferences) or "No rows passed every recommendation gate"
+        headline = "No official plays passed the current rules"
+        detail = board_blocker
+        status = "blocked"
+
+    return {
+        "status": status,
+        "headline": headline,
+        "detail": detail,
+        "rows_evaluated": total_edge_rows,
+        "recommended_count": recommended_count,
+        "watchlist_count": int(watchlist_count),
+        "radar_bet_count": int(radar_bet_count),
+        "strategy_mode": thresholds["strategy_mode"],
+        "blockers": pick_blocker_summary(edge_df, preferences),
+        "top_edge_rows": build_game_blocker_rows(edge_df, limit=6, preferences=preferences),
+    }
+
+
 def build_games_summary(
     edge_df: pd.DataFrame,
     picks_df: pd.DataFrame,
@@ -5610,6 +5780,18 @@ def recommended_picks(request: Request = None):
             "watchlist_rows": [],
             "radar_rows": [],
             "radar_bet_rows": [],
+            "board_explainer": {
+                "status": "error",
+                "headline": "Pick board could not load",
+                "detail": str(error),
+                "rows_evaluated": 0,
+                "recommended_count": 0,
+                "watchlist_count": 0,
+                "radar_bet_count": 0,
+                "strategy_mode": strategy["strategy_mode"],
+                "blockers": [],
+                "top_edge_rows": [],
+            },
             "strategy": strategy,
             "recommendation_rules": recommendation_rules_payload(),
             "league_benchmarks": league_benchmarks_payload(),
@@ -5640,6 +5822,7 @@ def build_recommended_picks_payload(request: Request = None):
         pick_states,
         get_current_file_statuses(username),
     )
+    pre_book_filter_recommended_count = int(len(picks_df))
 
     preferred_books = preferences.get("preferred_sportsbooks", [])
     if preferences.get("hide_unpreferred_books") and preferred_books and "sportsbook" in picks_df.columns:
@@ -5647,6 +5830,8 @@ def build_recommended_picks_payload(request: Request = None):
         picks_df = picks_df[picks_df["sportsbook"].astype(str).str.lower().isin(normalized_books)].copy()
 
     watchlist_rows = build_watchlist_rows_with_fallback(edge_df, username, preferences)
+    radar_rows = build_pick_radar_rows(edge_df, preferences)
+    radar_bet_rows = build_pick_radar_bet_rows(edge_df, username, preferences)
     benchmark_target_date = current_mlb_date_string()
     if "game_date" in edge_df.columns:
         game_dates = edge_df["game_date"].dropna()
@@ -5656,8 +5841,16 @@ def build_recommended_picks_payload(request: Request = None):
     return {
         "rows": dataframe_to_records(picks_df),
         "watchlist_rows": watchlist_rows,
-        "radar_rows": build_pick_radar_rows(edge_df, preferences),
-        "radar_bet_rows": build_pick_radar_bet_rows(edge_df, username, preferences),
+        "radar_rows": radar_rows,
+        "radar_bet_rows": radar_bet_rows,
+        "board_explainer": build_pick_board_explainer(
+            edge_df,
+            picks_df,
+            preferences,
+            watchlist_count=len(watchlist_rows),
+            radar_bet_count=len(radar_bet_rows),
+            pre_book_filter_recommended_count=pre_book_filter_recommended_count,
+        ),
         "strategy": strategy_thresholds(preferences),
         "recommendation_rules": recommendation_rules_payload(),
         "league_benchmarks": league_benchmarks_payload(benchmark_target_date),
@@ -5901,6 +6094,7 @@ def file_status(request: Request = None):
 
     return {
         "files": statuses,
+        "audits": dashboard_audit_summaries(),
     }
 
 

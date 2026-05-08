@@ -5,30 +5,32 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { apiFetch } from '../lib/api'
 
 const reportOptions = [
-  { key: 'daily-card', label: 'Daily Card' },
-  { key: 'recommended-picks', label: 'Recommended Picks Report' },
-  { key: 'sgo-quality', label: 'SGO Odds Quality' },
-  { key: 'evaluation-summary', label: 'Evaluation Summary' },
-  { key: 'evaluation-history', label: 'Evaluation History' },
-  { key: 'calibration', label: 'Calibration Report' },
-  { key: 'model-quality', label: 'Model Quality Audit' },
-  { key: 'feature-backtest', label: 'Feature Group Backtest' },
-  { key: 'model-market-blend', label: 'Model vs Market Blend' },
-  { key: 'historical-sgo-model-market', label: 'Historical SGO Backtest' },
-  { key: 'historical-betting-strategies', label: 'Betting Strategy Optimizer' },
-  { key: 'segment-calibration', label: 'Segment Calibration' },
-  { key: 'high-confidence-calibration', label: 'High-Confidence Calibration' },
-  { key: 'threshold-tuning', label: 'Threshold Tuning' },
-  { key: 'odds-quality-timing', label: 'Odds Quality Timing' },
-  { key: 'weekly-model-retrain', label: 'Weekly Model Retrain' },
-  { key: 'pa-adjusted-model', label: 'PA-Adjusted Model' },
-  { key: 'model-family-comparison', label: 'Model Family Comparison' },
-  { key: 'lineup-bucket-models', label: 'Lineup Bucket Models' },
-  { key: 'feature-audit', label: 'Feature Audit' },
-  { key: 'closing-line-value', label: 'Closing Line Value' },
-  { key: 'artifact-validation', label: 'Artifact Validation' },
-  { key: 'stats-audit', label: 'Dashboard Stats Audit' },
+  { key: 'daily-card', label: 'Daily Card', category: 'Operations', description: 'Daily betting card and slate summary.' },
+  { key: 'recommended-picks', label: 'Recommended Picks', category: 'Operations', description: 'Current recommended-pick artifact.' },
+  { key: 'artifact-validation', label: 'Artifact Validation', category: 'Operations', description: 'Dashboard CSV schema, duplicate, and empty-field checks.' },
+  { key: 'stats-audit', label: 'Dashboard Stats Audit', category: 'Operations', description: 'Displayed stat columns, sources, units, and ranges.' },
+  { key: 'sgo-quality', label: 'SGO Odds Quality', category: 'Operations', description: 'SportsGameOdds freshness and matching quality.' },
+  { key: 'evaluation-summary', label: 'Evaluation Summary', category: 'Model Quality', description: 'Latest prediction result summary.' },
+  { key: 'evaluation-history', label: 'Evaluation History', category: 'Model Quality', description: 'Model results over time.' },
+  { key: 'calibration', label: 'Calibration', category: 'Model Quality', description: 'Probability calibration versus actual hit rate.' },
+  { key: 'model-quality', label: 'Model Quality Audit', category: 'Model Quality', description: 'Core model quality checks and risks.' },
+  { key: 'feature-audit', label: 'Feature Audit', category: 'Model Quality', description: 'Feature population and source audit.' },
+  { key: 'weekly-model-retrain', label: 'Weekly Retrain', category: 'Model Quality', description: 'Latest retrain output and history.' },
+  { key: 'feature-backtest', label: 'Feature Group Backtest', category: 'Research', description: 'Which feature groups helped or hurt.' },
+  { key: 'model-market-blend', label: 'Model vs Market Blend', category: 'Research', description: 'Blend behavior against market probabilities.' },
+  { key: 'historical-sgo-model-market', label: 'Historical SGO Backtest', category: 'Research', description: 'Historical SportsGameOdds model/market backtest.' },
+  { key: 'historical-betting-strategies', label: 'Strategy Optimizer', category: 'Research', description: 'Historical staking and threshold optimizer.' },
+  { key: 'segment-calibration', label: 'Segment Calibration', category: 'Research', description: 'Lineup/probability/data-quality segment calibration.' },
+  { key: 'high-confidence-calibration', label: 'High-Confidence Calibration', category: 'Research', description: 'Calibration for high-confidence slices.' },
+  { key: 'threshold-tuning', label: 'Threshold Tuning', category: 'Research', description: 'Recommendation bucket threshold tuning.' },
+  { key: 'pa-adjusted-model', label: 'PA-Adjusted Model', category: 'Research', description: 'Plate appearance adjusted model backtest.' },
+  { key: 'model-family-comparison', label: 'Model Family Comparison', category: 'Research', description: 'Comparison of model families.' },
+  { key: 'lineup-bucket-models', label: 'Lineup Bucket Models', category: 'Research', description: 'Specialist model performance by lineup bucket.' },
+  { key: 'odds-quality-timing', label: 'Odds Timing', category: 'Betting', description: 'Timing audit for odds quality.' },
+  { key: 'closing-line-value', label: 'Closing Line Value', category: 'Betting', description: 'Logged bet CLV and line movement.' },
 ]
+
+const reportCategories = Array.from(new Set(reportOptions.map((report) => report.category)))
 
 function renderInlineMarkdown(text: string): ReactNode[] {
   const parts: ReactNode[] = []
@@ -186,6 +188,7 @@ export default function ReportsPage() {
   const [markdown, setMarkdown] = useState('')
   const [isLoadingReport, setIsLoadingReport] = useState(false)
   const [reportError, setReportError] = useState<string | null>(null)
+  const activeReport = reportOptions.find((report) => report.key === selectedReport) ?? reportOptions[0]
 
   async function loadReport(reportKey: string) {
     setIsLoadingReport(true)
@@ -214,11 +217,11 @@ export default function ReportsPage() {
   }, [selectedReport])
 
   return (
-    <section className="panel status-panel">
+    <section className="panel status-panel report-page-panel">
       <div className="panel-header">
         <div>
           <h2>Reports</h2>
-          <p>Read the latest generated reports for picks, model quality, backtests, and line movement.</p>
+          <p>Latest operational checks, model audits, research backtests, and betting movement reports.</p>
         </div>
 
         <label className="filter-control report-select-control">
@@ -235,11 +238,46 @@ export default function ReportsPage() {
 
       {reportError ? <p className="action-message">{reportError}</p> : null}
 
-      {isLoadingReport ? (
-        <p className="muted">Loading report...</p>
-      ) : (
-        <MarkdownReport markdown={markdown} />
-      )}
+      <div className="report-page-layout">
+        <aside className="report-library" aria-label="Report library">
+          {reportCategories.map((category) => (
+            <div className="report-library-group" key={category}>
+              <h3>{category}</h3>
+              <div className="report-card-list">
+                {reportOptions
+                  .filter((report) => report.category === category)
+                  .map((report) => (
+                    <button
+                      className={selectedReport === report.key ? 'report-card-button is-active' : 'report-card-button'}
+                      key={report.key}
+                      onClick={() => setSelectedReport(report.key)}
+                      type="button"
+                    >
+                      <strong>{report.label}</strong>
+                      <span>{report.description}</span>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          ))}
+        </aside>
+
+        <div className="report-reader">
+          <div className="report-reader-header">
+            <div>
+              <span className="label-text">{activeReport.category}</span>
+              <h3>{activeReport.label}</h3>
+              <p>{activeReport.description}</p>
+            </div>
+          </div>
+
+          {isLoadingReport ? (
+            <p className="muted">Loading report...</p>
+          ) : (
+            <MarkdownReport markdown={markdown} />
+          )}
+        </div>
+      </div>
     </section>
   )
 }

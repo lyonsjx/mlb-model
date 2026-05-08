@@ -11,7 +11,14 @@ import TeamBadge from '../components/TeamBadge'
 import ToastStack, { type ToastMessage } from '../components/ToastStack'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
-import type { DashboardPreferences, LeagueBenchmarksPayload, PickRadarRow, PickRow, RecommendationRulesPayload } from '../types/dashboard'
+import type {
+  DashboardPreferences,
+  LeagueBenchmarksPayload,
+  PickBoardExplainer,
+  PickRadarRow,
+  PickRow,
+  RecommendationRulesPayload,
+} from '../types/dashboard'
 
 function pickProbability(pick: PickRow) {
   return pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct
@@ -75,11 +82,98 @@ function pickReason(pick: PickRow) {
   return pick.price_target ?? pick.watchlist_reason ?? pick.radar_reason ?? 'Worth tracking before logging a bet.'
 }
 
+function explainerStatusClass(status?: string) {
+  if (status === 'ready') return 'status-badge ok'
+  if (status === 'error') return 'status-badge danger'
+  if (status === 'waiting' || status === 'filtered') return 'status-badge warn'
+  return 'status-badge'
+}
+
+function explainerStatusLabel(status?: string) {
+  if (status === 'ready') return 'Ready'
+  if (status === 'waiting') return 'Waiting'
+  if (status === 'filtered') return 'Filtered'
+  if (status === 'error') return 'Error'
+  if (status === 'blocked') return 'Blocked'
+  return 'Review'
+}
+
+function NoPicksExplainer({
+  explainer,
+  visible,
+}: {
+  explainer?: PickBoardExplainer | null
+  visible: boolean
+}) {
+  if (!visible || !explainer) return null
+
+  const blockers = explainer.blockers ?? []
+  const topRows = explainer.top_edge_rows ?? []
+  const rowCount = Number(explainer.rows_evaluated ?? 0)
+
+  return (
+    <section className="pick-board-explainer" aria-label="Pick board explanation">
+      <div className="pick-board-explainer-header">
+        <div>
+          <span className="label-text">Why the board is empty</span>
+          <h3>{explainer.headline ?? 'No official plays yet'}</h3>
+          <p>{explainer.detail ?? 'No rows passed every current recommendation gate.'}</p>
+        </div>
+        <span className={explainerStatusClass(explainer.status)}>{explainerStatusLabel(explainer.status)}</span>
+      </div>
+
+      <div className="pick-board-explainer-stats">
+        <div>
+          <span>Rows scored</span>
+          <strong>{rowCount.toLocaleString()}</strong>
+        </div>
+        <div>
+          <span>Watchlist</span>
+          <strong>{Number(explainer.watchlist_count ?? 0).toLocaleString()}</strong>
+        </div>
+        <div>
+          <span>Radar</span>
+          <strong>{Number(explainer.radar_bet_count ?? 0).toLocaleString()}</strong>
+        </div>
+      </div>
+
+      {blockers.length ? (
+        <div className="pick-board-blocker-grid">
+          {blockers.slice(0, 4).map((blocker) => (
+            <div className="pick-board-blocker" key={blocker.reason}>
+              <span>{blocker.count.toLocaleString()}</span>
+              <strong>{blocker.reason}</strong>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {topRows.length ? (
+        <div className="pick-board-near-miss-list">
+          {topRows.slice(0, 4).map((row, index) => (
+            <div className="pick-board-near-miss-row" key={`${row.batter_id ?? row.batter_name}-${index}`}>
+              <PlayerIdentity playerId={row.batter_id} name={row.batter_name ?? 'Unknown batter'} />
+              <span className="radar-matchup-row">
+                <TeamBadge team={row.team ?? undefined} />
+                <span>vs</span>
+                <TeamBadge team={row.opponent ?? undefined} />
+              </span>
+              <strong>{formatPercent(row.model_edge_pct)}</strong>
+              <span>{row.block_reason ?? 'Needs review'}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
 export default function RecommendedPicksPage({
   picks,
   watchlistPicks,
   radarBetPicks,
   pickRadarRows,
+  boardExplainer,
   preferences,
   recommendationRules,
   leagueBenchmarks,
@@ -89,6 +183,7 @@ export default function RecommendedPicksPage({
   watchlistPicks: PickRow[]
   radarBetPicks: PickRow[]
   pickRadarRows: PickRadarRow[]
+  boardExplainer?: PickBoardExplainer | null
   preferences?: DashboardPreferences | null
   recommendationRules?: RecommendationRulesPayload | null
   leagueBenchmarks?: LeagueBenchmarksPayload | null
@@ -185,6 +280,8 @@ export default function RecommendedPicksPage({
   const boardStatusText = allPickRows.length
     ? `${picks.length} official ${picks.length === 1 ? 'play' : 'plays'}, ${watchlistPicks.length} watchlist ${watchlistPicks.length === 1 ? 'candidate' : 'candidates'}, and ${radarBetPicks.length} radar ${radarBetPicks.length === 1 ? 'target' : 'targets'} from the latest board.`
     : 'No board is loaded yet. Generate picks after lineups and odds refresh to populate this page.'
+  const shouldShowBoardExplainer =
+    activePickTab === 'recommended' && !filteredPicks.length && !picks.length
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -383,6 +480,8 @@ export default function RecommendedPicksPage({
               />
             </label>
           </div>
+
+          <NoPicksExplainer explainer={boardExplainer} visible={shouldShowBoardExplainer} />
 
           {boardRows.length ? (
             <div className="pick-board-list">

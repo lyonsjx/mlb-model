@@ -240,12 +240,31 @@ export type RecommendedPicksPayload = {
   watchlist_rows?: PickRow[]
   radar_bet_rows?: PickRow[]
   radar_rows?: PickRadarRow[]
+  board_explainer?: PickBoardExplainer
   strategy?: Record<string, string | number | null>
   recommendation_rules?: RecommendationRulesPayload
   league_benchmarks?: LeagueBenchmarksPayload
   evidence_metadata?: Record<string, Record<string, string>>
   error?: string
   degraded?: boolean
+}
+
+export type PickBoardBlocker = {
+  reason: string
+  count: number
+}
+
+export type PickBoardExplainer = {
+  status?: 'ready' | 'waiting' | 'blocked' | 'filtered' | 'error' | string
+  headline?: string
+  detail?: string
+  rows_evaluated?: number
+  recommended_count?: number
+  watchlist_count?: number
+  radar_bet_count?: number
+  strategy_mode?: string
+  blockers?: PickBoardBlocker[]
+  top_edge_rows?: GameTopEdgeRow[]
 }
 
 export type GameTopEdgeRow = {
@@ -616,8 +635,28 @@ export type FileStatusEntry = {
   size_bytes: number | null
 }
 
+export type DashboardAuditIssue = {
+  label: string
+  status: string
+  issue: string
+}
+
+export type DashboardAuditSummary = {
+  label: string
+  status: 'pass' | 'warn' | 'fail' | 'missing' | string
+  status_label: string
+  row_count: number
+  pass_count: number
+  warn_count: number
+  fail_count: number
+  issue_count: number
+  summary: string
+  top_issues: DashboardAuditIssue[]
+}
+
 export type FileStatusPayload = {
   files: Record<string, FileStatusEntry>
+  audits?: Record<string, DashboardAuditSummary>
 }
 
 export type DashboardPreferences = {

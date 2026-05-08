@@ -150,6 +150,14 @@ function modelArtifactStatus(fileStatus?: FileStatusPayload | null) {
   }
 }
 
+function auditHealth(fileStatus: FileStatusPayload | null, key: string) {
+  const audit = fileStatus?.audits?.[key]
+  if (!audit) return { label: 'Unknown', className: 'overview-health-dot warn' }
+  if (audit.status === 'pass') return { label: 'Pass', className: 'overview-health-dot ok' }
+  if (audit.status === 'fail') return { label: 'Fail', className: 'overview-health-dot danger' }
+  return { label: audit.status_label ?? 'Review', className: 'overview-health-dot warn' }
+}
+
 function splitMatchup(matchup: string) {
   const [awayTeam, homeTeam] = matchup.split(' vs ')
   return { awayTeam: awayTeam || matchup, homeTeam: homeTeam || '' }
@@ -300,6 +308,8 @@ export default function OverviewPage({
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
   const lineupRows = lineupCoverage?.rows ?? EMPTY_LINEUP_ROWS
   const modelStatus = modelArtifactStatus(fileStatus)
+  const statsAuditStatus = auditHealth(fileStatus, 'stats_audit')
+  const artifactAuditStatus = auditHealth(fileStatus, 'artifact_validation')
 
   const scheduleGames = useMemo<ScheduleGame[]>(() => {
     if (lineupRows.length) {
@@ -542,6 +552,16 @@ export default function OverviewPage({
                 <span className={modelStatus.healthy ? 'overview-health-dot ok' : 'overview-health-dot warn'} />
                 <span>Model</span>
                 <strong>{modelStatus.label}</strong>
+              </div>
+              <div>
+                <span className={statsAuditStatus.className} />
+                <span>Stats Audit</span>
+                <strong>{statsAuditStatus.label}</strong>
+              </div>
+              <div>
+                <span className={artifactAuditStatus.className} />
+                <span>Artifacts</span>
+                <strong>{artifactAuditStatus.label}</strong>
               </div>
               <div>
                 <span className={statusDotClass(automationStatus?.health?.status)} />

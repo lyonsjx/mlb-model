@@ -6,6 +6,7 @@ import type { FileStatusPayload } from '../types/dashboard'
 type FreshnessRow = {
   label: string
   entryKey: string
+  auditKey?: string
   detail: string
   maxAgeHours?: number
   required?: boolean
@@ -44,12 +45,20 @@ function freshnessStatus(exists?: boolean, hours?: number | null, maxAgeHours?: 
   return { label: 'Fresh', className: 'status-badge ok' }
 }
 
+function auditStatusClass(status?: string) {
+  if (status === 'pass') return 'status-badge ok'
+  if (status === 'fail') return 'status-badge danger'
+  if (status === 'warn' || status === 'missing') return 'status-badge warn'
+  return 'status-badge'
+}
+
 export default function DataFreshnessPanel({
   fileStatus,
 }: {
   fileStatus: FileStatusPayload | null
 }) {
   const files = fileStatus?.files ?? {}
+  const audits = fileStatus?.audits ?? {}
 
   const freshnessRows: FreshnessRow[] = [
     {
@@ -85,6 +94,7 @@ export default function DataFreshnessPanel({
     {
       label: 'Stats audit',
       entryKey: 'stats_audit_md',
+      auditKey: 'stats_audit',
       detail: 'Latest dashboard stat/source validation report.',
       maxAgeHours: 24,
       required: false,
@@ -92,6 +102,7 @@ export default function DataFreshnessPanel({
     {
       label: 'Artifact validation',
       entryKey: 'artifact_validation_md',
+      auditKey: 'artifact_validation',
       detail: 'Schema and duplicate checks for dashboard CSVs.',
       maxAgeHours: 24,
       required: false,
@@ -127,12 +138,23 @@ export default function DataFreshnessPanel({
           <tbody>
             {freshnessRows.map((row) => {
               const entry = files[row.entryKey]
+              const audit = row.auditKey ? audits[row.auditKey] : null
               const hours = ageHours(entry?.modified_at)
-              const status = freshnessStatus(entry?.exists, hours, row.maxAgeHours, row.required)
+              const status = audit
+                ? { label: audit.status_label, className: auditStatusClass(audit.status) }
+                : freshnessStatus(entry?.exists, hours, row.maxAgeHours, row.required)
+              const detail = audit?.summary ?? row.detail
               return (
                 <tr key={row.label}>
                   <td data-label="Source">{row.label}</td>
-                  <td data-label="Purpose" className="table-muted-cell">{row.detail}</td>
+                  <td data-label="Purpose" className="table-muted-cell">
+                    {detail}
+                    {audit?.top_issues?.length ? (
+                      <small className="sanity-issue-list">
+                        {audit.top_issues.map((issue) => `${issue.label}: ${issue.issue}`).join(' · ')}
+                      </small>
+                    ) : null}
+                  </td>
                   <td data-label="Updated">{formatDateTime(entry?.modified_at)}</td>
                   <td data-label="Age">{formatAge(hours)}</td>
                   <td data-label="Size">{formatFileSize(entry?.size_bytes)}</td>
