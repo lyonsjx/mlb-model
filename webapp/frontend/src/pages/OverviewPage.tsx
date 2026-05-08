@@ -31,7 +31,6 @@ import type {
   LineupCoverageRow,
   OverviewPayload,
   PickRow,
-  PipelineStatus,
 } from '../types/dashboard'
 
 type ScheduleGame = LineupCoverageRow & {
@@ -138,6 +137,17 @@ function statusDotClass(status?: string) {
   if (status === 'healthy') return 'overview-health-dot ok'
   if (status === 'danger') return 'overview-health-dot danger'
   return 'overview-health-dot warn'
+}
+
+function modelArtifactStatus(fileStatus?: FileStatusPayload | null) {
+  const productionModel = fileStatus?.files?.production_model_joblib
+  if (!productionModel) {
+    return { label: 'Unknown', healthy: false }
+  }
+  return {
+    label: productionModel.exists ? 'Current' : 'Missing',
+    healthy: Boolean(productionModel.exists),
+  }
 }
 
 function splitMatchup(matchup: string) {
@@ -272,7 +282,6 @@ function opportunitySortValue(pick: PickRow) {
 
 export default function OverviewPage({
   overview,
-  pipelineStatus,
   fileStatus,
   automationStatus,
   lineupCoverage,
@@ -281,7 +290,6 @@ export default function OverviewPage({
   leagueBenchmarks,
 }: {
   overview: OverviewPayload
-  pipelineStatus: PipelineStatus | null
   fileStatus: FileStatusPayload | null
   automationStatus: AutomationStatusPayload | null
   lineupCoverage: LineupCoveragePayload | null
@@ -291,6 +299,7 @@ export default function OverviewPage({
 }) {
   const [selectedPick, setSelectedPick] = useState<PickRow | null>(null)
   const lineupRows = lineupCoverage?.rows ?? EMPTY_LINEUP_ROWS
+  const modelStatus = modelArtifactStatus(fileStatus)
 
   const scheduleGames = useMemo<ScheduleGame[]>(() => {
     if (lineupRows.length) {
@@ -373,9 +382,9 @@ export default function OverviewPage({
         />
         <MetricCard
           label="Model"
-          value={pipelineStatus?.healthy ? 'Current' : 'Review'}
+          value={modelStatus.label}
           icon={<CheckCircle2 size={22} />}
-          tone={pipelineStatus?.healthy ? 'green' : 'amber'}
+          tone={modelStatus.healthy ? 'green' : 'amber'}
         />
         <MetricCard
           label="Last Refresh"
@@ -530,9 +539,9 @@ export default function OverviewPage({
                 <strong>{oddsSynced > 0 ? 'Synced' : 'Pending'}</strong>
               </div>
               <div>
-                <span className={pipelineStatus?.healthy ? 'overview-health-dot ok' : 'overview-health-dot warn'} />
+                <span className={modelStatus.healthy ? 'overview-health-dot ok' : 'overview-health-dot warn'} />
                 <span>Model</span>
-                <strong>{pipelineStatus?.healthy ? 'Current' : 'Review'}</strong>
+                <strong>{modelStatus.label}</strong>
               </div>
               <div>
                 <span className={statusDotClass(automationStatus?.health?.status)} />

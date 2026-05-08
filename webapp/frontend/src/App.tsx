@@ -584,7 +584,6 @@ function App() {
           {activePage === 'overview' ? (
             <OverviewPage
               overview={overview}
-              pipelineStatus={pipelineStatus}
               fileStatus={fileStatus}
               automationStatus={automationStatus}
               lineupCoverage={lineupCoverage}
