@@ -234,6 +234,8 @@ function App() {
     isRunningPipeline: false,
     activePage: 'overview' as PageKey,
   })
+  const dashboardLoadInFlightRef = useRef(false)
+  const recommendedLoadInFlightRef = useRef(false)
 
   async function loadAuthStatus() {
     const response = await apiFetch('/api/auth/status')
@@ -245,7 +247,53 @@ function App() {
     return payload as AuthStatus
   }
 
+  async function loadRecommendedPicks(options: { preservePicksOnEmpty?: boolean } = {}) {
+    if (recommendedLoadInFlightRef.current) return
+    recommendedLoadInFlightRef.current = true
+
+    try {
+      const response = await apiFetch('/api/recommended-picks')
+      if (!response.ok) {
+        throw new Error(`Recommended picks API failed with ${response.status}`)
+      }
+
+      const payload = (await response.json()) as RecommendedPicksPayload
+      setLeagueBenchmarks(payload.league_benchmarks ?? null)
+      setPickBoardExplainer(payload.board_explainer ?? null)
+
+      const preserveCurrentPicks =
+        options.preservePicksOnEmpty && !hasAnyPickPayload(payload)
+      if (!preserveCurrentPicks) {
+        setRecommendedPicks(payload.rows ?? [])
+        setWatchlistPicks(payload.watchlist_rows ?? [])
+        setRadarBetPicks(payload.radar_bet_rows ?? [])
+        setPickRadarRows(payload.radar_rows ?? [])
+      }
+    } catch (loadError) {
+      const message = loadError instanceof Error ? loadError.message : 'Unknown recommended picks error'
+      console.error(message)
+      setPickBoardExplainer({
+        status: 'error',
+        headline: 'Pick board could not load',
+        detail: message,
+        diagnostics: [
+          {
+            status: 'fail',
+            label: 'Pick board',
+            detail: message,
+            action: 'Try refreshing the board again in a moment.',
+          },
+        ],
+      })
+    } finally {
+      recommendedLoadInFlightRef.current = false
+    }
+  }
+
   async function loadDashboard(options: { showFullScreen?: boolean; preservePicksOnEmpty?: boolean } = {}) {
+    if (dashboardLoadInFlightRef.current) return
+    dashboardLoadInFlightRef.current = true
+
     const showFullScreen = options.showFullScreen ?? !overview
     const preservePicksOnEmpty = options.preservePicksOnEmpty ?? false
     if (showFullScreen) {
@@ -265,7 +313,6 @@ function App() {
       const [
         overviewResponse,
         statusResponse,
-        recommendedPicksResponse,
         betLogResponse,
         lineupCoverageResponse,
         lineupWatchResponse,
@@ -280,7 +327,6 @@ function App() {
       ] = await Promise.all([
         apiFetch('/api/overview'),
         apiFetch('/api/pipeline/status'),
-        apiFetch('/api/recommended-picks'),
         apiFetch('/api/bet-log'),
         apiFetch('/api/lineup-coverage'),
         apiFetch('/api/lineup-watch'),
@@ -300,10 +346,6 @@ function App() {
 
       if (!statusResponse.ok) {
         throw new Error(`Pipeline status API failed with ${statusResponse.status}`)
-      }
-
-      if (!recommendedPicksResponse.ok) {
-        throw new Error(`Recommended picks API failed with ${recommendedPicksResponse.status}`)
       }
 
       if (!betLogResponse.ok) {
@@ -353,18 +395,6 @@ function App() {
       setOverview(await overviewResponse.json())
       setPipelineStatus(await statusResponse.json())
 
-      const recommendedPicksPayload = (await recommendedPicksResponse.json()) as RecommendedPicksPayload
-      setLeagueBenchmarks(recommendedPicksPayload.league_benchmarks ?? null)
-      setPickBoardExplainer(recommendedPicksPayload.board_explainer ?? null)
-      const preserveCurrentPicks =
-        preservePicksOnEmpty && !hasAnyPickPayload(recommendedPicksPayload)
-      if (!preserveCurrentPicks) {
-        setRecommendedPicks(recommendedPicksPayload.rows ?? [])
-        setWatchlistPicks(recommendedPicksPayload.watchlist_rows ?? [])
-        setRadarBetPicks(recommendedPicksPayload.radar_bet_rows ?? [])
-        setPickRadarRows(recommendedPicksPayload.radar_rows ?? [])
-      }
-
       const betLogPayload = await betLogResponse.json()
       setBetRows(betLogPayload.rows ?? [])
 
@@ -393,6 +423,8 @@ function App() {
       setPerformance(await performanceResponse.json())
       setPreferences(await preferencesResponse.json())
       setPlayerOptions((await playerOptionsResponse.json()).rows ?? [])
+
+      void loadRecommendedPicks({ preservePicksOnEmpty })
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unknown error')
     } finally {
@@ -400,6 +432,7 @@ function App() {
         setIsLoading(false)
       }
       setIsRefreshing(false)
+      dashboardLoadInFlightRef.current = false
     }
   }
 

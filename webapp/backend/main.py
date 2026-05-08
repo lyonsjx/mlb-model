@@ -212,6 +212,10 @@ LATEST_FILES = {
     "lineup_coverage_csv": REPORTS_PATH / "latest_lineup_coverage.csv",
 }
 
+EVIDENCE_ENRICHMENT_CACHE_TTL_SECONDS = 10 * 60
+_evidence_enrichment_cache: dict[str, tuple[float, pd.DataFrame]] = {}
+_evidence_enrichment_cache_lock = threading.Lock()
+
 ARTIFACT_KEYS_BY_PATH = {
     str(LATEST_FILES["recommended_picks_csv"]): "recommended_picks_csv",
     str(LATEST_FILES["recommended_picks_md"]): "recommended_picks_md",
@@ -3594,6 +3598,37 @@ def normalized_text_values(series: pd.Series) -> list[str]:
     return values
 
 
+def evidence_enrichment_cache_key(df: pd.DataFrame, target_date: str) -> str:
+    hash_df = df.copy().astype(str)
+    row_hashes = pd.util.hash_pandas_object(hash_df, index=True)
+    digest = hashlib.sha256(row_hashes.values.tobytes()).hexdigest()
+    return f"{target_date}|{len(df)}|{digest}"
+
+
+def get_cached_evidence_enrichment(cache_key: str) -> pd.DataFrame | None:
+    now = time.monotonic()
+    with _evidence_enrichment_cache_lock:
+        cached = _evidence_enrichment_cache.get(cache_key)
+        if not cached:
+            return None
+        cached_at, cached_df = cached
+        if now - cached_at > EVIDENCE_ENRICHMENT_CACHE_TTL_SECONDS:
+            _evidence_enrichment_cache.pop(cache_key, None)
+            return None
+        return cached_df.copy()
+
+
+def set_cached_evidence_enrichment(cache_key: str, df: pd.DataFrame):
+    with _evidence_enrichment_cache_lock:
+        if len(_evidence_enrichment_cache) >= 4:
+            oldest_key = min(
+                _evidence_enrichment_cache,
+                key=lambda key: _evidence_enrichment_cache[key][0],
+            )
+            _evidence_enrichment_cache.pop(oldest_key, None)
+        _evidence_enrichment_cache[cache_key] = (time.monotonic(), df.copy())
+
+
 def statcast_player_name_lookup_values(names: list[str]) -> list[str]:
     values = []
     seen = set()
@@ -4119,6 +4154,10 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
     batter_ids = normalized_int_values(working.get("batter_id", pd.Series(dtype=object)))
     pitcher_ids = normalized_int_values(working.get("opposing_starting_pitcher_id", pd.Series(dtype=object)))
     pitcher_names = normalized_text_values(working.get("opposing_starting_pitcher_name", pd.Series(dtype=object)))
+    cache_key = evidence_enrichment_cache_key(working, target_date)
+    cached_enrichment = get_cached_evidence_enrichment(cache_key)
+    if cached_enrichment is not None:
+        return cached_enrichment
 
     if batter_ids:
         working = clear_evidence_columns(working, BatterEvidenceColumns)
@@ -4974,7 +5013,9 @@ def enrich_pick_evidence_from_statcast(df: pd.DataFrame, game_date: str | None =
                 PitcherSavantSeasonColumns,
             )
 
-    return recompute_data_quality_flag(working)
+    working = recompute_data_quality_flag(working)
+    set_cached_evidence_enrichment(cache_key, working)
+    return working
 
 
 def build_watchlist_rows(edge_df: pd.DataFrame, username: str, preferences: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -5409,8 +5450,9 @@ def build_pick_radar_bet_rows(
     edge_df: pd.DataFrame,
     username: str,
     preferences: dict[str, Any] | None = None,
+    radar_rows: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    radar_rows = build_pick_radar_rows(edge_df, preferences)
+    radar_rows = radar_rows if radar_rows is not None else build_pick_radar_rows(edge_df, preferences)
     if not radar_rows:
         return []
 
@@ -6510,7 +6552,7 @@ def build_recommended_picks_payload(request: Request = None):
 
     secondary_contexts = official_contexts | {pick_context_identity(row) for row in watchlist_rows}
     radar_rows = build_pick_radar_rows(edge_df, preferences)
-    radar_bet_rows = build_pick_radar_bet_rows(edge_df, username, preferences)
+    radar_bet_rows = build_pick_radar_bet_rows(edge_df, username, preferences, radar_rows)
     radar_bet_rows = filter_pick_records_excluding_contexts(radar_bet_rows, secondary_contexts)
     benchmark_target_date = current_mlb_date_string()
     if "game_date" in edge_df.columns:
