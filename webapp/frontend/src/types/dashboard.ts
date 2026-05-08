@@ -491,11 +491,16 @@ export type AuthStatus = {
 
 export type DeploymentPayload = {
   environment: string
+  project_id?: string | null
+  service_id?: string | null
   service_name?: string | null
   environment_name?: string | null
   deployment_id?: string | null
   git_commit_sha?: string | null
   git_branch?: string | null
+  public_domain?: string | null
+  configured_builder?: string | null
+  healthcheck_path?: string | null
   port?: string | null
   auth_enabled: boolean
 }

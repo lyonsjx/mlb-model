@@ -1867,11 +1867,16 @@ def build_lineup_watch_rows(coverage_df: pd.DataFrame) -> list[dict[str, Any]]:
 def deployment_metadata() -> dict[str, Any]:
     return {
         "environment": "railway" if os.getenv("RAILWAY_ENVIRONMENT") else "local",
+        "project_id": os.getenv("RAILWAY_PROJECT_ID"),
+        "service_id": os.getenv("RAILWAY_SERVICE_ID"),
         "service_name": os.getenv("RAILWAY_SERVICE_NAME"),
         "environment_name": os.getenv("RAILWAY_ENVIRONMENT_NAME"),
         "deployment_id": os.getenv("RAILWAY_DEPLOYMENT_ID"),
         "git_commit_sha": os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT_SHA"),
         "git_branch": os.getenv("RAILWAY_GIT_BRANCH") or os.getenv("GIT_BRANCH"),
+        "public_domain": os.getenv("RAILWAY_PUBLIC_DOMAIN") or os.getenv("RAILWAY_STATIC_URL"),
+        "configured_builder": "Dockerfile",
+        "healthcheck_path": "/api/health",
         "port": os.getenv("PORT"),
         "auth_enabled": auth_is_enabled(),
     }

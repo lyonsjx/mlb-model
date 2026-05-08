@@ -1,7 +1,7 @@
 
 
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, BarChart3, MoreHorizontal, RotateCcw, ShieldCheck, Table2, Target } from 'lucide-react'
+import { Activity, BarChart3, CalendarDays, MoreHorizontal, RefreshCw, RotateCcw, ShieldCheck, Table2, Target } from 'lucide-react'
 import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
 import PickDetailDrawer from '../components/PickDetailDrawer'
@@ -14,6 +14,7 @@ import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import type {
   DashboardPreferences,
   LeagueBenchmarksPayload,
+  PageKey,
   PickBoardExplainer,
   PickRadarRow,
   PickRow,
@@ -100,9 +101,13 @@ function explainerStatusLabel(status?: string) {
 
 function NoPicksExplainer({
   explainer,
+  onNavigate,
+  onRefresh,
   visible,
 }: {
   explainer?: PickBoardExplainer | null
+  onNavigate?: (page: PageKey) => void
+  onRefresh?: () => Promise<void>
   visible: boolean
 }) {
   if (!visible || !explainer) return null
@@ -135,6 +140,21 @@ function NoPicksExplainer({
           <span>Radar</span>
           <strong>{Number(explainer.radar_bet_count ?? 0).toLocaleString()}</strong>
         </div>
+      </div>
+
+      <div className="pick-board-explainer-actions">
+        <button className="secondary-button compact-button" onClick={() => onNavigate?.('todays-games')} type="button">
+          <CalendarDays size={15} />
+          Check games
+        </button>
+        <button className="secondary-button compact-button" onClick={() => onNavigate?.('pipeline-status')} type="button">
+          <ShieldCheck size={15} />
+          Open pipeline
+        </button>
+        <button className="secondary-button compact-button" onClick={() => void onRefresh?.()} type="button">
+          <RefreshCw size={15} />
+          Refresh board
+        </button>
       </div>
 
       {blockers.length ? (
@@ -177,6 +197,7 @@ export default function RecommendedPicksPage({
   preferences,
   recommendationRules,
   leagueBenchmarks,
+  onNavigate,
   onRefresh,
 }: {
   picks: PickRow[]
@@ -187,6 +208,7 @@ export default function RecommendedPicksPage({
   preferences?: DashboardPreferences | null
   recommendationRules?: RecommendationRulesPayload | null
   leagueBenchmarks?: LeagueBenchmarksPayload | null
+  onNavigate?: (page: PageKey) => void
   onRefresh: () => Promise<void>
 }) {
   const [selectedTeam, setSelectedTeam] = useState('All')
@@ -481,7 +503,12 @@ export default function RecommendedPicksPage({
             </label>
           </div>
 
-          <NoPicksExplainer explainer={boardExplainer} visible={shouldShowBoardExplainer} />
+          <NoPicksExplainer
+            explainer={boardExplainer}
+            onNavigate={onNavigate}
+            onRefresh={onRefresh}
+            visible={shouldShowBoardExplainer}
+          />
 
           {boardRows.length ? (
             <div className="pick-board-list">

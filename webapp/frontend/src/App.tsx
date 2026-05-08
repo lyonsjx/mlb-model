@@ -173,6 +173,20 @@ function parsePipelineHealth(stdout?: string) {
   }
 }
 
+function shortIdentifier(value?: string | null, length = 12) {
+  if (!value) return 'Unknown'
+  return value.length > length ? value.slice(0, length) : value
+}
+
+function deploymentStatus(deployment: DeploymentPayload | null) {
+  if (!deployment) return { label: 'Loading', className: 'status-badge warn' }
+  if (deployment.environment === 'railway' && deployment.git_commit_sha && deployment.deployment_id) {
+    return { label: 'Live', className: 'status-badge ok' }
+  }
+  if (deployment.environment === 'local') return { label: 'Local', className: 'status-badge' }
+  return { label: 'Review', className: 'status-badge warn' }
+}
+
 function focusedElementIsEditable() {
   const activeElement = document.activeElement
   if (!activeElement) return false
@@ -571,6 +585,7 @@ function App() {
   const pipelineHealth = parsePipelineHealth(pipelineStatus?.stdout)
   const activeJobLog = activePipelineJob ? technicalLog(activePipelineJob) : ''
   const pipelineStatusLog = [pipelineStatus?.stderr, pipelineStatus?.stdout].filter(Boolean).join('\n').trim()
+  const hostedStatus = deploymentStatus(deployment)
 
   return (
     <div className="app-layout">
@@ -606,6 +621,7 @@ function App() {
               preferences={preferences?.preferences}
               recommendationRules={preferences?.recommendation_rules}
               leagueBenchmarks={leagueBenchmarks}
+              onNavigate={setActivePage}
               onRefresh={() => loadDashboard({ showFullScreen: false })}
             />
           ) : null}
@@ -946,23 +962,47 @@ function App() {
               )}
             </section>
 
-            <section className="panel">
+            <section className="panel deployment-status-panel">
               <div className="panel-header">
                 <div>
                   <h2>Hosted Service</h2>
-                  <p>Where this app is running and which version is deployed.</p>
+                  <p>Live Railway version, build path, and runtime guardrails.</p>
                 </div>
-                <span className="status-badge ok">{deployment?.environment ?? 'local'}</span>
+                <span className={hostedStatus.className}>{hostedStatus.label}</span>
               </div>
-              <div className="mini-metric-row">
-                <span>Service {deployment?.service_name ?? 'local'}</span>
-                <span>Branch {deployment?.git_branch ?? 'unknown'}</span>
-                <span>Port {deployment?.port ?? 'local'}</span>
-                <span>Auth {deployment?.auth_enabled ? 'enabled' : 'off'}</span>
+
+              <div className="deployment-status-grid">
+                <div>
+                  <span>Live commit</span>
+                  <strong>{shortIdentifier(deployment?.git_commit_sha)}</strong>
+                  <small>{deployment?.git_branch ? `Branch ${deployment.git_branch}` : 'Branch unknown'}</small>
+                </div>
+                <div>
+                  <span>Deployment</span>
+                  <strong>{shortIdentifier(deployment?.deployment_id, 8)}</strong>
+                  <small>{deployment?.environment_name ?? deployment?.environment ?? 'Environment unknown'}</small>
+                </div>
+                <div>
+                  <span>Build path</span>
+                  <strong>{deployment?.configured_builder ?? 'Dockerfile'}</strong>
+                  <small>Healthcheck {deployment?.healthcheck_path ?? '/api/health'}</small>
+                </div>
+                <div>
+                  <span>Service</span>
+                  <strong>{deployment?.service_name ?? 'local'}</strong>
+                  <small>{deployment?.public_domain ?? 'No public domain reported'}</small>
+                </div>
+                <div>
+                  <span>Runtime</span>
+                  <strong>{deployment?.environment ?? 'local'}</strong>
+                  <small>Port {deployment?.port ?? 'local'}</small>
+                </div>
+                <div>
+                  <span>Access</span>
+                  <strong>{deployment?.auth_enabled ? 'Auth enabled' : 'Auth off'}</strong>
+                  <small>{deployment?.service_id ? `Service ${shortIdentifier(deployment.service_id, 8)}` : 'Local service'}</small>
+                </div>
               </div>
-              {deployment?.git_commit_sha ? (
-                <p className="muted">Commit {deployment.git_commit_sha.slice(0, 12)}</p>
-              ) : null}
             </section>
 
             <section className="panel status-panel">
