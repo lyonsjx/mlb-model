@@ -86,6 +86,9 @@ export default function SettingsPage({
   const availableBooks = preferencesPayload?.available_sportsbooks ?? []
   const strategyProfiles = preferencesPayload?.strategy_profiles ?? {}
   const activeStrategyProfile = strategyProfiles[strategyMode]
+  const recommendationRules = preferencesPayload?.recommendation_rules
+  const portfolioRules = recommendationRules?.portfolio
+  const tuningBasis = recommendationRules?.latest_tuning_basis
 
   function selectStrategyMode(mode: string) {
     setStrategyMode(mode)
@@ -188,6 +191,55 @@ export default function SettingsPage({
             </button>
           ))}
         </div>
+      </section>
+
+      <section className="panel rule-monitor-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Recommendation Rule Monitor</h2>
+            <p>Current bucket, lineup, and portfolio rules used by the live board.</p>
+          </div>
+          <span className="status-badge ok"><ShieldCheck size={14} /> Current</span>
+        </div>
+
+        <div className="rule-monitor-grid">
+          <div>
+            <span>Active strategy</span>
+            <strong>{activeStrategyProfile?.label ?? strategyMode}</strong>
+            <p>{activeStrategyProfile?.description ?? 'Custom thresholds are active.'}</p>
+          </div>
+          <div>
+            <span>Official gate</span>
+            <strong>{minEdge.toFixed(2)}% edge · {minProbability.toFixed(0)}% model</strong>
+            <p>{maxImpliedProbability === '' ? 'No implied-probability cap.' : `Market implied must be ${Number(maxImpliedProbability).toFixed(0)}% or lower.`}</p>
+          </div>
+          <div>
+            <span>Lower lineup gate</span>
+            <strong>
+              7th: {recommendationRules?.lineup_slot_rules?.slot_7?.min_edge_pct.toFixed(1) ?? '1.5'}% edge · 8-9:
+              {' '}
+              {recommendationRules?.lineup_slot_rules?.slots_8_9?.min_edge_pct.toFixed(1) ?? '2.0'}%
+            </strong>
+            <p>Bottom-order hitters need stronger edge and model probability to qualify.</p>
+          </div>
+          <div>
+            <span>Portfolio cap</span>
+            <strong>
+              {portfolioRules?.max_official_per_team_game ?? 3}/team-game · {portfolioRules?.max_official_per_game ?? 5}/game
+            </strong>
+            <p>
+              Third same-team pick stakes at {Math.round((portfolioRules?.third_team_game_stake_multiplier ?? 0.75) * 100)}%;
+              overflow moves to {portfolioRules?.overflow_tier ?? 'Watchlist'}.
+            </p>
+          </div>
+        </div>
+
+        {tuningBasis ? (
+          <p className="rule-monitor-note">
+            Latest tuning: {tuningBasis.balanced_profile ?? 'See threshold tuning report.'}
+            {tuningBasis.note ? ` ${tuningBasis.note}` : ''}
+          </p>
+        ) : null}
       </section>
 
       <section className="panel">

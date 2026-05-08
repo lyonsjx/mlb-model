@@ -114,6 +114,33 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertIn("league_benchmarks", payload)
         self.assertIn("values", payload["league_benchmarks"])
         self.assertIn("barrelRate", payload["league_benchmarks"]["values"])
+        self.assertIn("board_explainer", payload)
+        self.assertIn("diagnostics", payload["board_explainer"])
+
+    def test_pick_board_explainer_reports_missing_schema_columns(self):
+        edge_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-08",
+                    "batter_name": "Test Batter",
+                    "team": "TOR",
+                    "opponent": "TB",
+                    "sportsbook": "betmgm",
+                    "american_odds": -125,
+                }
+            ]
+        )
+
+        explainer = api.build_pick_board_explainer(edge_df, pd.DataFrame(), file_statuses={})
+        failed_diagnostics = [
+            diagnostic
+            for diagnostic in explainer["diagnostics"]
+            if diagnostic["status"] == "fail"
+        ]
+
+        self.assertTrue(
+            any("model_edge_pct" in diagnostic["detail"] for diagnostic in failed_diagnostics)
+        )
 
     def test_games_summary_rolls_team_rows_up_to_covered_games(self):
         coverage_df = pd.DataFrame(
@@ -197,6 +224,7 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertEqual(payload["watchlist_rows"], [])
         self.assertEqual(payload["radar_rows"], [])
         self.assertEqual(payload["radar_bet_rows"], [])
+        self.assertIn("diagnostics", payload["board_explainer"])
         self.assertTrue(payload["degraded"])
 
     def test_legacy_user_state_is_not_reinitialized(self):

@@ -3,7 +3,7 @@ import PlayerHeadshot from './PlayerHeadshot'
 import TeamBadge from './TeamBadge'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
 import { getPickConfidence } from '../lib/pickConfidence'
-import type { LeagueBenchmarksPayload, LeagueBenchmarkValues, PickRow } from '../types/dashboard'
+import type { LeagueBenchmarksPayload, LeagueBenchmarkValues, PickRow, RecommendationRulesPayload } from '../types/dashboard'
 
 function formatContextValue(value?: string | number | null) {
   if (value === null || value === undefined || value === '') return 'Unknown'
@@ -332,6 +332,136 @@ function pickThesis(pick: PickRow, confidence: ReturnType<typeof getPickConfiden
   return confidence.description
 }
 
+type RationaleStatus = 'pass' | 'warn' | 'fail'
+
+function rationaleClass(status: RationaleStatus) {
+  return `pick-rationale-item is-${status}`
+}
+
+function recommendationThresholds(pick: PickRow, rules?: RecommendationRulesPayload | null) {
+  const mode = String(pick.strategy_mode || 'balanced')
+  return rules?.strategy_profiles?.[mode] ?? rules?.strategy_profiles?.balanced ?? {
+    label: 'Balanced',
+    description: '',
+    min_edge_pct: 0.75,
+    min_probability_pct: 60,
+    max_implied_probability_pct: null,
+  }
+}
+
+function lineupGateText(
+  battingOrderValue: number | null,
+  pick: PickRow,
+  rules?: RecommendationRulesPayload | null,
+) {
+  if (!battingOrderValue) {
+    return {
+      status: 'warn' as RationaleStatus,
+      value: 'Unknown',
+      detail: 'No batting-order slot is available yet.',
+    }
+  }
+
+  if (battingOrderValue <= 6) {
+    return {
+      status: 'pass' as RationaleStatus,
+      value: `Batting ${battingOrderValue}`,
+      detail: `${lineupContext(battingOrderValue)} clears the standard lineup gate.`,
+    }
+  }
+
+  const edge = numericValue(pick.model_edge_pct)
+  const probability = numericValue(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct)
+  const slot7 = rules?.lineup_slot_rules?.slot_7
+  const slot89 = rules?.lineup_slot_rules?.slots_8_9
+
+  if (battingOrderValue === 7) {
+    const minEdge = slot7?.min_edge_pct ?? 1.5
+    const minProbability = slot7?.min_probability_pct ?? 58
+    const passed = (edge !== null && edge >= minEdge) || (probability !== null && probability >= minProbability)
+    return {
+      status: passed ? 'pass' as RationaleStatus : 'warn' as RationaleStatus,
+      value: `Batting ${battingOrderValue}`,
+      detail: `Needs ${minEdge.toFixed(1)}%+ edge or ${minProbability.toFixed(0)}%+ model probability.`,
+    }
+  }
+
+  const minEdge = slot89?.min_edge_pct ?? 2
+  const minProbability = slot89?.min_probability_pct ?? 58
+  const passed = edge !== null && edge >= minEdge && probability !== null && probability >= minProbability
+  return {
+    status: passed ? 'pass' as RationaleStatus : 'warn' as RationaleStatus,
+    value: `Batting ${battingOrderValue}`,
+    detail: `Lower-order gate: ${minEdge.toFixed(1)}%+ edge and ${minProbability.toFixed(0)}%+ model probability.`,
+  }
+}
+
+function buildRationaleItems(
+  pick: PickRow,
+  inputQuality: ReturnType<typeof pickInputQuality>,
+  battingOrderValue: number | null,
+  rules?: RecommendationRulesPayload | null,
+) {
+  const thresholds = recommendationThresholds(pick, rules)
+  const probability = numericValue(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct)
+  const edge = numericValue(pick.model_edge_pct)
+  const implied = numericValue(pick.sportsbook_implied_probability_pct)
+  const maxImplied = thresholds.max_implied_probability_pct
+  const lineupGate = lineupGateText(battingOrderValue, pick, rules)
+  const eventMatch = String(pick.event_matchup_matches_prediction ?? '').toLowerCase()
+  const matchupOk = !eventMatch || eventMatch === 'true' || eventMatch === '1'
+  const portfolioPickNumber = numericValue(pick.portfolio_team_game_pick_number)
+  const gamePickNumber = numericValue(pick.portfolio_game_pick_number)
+
+  return [
+    {
+      label: 'Model gate',
+      value: probability === null ? 'N/A' : `${probability.toFixed(1)}%`,
+      detail: `Needs ${thresholds.min_probability_pct.toFixed(0)}%+ blended hit probability.`,
+      status: probability !== null && probability >= thresholds.min_probability_pct ? 'pass' as RationaleStatus : 'warn' as RationaleStatus,
+    },
+    {
+      label: 'Edge gate',
+      value: edge === null ? 'N/A' : `${edge >= 0 ? '+' : ''}${edge.toFixed(1)}%`,
+      detail: `Needs ${thresholds.min_edge_pct.toFixed(2)}%+ edge versus market.`,
+      status: edge !== null && edge >= thresholds.min_edge_pct ? 'pass' as RationaleStatus : 'warn' as RationaleStatus,
+    },
+    {
+      label: 'Market gate',
+      value: implied === null ? 'N/A' : `${implied.toFixed(1)}%`,
+      detail:
+        maxImplied === null || maxImplied === undefined
+          ? 'No current chalk cap is applied to this strategy.'
+          : `Needs market implied probability at or below ${maxImplied.toFixed(0)}%.`,
+      status:
+        maxImplied === null || maxImplied === undefined || implied === null || implied <= maxImplied
+          ? 'pass' as RationaleStatus
+          : 'warn' as RationaleStatus,
+    },
+    {
+      label: 'Lineup gate',
+      value: lineupGate.value,
+      detail: lineupGate.detail,
+      status: lineupGate.status,
+    },
+    {
+      label: 'Data quality',
+      value: inputQuality.bucket,
+      detail: matchupOk ? inputQuality.label : 'Odds event does not match the model matchup.',
+      status: matchupOk && inputQuality.isComplete ? 'pass' as RationaleStatus : matchupOk ? 'warn' as RationaleStatus : 'fail' as RationaleStatus,
+    },
+    {
+      label: 'Portfolio',
+      value:
+        portfolioPickNumber !== null
+          ? `${Math.round(portfolioPickNumber)} team / ${gamePickNumber !== null ? Math.round(gamePickNumber) : '?'} game`
+          : 'Not counted',
+      detail: pick.portfolio_cap_reason || pick.portfolio_warning || 'No same-team/game cap was triggered.',
+      status: pick.portfolio_cap_reason ? 'fail' as RationaleStatus : pick.portfolio_warning ? 'warn' as RationaleStatus : 'pass' as RationaleStatus,
+    },
+  ]
+}
+
 function MetricTile({
   label,
   value,
@@ -445,10 +575,12 @@ export default function PickDetailDrawer({
   pick,
   onClose,
   leagueBenchmarks,
+  recommendationRules,
 }: {
   pick: PickRow | null
   onClose: () => void
   leagueBenchmarks?: LeagueBenchmarksPayload | null
+  recommendationRules?: RecommendationRulesPayload | null
 }) {
   if (!pick) {
     return null
@@ -464,6 +596,7 @@ export default function PickDetailDrawer({
       ? Number(pick.batter_season_xwoba_before) - Number(pick.batter_season_woba_before)
       : null
   const inputQuality = pickInputQuality(pick)
+  const rationaleItems = buildRationaleItems(pick, inputQuality, battingOrderValue, recommendationRules)
   const hitterRecentHitRate = rateValue(pick.batter_last_7_games_hit_rate)
   const hitterSeasonHardHitRate = firstMetricValue(pick.batter_season_hard_hit_rate_before, pick.batter_last_7_games_hard_hit_rate)
   const hitterSeasonBarrelRate = firstMetricValue(pick.batter_season_barrel_rate_before, pick.batter_last_7_games_barrel_rate)
@@ -554,6 +687,22 @@ export default function PickDetailDrawer({
             tone={(pick.model_edge_pct ?? 0) >= 0 ? 'positive' : 'negative'}
           />
           <MetricTile label="Lineup" value={battingOrderValue ? `${battingOrderValue}` : 'N/A'} detail={lineupContext(battingOrderValue)} />
+        </section>
+
+        <section className="pick-evidence-section pick-rationale-section">
+          <div className="pick-evidence-section-title">
+            <h3>Why This Bucket</h3>
+            <span className="status-badge">{pick.recommendation_tier ?? 'Recommended'}</span>
+          </div>
+          <div className="pick-rationale-grid">
+            {rationaleItems.map((item) => (
+              <div className={rationaleClass(item.status)} key={item.label}>
+                <span>{item.label}</span>
+                <strong>{item.value}</strong>
+                <small>{item.detail}</small>
+              </div>
+            ))}
+          </div>
         </section>
 
         {hasSegmentCalibration ? (
@@ -739,6 +888,32 @@ export default function PickDetailDrawer({
           <EvidenceBar label="Pitcher data" value={inputQuality.pitcherData} width={pitcherScore} tone={inputQuality.pitcherData === 'Ready' ? 'good' : 'warn'} />
           <EvidenceBar label="Price value" value={formatPercent(pick.model_edge_pct)} width={priceScore} tone={(pick.model_edge_pct ?? 0) < 3 ? 'warn' : 'good'} />
           <p className="pick-evidence-source">{benchmarkSource}</p>
+        </section>
+
+        <section className="pick-evidence-section">
+          <div className="pick-evidence-section-title">
+            <h3>Stat Source Check</h3>
+            <span className={inputQuality.isComplete ? 'status-badge ok' : 'status-badge warn'}>
+              {inputQuality.bucket}
+            </span>
+          </div>
+          <div className="pick-source-grid">
+            <div>
+              <span>Benchmarks</span>
+              <strong>{leagueBenchmarks?.degraded ? 'Fallback MLB' : `${leagueBenchmarks?.season_year ?? 'Current'} MLB`}</strong>
+              <small>{leagueBenchmarks?.as_of_date ? `Through ${leagueBenchmarks.as_of_date}` : 'Default values'}</small>
+            </div>
+            <div>
+              <span>Matchup inputs</span>
+              <strong>{formatContextValue(pick.data_quality_flag)}</strong>
+              <small>{inputQuality.warning ?? 'Batter, pitcher, and split inputs are populated.'}</small>
+            </div>
+            <div>
+              <span>Pitcher evidence</span>
+              <strong>{inputQuality.pitcherData}</strong>
+              <small>{hasValue(pick.opp_pitcher_last_3_games_xwoba_allowed) ? 'Season, recent, and split values are available.' : 'Recent pitcher evidence may be limited.'}</small>
+            </div>
+          </div>
         </section>
 
         <section className="pick-evidence-section">

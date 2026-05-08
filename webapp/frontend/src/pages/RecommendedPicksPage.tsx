@@ -86,6 +86,16 @@ function pickReason(pick: PickRow) {
   return pick.price_target ?? pick.watchlist_reason ?? pick.radar_reason ?? 'Worth tracking before logging a bet.'
 }
 
+function portfolioLabel(pick: PickRow) {
+  const teamPick = Number(pick.portfolio_team_game_pick_number)
+  const gamePick = Number(pick.portfolio_game_pick_number)
+  if (Number.isFinite(teamPick) && teamPick > 0) {
+    return `${teamPick}${teamPick === 1 ? 'st' : teamPick === 2 ? 'nd' : teamPick === 3 ? 'rd' : 'th'} ${pick.team ?? 'team'} pick · ${Number.isFinite(gamePick) ? `${gamePick} in game` : 'game cap tracked'}`
+  }
+  if (pick.portfolio_cap_reason) return 'Portfolio cap'
+  return null
+}
+
 function explainerStatusClass(status?: string) {
   if (status === 'ready') return 'status-badge ok'
   if (status === 'error') return 'status-badge danger'
@@ -100,6 +110,13 @@ function explainerStatusLabel(status?: string) {
   if (status === 'error') return 'Error'
   if (status === 'blocked') return 'Blocked'
   return 'Review'
+}
+
+function diagnosticClass(status?: string) {
+  if (status === 'pass') return 'pick-board-diagnostic is-pass'
+  if (status === 'warn') return 'pick-board-diagnostic is-warn'
+  if (status === 'fail') return 'pick-board-diagnostic is-fail'
+  return 'pick-board-diagnostic'
 }
 
 function NoPicksExplainer({
@@ -117,6 +134,7 @@ function NoPicksExplainer({
 
   const blockers = explainer.blockers ?? []
   const topRows = explainer.top_edge_rows ?? []
+  const diagnostics = explainer.diagnostics ?? []
   const rowCount = Number(explainer.rows_evaluated ?? 0)
 
   return (
@@ -159,6 +177,18 @@ function NoPicksExplainer({
           Refresh board
         </button>
       </div>
+
+      {diagnostics.length ? (
+        <div className="pick-board-diagnostic-list" aria-label="Pick board diagnostics">
+          {diagnostics.slice(0, 5).map((item) => (
+            <div className={diagnosticClass(item.status)} key={`${item.label}-${item.detail}`}>
+              <strong>{item.label}</strong>
+              <span>{item.detail}</span>
+              {item.action ? <small>{item.action}</small> : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {blockers.length ? (
         <div className="pick-board-blocker-grid">
@@ -307,6 +337,7 @@ export default function RecommendedPicksPage({
     : 'No board is loaded yet. Generate picks after lineups and odds refresh to populate this page.'
   const shouldShowBoardExplainer =
     activePickTab === 'recommended' && !filteredPicks.length && !picks.length
+  const activeDiagnostics = (boardExplainer?.diagnostics ?? []).filter((item) => item.status !== 'pass')
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -398,6 +429,17 @@ export default function RecommendedPicksPage({
           Reset board
         </button>
       </section>
+
+      {activeDiagnostics.length ? (
+        <section className="pick-board-diagnostic-strip" aria-label="Board diagnostics">
+          {activeDiagnostics.slice(0, 3).map((item) => (
+            <div className={diagnosticClass(item.status)} key={`${item.label}-${item.detail}`}>
+              <strong>{item.label}</strong>
+              <span>{item.detail}</span>
+            </div>
+          ))}
+        </section>
+      ) : null}
 
       {activeStrategyRules ? (
         <section className="recommendation-rule-strip" aria-label="Recommendation bucket rules">
@@ -517,6 +559,7 @@ export default function RecommendedPicksPage({
             <div className="pick-board-list">
               {boardRows.map((pick, index) => {
                 const key = `${rowKey(pick)}-${index}`
+                const portfolioContext = portfolioLabel(pick)
                 return (
                   <article
                     className="pick-board-row"
@@ -538,6 +581,14 @@ export default function RecommendedPicksPage({
                           {pick.batting_order ? <span>Batting {pick.batting_order}</span> : null}
                         </div>
                         <p>{pickReason(pick)}</p>
+                        {portfolioContext ? (
+                          <div className="pick-board-context-chips">
+                            <span>{portfolioContext}</span>
+                            {pick.portfolio_stake_multiplier && pick.portfolio_stake_multiplier < 1 ? (
+                              <span>{Math.round(pick.portfolio_stake_multiplier * 100)}% stake</span>
+                            ) : null}
+                          </div>
+                        ) : null}
                       </div>
                     </div>
 
@@ -697,7 +748,12 @@ export default function RecommendedPicksPage({
         )}
       </section>
 
-      <PickDetailDrawer pick={selectedPick} leagueBenchmarks={leagueBenchmarks} onClose={() => setSelectedPick(null)} />
+      <PickDetailDrawer
+        pick={selectedPick}
+        leagueBenchmarks={leagueBenchmarks}
+        recommendationRules={recommendationRules}
+        onClose={() => setSelectedPick(null)}
+      />
     </>
   )
 }

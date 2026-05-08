@@ -5698,6 +5698,162 @@ def pick_blocker_summary(edge_df: pd.DataFrame, preferences: dict[str, Any] | No
     ]
 
 
+PICK_BOARD_REQUIRED_COLUMNS = [
+    "game_date",
+    "batter_name",
+    "team",
+    "opponent",
+    "sportsbook",
+    "american_odds",
+    "model_edge_pct",
+]
+
+PICK_BOARD_RECOMMENDATION_COLUMNS = [
+    "model_edge_pct",
+    "sportsbook_implied_probability_pct",
+    "calibrated_hit_probability_pct",
+]
+
+
+def pick_board_diagnostic(
+    status: str,
+    label: str,
+    detail: str,
+    action: str | None = None,
+    count: int | None = None,
+) -> dict[str, Any]:
+    payload = {
+        "status": status,
+        "label": label,
+        "detail": detail,
+    }
+    if action:
+        payload["action"] = action
+    if count is not None:
+        payload["count"] = int(count)
+    return payload
+
+
+def friendly_exception_message(error: Exception) -> str:
+    if isinstance(error, KeyError):
+        missing_key = str(error).strip("'\"")
+        return f"Required field `{missing_key}` is missing from the generated artifact."
+    return str(error) or error.__class__.__name__
+
+
+def pick_board_schema_diagnostics(
+    edge_df: pd.DataFrame,
+    picks_df: pd.DataFrame,
+    file_statuses: dict[str, Any] | None = None,
+    pre_book_filter_recommended_count: int | None = None,
+) -> list[dict[str, Any]]:
+    diagnostics: list[dict[str, Any]] = []
+    file_statuses = file_statuses or {}
+    edge_status = file_statuses.get("edge_report_csv") or {}
+    picks_status = file_statuses.get("recommended_picks_csv") or {}
+    pre_book_count = int(pre_book_filter_recommended_count or len(picks_df))
+
+    if not edge_status.get("exists"):
+        diagnostics.append(
+            pick_board_diagnostic(
+                "fail",
+                "Odds/model board",
+                "The current model-plus-odds artifact is missing.",
+                "Run the lineup pick refresh after odds and lineups are available.",
+            )
+        )
+    elif len(edge_df) == 0:
+        diagnostics.append(
+            pick_board_diagnostic(
+                "warn",
+                "Odds/model board",
+                "The artifact exists, but there are no current rows for this MLB date.",
+                "Check lineup coverage and odds matching before generating picks.",
+            )
+        )
+    else:
+        diagnostics.append(
+            pick_board_diagnostic(
+                "pass",
+                "Odds/model board",
+                f"{len(edge_df):,} current row(s) are available for scoring.",
+                count=len(edge_df),
+            )
+        )
+
+    missing_required = [column for column in PICK_BOARD_REQUIRED_COLUMNS if column not in edge_df.columns]
+    if missing_required:
+        diagnostics.append(
+            pick_board_diagnostic(
+                "fail",
+                "Board schema",
+                "Missing required column(s): " + ", ".join(missing_required),
+                "Regenerate the model/odds report before using the board.",
+            )
+        )
+    else:
+        diagnostics.append(
+            pick_board_diagnostic(
+                "pass",
+                "Board schema",
+                "Required display and pricing columns are present.",
+            )
+        )
+
+    missing_recommendation = [column for column in PICK_BOARD_RECOMMENDATION_COLUMNS if column not in edge_df.columns]
+    if missing_recommendation:
+        diagnostics.append(
+            pick_board_diagnostic(
+                "fail",
+                "Recommendation gates",
+                "Missing gate column(s): " + ", ".join(missing_recommendation),
+                "The board cannot explain recommendation buckets until these columns are rebuilt.",
+            )
+        )
+    elif len(edge_df) > 0 and "model_edge_pct" in edge_df.columns:
+        scored_rows = int(pd.to_numeric(edge_df["model_edge_pct"], errors="coerce").notna().sum())
+        diagnostics.append(
+            pick_board_diagnostic(
+                "pass" if scored_rows > 0 else "fail",
+                "Recommendation gates",
+                f"{scored_rows:,} row(s) have numeric edge values.",
+                None if scored_rows > 0 else "Check odds matching and model blend generation.",
+                count=scored_rows,
+            )
+        )
+
+    if pre_book_count > 0 and len(picks_df) == 0:
+        diagnostics.append(
+            pick_board_diagnostic(
+                "warn",
+                "Sportsbook filter",
+                f"{pre_book_count:,} official row(s) qualified before preferred-book filtering.",
+                "Reset book preferences or disable preferred-book hiding to see them.",
+                count=pre_book_count,
+            )
+        )
+    elif len(picks_df) > 0:
+        diagnostics.append(
+            pick_board_diagnostic(
+                "pass",
+                "Official picks",
+                f"{len(picks_df):,} row(s) passed every current recommendation gate.",
+                count=len(picks_df),
+            )
+        )
+
+    if picks_status.get("exists") and picks_status.get("modified_at"):
+        diagnostics.append(
+            pick_board_diagnostic(
+                "pass",
+                "Saved picks artifact",
+                f"Latest saved board updated at {picks_status.get('modified_at')}.",
+            )
+        )
+
+    return diagnostics
+
+
 def build_pick_board_explainer(
     edge_df: pd.DataFrame,
     picks_df: pd.DataFrame,
@@ -5705,11 +5861,13 @@ def build_pick_board_explainer(
     watchlist_count: int = 0,
     radar_bet_count: int = 0,
     pre_book_filter_recommended_count: int | None = None,
+    file_statuses: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     thresholds = strategy_thresholds(preferences)
     total_edge_rows = int(len(edge_df))
     recommended_count = int(len(picks_df))
     pre_book_count = int(pre_book_filter_recommended_count or recommended_count)
+    diagnostics = pick_board_schema_diagnostics(edge_df, picks_df, file_statuses, pre_book_count)
 
     if total_edge_rows == 0:
         return {
@@ -5723,6 +5881,7 @@ def build_pick_board_explainer(
             "strategy_mode": thresholds["strategy_mode"],
             "blockers": [],
             "top_edge_rows": [],
+            "diagnostics": diagnostics,
         }
 
     if recommended_count > 0:
@@ -5737,6 +5896,7 @@ def build_pick_board_explainer(
             "strategy_mode": thresholds["strategy_mode"],
             "blockers": pick_blocker_summary(edge_df, preferences),
             "top_edge_rows": build_game_blocker_rows(edge_df, limit=6, preferences=preferences),
+            "diagnostics": diagnostics,
         }
 
     if pre_book_count > 0:
@@ -5760,6 +5920,7 @@ def build_pick_board_explainer(
         "strategy_mode": thresholds["strategy_mode"],
         "blockers": pick_blocker_summary(edge_df, preferences),
         "top_edge_rows": build_game_blocker_rows(edge_df, limit=6, preferences=preferences),
+        "diagnostics": diagnostics,
     }
 
 
@@ -6003,7 +6164,7 @@ def recommended_picks(request: Request = None):
             "board_explainer": {
                 "status": "error",
                 "headline": "Pick board could not load",
-                "detail": str(error),
+                "detail": friendly_exception_message(error),
                 "rows_evaluated": 0,
                 "recommended_count": 0,
                 "watchlist_count": 0,
@@ -6011,12 +6172,20 @@ def recommended_picks(request: Request = None):
                 "strategy_mode": strategy["strategy_mode"],
                 "blockers": [],
                 "top_edge_rows": [],
+                "diagnostics": [
+                    pick_board_diagnostic(
+                        "fail",
+                        "API payload",
+                        friendly_exception_message(error),
+                        "Open Pipeline Status and check the latest pick-generation job.",
+                    )
+                ],
             },
             "strategy": strategy,
             "recommendation_rules": recommendation_rules_payload(),
             "league_benchmarks": league_benchmarks_payload(),
             "evidence_metadata": evidence_metadata_payload(),
-            "error": str(error),
+            "error": friendly_exception_message(error),
             "degraded": True,
         }
 
@@ -6056,6 +6225,7 @@ def build_recommended_picks_payload(request: Request = None):
     preferences = read_dashboard_preferences(username)
     pick_states = read_pick_states(username)
     bet_log_df = read_bet_log(username)
+    file_statuses = get_current_file_statuses(username)
     edge_df = read_edge_report_for_game_date()
     edge_df = enrich_pick_evidence_from_statcast(edge_df)
     picks_df, portfolio_overflow_df = build_strategy_recommendation_portfolio(edge_df, preferences)
@@ -6071,13 +6241,13 @@ def build_recommended_picks_payload(request: Request = None):
         picks_df,
         bet_log_df,
         pick_states,
-        get_current_file_statuses(username),
+        file_statuses,
     )
     portfolio_overflow_df = add_pick_workflow_status(
         portfolio_overflow_df,
         bet_log_df,
         pick_states,
-        get_current_file_statuses(username),
+        file_statuses,
     )
     pre_book_filter_recommended_count = int(len(picks_df))
 
@@ -6109,6 +6279,7 @@ def build_recommended_picks_payload(request: Request = None):
             watchlist_count=len(watchlist_rows),
             radar_bet_count=len(radar_bet_rows),
             pre_book_filter_recommended_count=pre_book_filter_recommended_count,
+            file_statuses=file_statuses,
         ),
         "strategy": strategy_thresholds(preferences),
         "recommendation_rules": recommendation_rules_payload(),

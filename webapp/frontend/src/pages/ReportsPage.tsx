@@ -32,6 +32,7 @@ const reportOptions = [
 ]
 
 const reportCategories = Array.from(new Set(reportOptions.map((report) => report.category)))
+const priorityReports = ['model-quality', 'stats-audit', 'artifact-validation', 'threshold-tuning', 'portfolio-rule-tuning']
 
 function renderInlineMarkdown(text: string): ReactNode[] {
   const parts: ReactNode[] = []
@@ -238,6 +239,25 @@ export default function ReportsPage() {
       </div>
 
       {reportError ? <p className="action-message">{reportError}</p> : null}
+
+      <div className="report-hub-summary" aria-label="Priority report shortcuts">
+        {priorityReports.map((reportKey) => {
+          const report = reportOptions.find((option) => option.key === reportKey)
+          if (!report) return null
+          return (
+            <button
+              className={selectedReport === report.key ? 'report-hub-card is-active' : 'report-hub-card'}
+              key={report.key}
+              onClick={() => setSelectedReport(report.key)}
+              type="button"
+            >
+              <span>{report.category}</span>
+              <strong>{report.label}</strong>
+              <small>{report.description}</small>
+            </button>
+          )
+        })}
+      </div>
 
       <div className="report-page-layout">
         <aside className="report-library" aria-label="Report library">

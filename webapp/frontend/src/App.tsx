@@ -656,6 +656,7 @@ function App() {
               betRows={betRows}
               betSummary={overview.bet_summary}
               leagueBenchmarks={leagueBenchmarks}
+              recommendationRules={preferences?.recommendation_rules}
               onRefresh={loadDashboard}
             />
           ) : null}

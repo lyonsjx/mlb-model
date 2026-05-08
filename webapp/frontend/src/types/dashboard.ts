@@ -244,6 +244,12 @@ export type RecommendationRulesPayload = {
     third_team_game_stake_multiplier: number
     overflow_tier: string
   }
+  latest_tuning_basis?: {
+    report?: string
+    balanced_profile?: string
+    selective_profile?: string
+    note?: string
+  }
 }
 
 export type RecommendedPicksPayload = {
@@ -265,6 +271,14 @@ export type PickBoardBlocker = {
   count: number
 }
 
+export type PickBoardDiagnostic = {
+  status: 'pass' | 'warn' | 'fail' | string
+  label: string
+  detail: string
+  action?: string
+  count?: number
+}
+
 export type PickBoardExplainer = {
   status?: 'ready' | 'waiting' | 'blocked' | 'filtered' | 'error' | string
   headline?: string
@@ -276,6 +290,7 @@ export type PickBoardExplainer = {
   strategy_mode?: string
   blockers?: PickBoardBlocker[]
   top_edge_rows?: GameTopEdgeRow[]
+  diagnostics?: PickBoardDiagnostic[]
 }
 
 export type GameTopEdgeRow = {

@@ -28,7 +28,7 @@ import ToastStack, { type ToastMessage } from '../components/ToastStack'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent, getLocalDateString } from '../lib/formatters'
 import { getPickConfidence } from '../lib/pickConfidence'
-import type { BetLogRow, BetSummary, LeagueBenchmarksPayload, PickRow, PlayerOption } from '../types/dashboard'
+import type { BetLogRow, BetSummary, LeagueBenchmarksPayload, PickRow, PlayerOption, RecommendationRulesPayload } from '../types/dashboard'
 
 type BetIdentityInput = {
   gameDate?: string | null
@@ -308,6 +308,7 @@ export default function BetTrackingPage({
   betRows,
   betSummary,
   leagueBenchmarks,
+  recommendationRules,
   onRefresh,
 }: {
   picks: PickRow[]
@@ -315,6 +316,7 @@ export default function BetTrackingPage({
   betRows: BetLogRow[]
   betSummary: BetSummary
   leagueBenchmarks?: LeagueBenchmarksPayload | null
+  recommendationRules?: RecommendationRulesPayload | null
   onRefresh: () => Promise<void>
 }) {
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
@@ -1176,6 +1178,30 @@ export default function BetTrackingPage({
 
         {actionMessage ? <p className="action-message">{actionMessage}</p> : null}
 
+        {selectedPickItems.length ? (
+          <div className="selected-slip-strip" aria-label="Selected bet slip">
+            <div>
+              <strong>{selectedPickCount} selected</strong>
+              <span>{selectedUnitsTotal.toFixed(2)}u · {formatCurrency(selectedStakeTotal)}</span>
+            </div>
+            <div className="selected-slip-chip-list">
+              {selectedPickItems.map(({ pick, key }) => (
+                <button
+                  className="selected-slip-chip"
+                  key={key}
+                  onClick={() => togglePick(key)}
+                  type="button"
+                  aria-label={`Remove ${pick.batter_name || 'pick'} from selected bets`}
+                >
+                  <PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} />
+                  <span>{pick.suggested_units?.toFixed(2) ?? '0.00'}u</span>
+                  <X size={14} />
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         {isManualBetOpen ? (
           <div className="manual-bet-panel">
             <div>
@@ -1799,7 +1825,12 @@ export default function BetTrackingPage({
           />
         )}
       </section>
-      <PickDetailDrawer pick={selectedPick} leagueBenchmarks={leagueBenchmarks} onClose={() => setSelectedPick(null)} />
+      <PickDetailDrawer
+        pick={selectedPick}
+        leagueBenchmarks={leagueBenchmarks}
+        recommendationRules={recommendationRules}
+        onClose={() => setSelectedPick(null)}
+      />
       <BetDetailDrawer bet={selectedBet} onClose={() => setSelectedBet(null)} />
     </>
   )
