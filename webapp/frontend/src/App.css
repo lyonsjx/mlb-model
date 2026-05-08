@@ -841,6 +841,39 @@ h3 {
   line-height: 1.35;
 }
 
+.recommendation-rule-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: -4px 0 14px;
+}
+
+.recommendation-rule-strip div {
+  min-width: 0;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius);
+  background: #ffffff;
+  box-shadow: var(--shadow-subtle);
+  padding: 10px 12px;
+}
+
+.recommendation-rule-strip span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 850;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.recommendation-rule-strip strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-strong);
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
 .recommended-board-layout {
   display: grid;
   gap: 14px;
@@ -3850,6 +3883,7 @@ h3 {
   padding: 8px 10px;
   pointer-events: none;
   position: absolute;
+  overflow-wrap: anywhere;
   text-align: left;
   text-transform: none;
   transform: translate(-50%, 4px);
@@ -6116,6 +6150,13 @@ h3 {
   max-width: 260px;
 }
 
+.table-muted-cell {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  white-space: normal;
+}
+
 .panel > .table-card,
 .panel > .pick-grid {
   margin-top: 6px;
@@ -6874,6 +6915,7 @@ input[type='range']::-moz-range-thumb {
   .overview-readiness-grid,
   .three-column,
   .two-column-main,
+  .recommendation-rule-strip,
   .bankroll-command-grid,
   .bankroll-analytics-grid,
   .bankroll-lower-grid,
@@ -7492,6 +7534,26 @@ input[type='range']::-moz-range-thumb {
     padding: 6px 9px;
   }
 
+  .mobile-pick-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 8px;
+  }
+
+  .mobile-pick-row-actions .mobile-pick-details,
+  .mobile-pick-row-actions .mobile-pick-remove-inline {
+    margin-top: 0;
+  }
+
+  .mobile-pick-remove-inline {
+    width: auto;
+    min-height: 30px;
+    border-color: rgba(180, 35, 24, 0.22);
+    color: var(--red);
+    padding: 6px 9px;
+  }
+
   .mobile-pick-toggle {
     grid-column: 2;
     grid-row: 1;
@@ -7737,6 +7799,12 @@ input[type='range']::-moz-range-thumb {
   .bet-story-scoreboard-tile:focus .scoreboard-tooltip {
     opacity: 1;
     visibility: visible;
+  }
+
+  .metric-context-tooltip,
+  .pitcher-meter-tooltip,
+  .bet-story-scoreboard .scoreboard-tooltip {
+    max-width: min(200px, calc(100vw - 30px));
   }
 
   .pick-pitcher-table-row {
@@ -8174,6 +8242,10 @@ input[type='range']::-moz-range-thumb {
   .recommended-board-status {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .recommendation-rule-strip {
+    grid-template-columns: 1fr;
   }
 
   .recommended-board-status .secondary-button,

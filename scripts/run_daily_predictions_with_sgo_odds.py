@@ -344,7 +344,7 @@ def run_daily_predictions_with_sgo_odds(
 
     print()
     print("=" * 100)
-    print("Daily workflow complete")
+    print("Latest report shortcuts updated")
     print("=" * 100)
     print(f"Date: {prediction_date}")
     print(f"Odds file: {project_root / odds_file}")
@@ -360,12 +360,33 @@ def run_daily_predictions_with_sgo_odds(
     print("Latest recommended picks Markdown:", project_root / "reports" / "latest_recommended_batter_hit_picks.md")
 
     run_step(
-        "8. Persist latest dashboard artifacts to Postgres",
+        "10. Validate dashboard artifacts",
+        [
+            python_executable,
+            "scripts/validate_dashboard_artifacts.py",
+        ],
+    )
+
+    run_step(
+        "11. Audit dashboard stat sources",
+        [
+            python_executable,
+            "scripts/create_dashboard_stats_audit.py",
+        ],
+    )
+
+    run_step(
+        "12. Persist latest dashboard artifacts to Postgres",
         [
             python_executable,
             "scripts/sync_dashboard_artifacts.py",
         ],
     )
+
+    print()
+    print("=" * 100)
+    print("Daily workflow complete")
+    print("=" * 100)
 
 
 if __name__ == "__main__":

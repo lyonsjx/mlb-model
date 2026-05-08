@@ -11,7 +11,7 @@ import TeamBadge from '../components/TeamBadge'
 import ToastStack, { type ToastMessage } from '../components/ToastStack'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
-import type { DashboardPreferences, LeagueBenchmarksPayload, PickRadarRow, PickRow } from '../types/dashboard'
+import type { DashboardPreferences, LeagueBenchmarksPayload, PickRadarRow, PickRow, RecommendationRulesPayload } from '../types/dashboard'
 
 function pickProbability(pick: PickRow) {
   return pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct
@@ -81,6 +81,7 @@ export default function RecommendedPicksPage({
   radarBetPicks,
   pickRadarRows,
   preferences,
+  recommendationRules,
   leagueBenchmarks,
   onRefresh,
 }: {
@@ -89,6 +90,7 @@ export default function RecommendedPicksPage({
   radarBetPicks: PickRow[]
   pickRadarRows: PickRadarRow[]
   preferences?: DashboardPreferences | null
+  recommendationRules?: RecommendationRulesPayload | null
   leagueBenchmarks?: LeagueBenchmarksPayload | null
   onRefresh: () => Promise<void>
 }) {
@@ -202,6 +204,12 @@ export default function RecommendedPicksPage({
   const strategyLabel = preferences?.strategy_mode
     ? preferences.strategy_mode.charAt(0).toUpperCase() + preferences.strategy_mode.slice(1)
     : 'Balanced'
+  const activeStrategyRules = recommendationRules?.strategy_profiles?.[preferences?.strategy_mode ?? 'balanced']
+  const activeMaxImplied = activeStrategyRules?.max_implied_probability_pct
+  const watchlistFloor = recommendationRules?.watchlist?.min_edge_floor_pct
+  const watchlistRelaxation = recommendationRules?.watchlist?.edge_relaxation_pct
+  const slot7Rules = recommendationRules?.lineup_slot_rules?.slot_7
+  const slot89Rules = recommendationRules?.lineup_slot_rules?.slots_8_9
 
   async function updatePickStatus(pick: PickRow, status: string) {
     if (!pick.pick_key) return
@@ -268,6 +276,32 @@ export default function RecommendedPicksPage({
           Reset board
         </button>
       </section>
+
+      {activeStrategyRules ? (
+        <section className="recommendation-rule-strip" aria-label="Recommendation bucket rules">
+          <div>
+            <span>Recommended</span>
+            <strong>
+              {activeStrategyRules.min_edge_pct.toFixed(2)}% edge · {activeStrategyRules.min_probability_pct.toFixed(0)}% model
+              {activeMaxImplied === null || activeMaxImplied === undefined ? ' · no chalk cap' : ` · implied <= ${activeMaxImplied.toFixed(0)}%`}
+            </strong>
+          </div>
+          <div>
+            <span>Watchlist</span>
+            <strong>
+              Softened by {watchlistRelaxation?.toFixed(2) ?? '0.50'} pts, floor {watchlistFloor?.toFixed(2) ?? '0.25'}%
+            </strong>
+          </div>
+          <div>
+            <span>Lower lineup gate</span>
+            <strong>
+              7th: {slot7Rules?.min_edge_pct.toFixed(1) ?? '1.5'}% / {slot7Rules?.min_probability_pct.toFixed(0) ?? '58'}%
+              {' · '}
+              8-9: {slot89Rules?.min_edge_pct.toFixed(1) ?? '2.0'}% / {slot89Rules?.min_probability_pct.toFixed(0) ?? '58'}%
+            </strong>
+          </div>
+        </section>
+      ) : null}
 
       <section className="recommended-board-layout">
         <div className="panel recommended-board-panel">

@@ -600,6 +600,7 @@ function App() {
               radarBetPicks={radarBetPicks}
               pickRadarRows={pickRadarRows}
               preferences={preferences?.preferences}
+              recommendationRules={preferences?.recommendation_rules}
               leagueBenchmarks={leagueBenchmarks}
               onRefresh={() => loadDashboard({ showFullScreen: false })}
             />

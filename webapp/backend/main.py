@@ -198,6 +198,10 @@ LATEST_FILES = {
     "feature_audit_csv": REPORTS_PATH / "batter_hit_feature_audit.csv",
     "closing_line_value_md": REPORTS_PATH / "latest_closing_line_value.md",
     "closing_line_value_csv": REPORTS_PATH / "closing_line_value.csv",
+    "artifact_validation_md": REPORTS_PATH / "latest_artifact_validation.md",
+    "artifact_validation_csv": REPORTS_PATH / "latest_artifact_validation.csv",
+    "stats_audit_md": REPORTS_PATH / "latest_dashboard_stats_audit.md",
+    "stats_audit_csv": REPORTS_PATH / "latest_dashboard_stats_audit.csv",
     "lineup_coverage_csv": REPORTS_PATH / "latest_lineup_coverage.csv",
 }
 
@@ -243,6 +247,10 @@ ARTIFACT_KEYS_BY_PATH = {
     str(LATEST_FILES["feature_audit_csv"]): "feature_audit_csv",
     str(LATEST_FILES["closing_line_value_md"]): "closing_line_value_md",
     str(LATEST_FILES["closing_line_value_csv"]): "closing_line_value_csv",
+    str(LATEST_FILES["artifact_validation_md"]): "artifact_validation_md",
+    str(LATEST_FILES["artifact_validation_csv"]): "artifact_validation_csv",
+    str(LATEST_FILES["stats_audit_md"]): "stats_audit_md",
+    str(LATEST_FILES["stats_audit_csv"]): "stats_audit_csv",
     str(LATEST_FILES["lineup_coverage_csv"]): "lineup_coverage_csv",
     str(REPORTS_PATH / "latest_lineup_coverage.md"): "lineup_coverage_md",
     str(BET_LOG_PATH): "bet_log_csv",
@@ -5873,6 +5881,10 @@ def file_status(request: Request = None):
         "weekly_model_retrain_history_csv": LATEST_FILES["weekly_model_retrain_history_csv"],
         "production_model_joblib": MODELS_PATH / "batter_hit_combined_matchup_logistic_regression.joblib",
         "lineup_bucket_model_joblib": MODELS_PATH / "batter_hit_lineup_bucket_specialists.joblib",
+        "artifact_validation_md": LATEST_FILES["artifact_validation_md"],
+        "artifact_validation_csv": LATEST_FILES["artifact_validation_csv"],
+        "stats_audit_md": LATEST_FILES["stats_audit_md"],
+        "stats_audit_csv": LATEST_FILES["stats_audit_csv"],
         "lineup_coverage_csv": LATEST_FILES["lineup_coverage_csv"],
         "bet_log_csv": user_bet_log_path(username),
         "bankroll_settings_json": user_bankroll_settings_path(username),
@@ -6674,6 +6686,8 @@ def report_markdown(report_name: str):
         "lineup-bucket-models": LATEST_FILES["lineup_bucket_model_comparison_md"],
         "feature-audit": LATEST_FILES["feature_audit_md"],
         "closing-line-value": LATEST_FILES["closing_line_value_md"],
+        "artifact-validation": LATEST_FILES["artifact_validation_md"],
+        "stats-audit": LATEST_FILES["stats_audit_md"],
     }
     report_commands = {
         "model-market-blend": ".venv/bin/python scripts/backtest_model_market_blends.py --include-live-odds",
@@ -6687,6 +6701,8 @@ def report_markdown(report_name: str):
         "lineup-bucket-models": ".venv/bin/python scripts/compare_lineup_bucket_models.py",
         "feature-audit": ".venv/bin/python scripts/create_batter_hit_feature_audit.py --max-permutation-rows 1000",
         "closing-line-value": ".venv/bin/python scripts/create_closing_line_value_report.py",
+        "artifact-validation": ".venv/bin/python scripts/validate_dashboard_artifacts.py",
+        "stats-audit": ".venv/bin/python scripts/create_dashboard_stats_audit.py",
     }
     if report_name not in allowed_reports:
         raise HTTPException(status_code=404, detail="Unknown report")

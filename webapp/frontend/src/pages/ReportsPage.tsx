@@ -26,6 +26,8 @@ const reportOptions = [
   { key: 'lineup-bucket-models', label: 'Lineup Bucket Models' },
   { key: 'feature-audit', label: 'Feature Audit' },
   { key: 'closing-line-value', label: 'Closing Line Value' },
+  { key: 'artifact-validation', label: 'Artifact Validation' },
+  { key: 'stats-audit', label: 'Dashboard Stats Audit' },
 ]
 
 function renderInlineMarkdown(text: string): ReactNode[] {

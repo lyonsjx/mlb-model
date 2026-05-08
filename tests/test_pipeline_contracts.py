@@ -5,6 +5,7 @@ import unittest
 import pandas as pd
 
 from scripts.artifact_contracts import ArtifactContract, validate_artifact_contract
+from scripts.create_dashboard_stats_audit import audit_stat_columns
 from scripts import statcast_math
 
 
@@ -38,6 +39,26 @@ class PipelineContractsTest(unittest.TestCase):
         self.assertEqual(result["status"], "fail")
         self.assertEqual(result["missing_columns"], ["american_odds"])
         self.assertEqual(result["duplicate_rows"], 2)
+
+    def test_dashboard_stats_audit_fails_when_barrel_rate_is_all_zero(self):
+        df = pd.DataFrame(
+            [
+                {
+                    "batter_season_barrel_rate_before": 0.0,
+                    "batter_season_hard_hit_rate_before": 0.42,
+                },
+                {
+                    "batter_season_barrel_rate_before": 0.0,
+                    "batter_season_hard_hit_rate_before": 0.37,
+                },
+            ]
+        )
+
+        results = audit_stat_columns(df)
+        barrel_result = next(result for result in results if result["column"] == "batter_season_barrel_rate_before")
+
+        self.assertEqual(barrel_result["status"], "fail")
+        self.assertIn("all populated values are zero", barrel_result["issue"])
 
 
 if __name__ == "__main__":

@@ -747,6 +747,14 @@ export default function BankrollPage({
               <strong className="is-bad">{formatCurrency(worstDay)}</strong>
             </div>
             <div>
+              <span>Current Drawdown</span>
+              <strong>{formatCurrency(currentDrawdown)}</strong>
+            </div>
+            <div>
+              <span>Cash Reserve</span>
+              <strong>{formatCurrency(availableCash)}</strong>
+            </div>
+            <div>
               <span>Settled P/L</span>
               <strong className={`is-${toneForValue(betSummary.settled_profit_loss)}`}>{formatCurrency(betSummary.settled_profit_loss)}</strong>
             </div>

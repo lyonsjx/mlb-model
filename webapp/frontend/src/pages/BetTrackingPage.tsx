@@ -118,9 +118,10 @@ function betMatchIdentity({
   market,
   line,
 }: BetIdentityInput) {
+  const playerKey = normalizeIdentityText(batterName, { lower: true }) || normalizeIdentityText(batterId)
   return [
     normalizeIdentityText(gameDate),
-    batterId ? normalizeIdentityText(batterId) : normalizeIdentityText(batterName, { lower: true }),
+    playerKey,
     normalizeIdentityText(team, { upper: true }),
     normalizeIdentityText(opponent, { upper: true }),
     normalizeIdentityText(market ?? 'over_hits', { lower: true }),
@@ -423,16 +424,16 @@ export default function BetTrackingPage({
   )
   const smartSlipCandidates = useMemo(() => {
     const modeConfig = {
-      conservative: { maxRows: 2, minEdge: 3, minProbability: 58, maxImplied: 62, includeWatchlist: false },
-      balanced: { maxRows: 4, minEdge: 2, minProbability: 60, maxImplied: 62, includeWatchlist: false },
-      aggressive: { maxRows: 6, minEdge: 0.75, minProbability: 60, maxImplied: 62, includeWatchlist: true },
+      conservative: { maxRows: 2, minEdge: 0.5, minProbability: 62, maxImplied: null as number | null, includeWatchlist: false },
+      balanced: { maxRows: 4, minEdge: 0.75, minProbability: 60, maxImplied: null as number | null, includeWatchlist: false },
+      aggressive: { maxRows: 6, minEdge: 0.5, minProbability: 50, maxImplied: null as number | null, includeWatchlist: true },
     }[smartSlipMode]
 
     return sortedPicks
       .filter((pick) => modeConfig.includeWatchlist || pick.recommendation_tier === 'Recommended')
       .filter((pick) => (pick.model_edge_pct ?? -999) >= modeConfig.minEdge)
       .filter((pick) => (pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct ?? -999) >= modeConfig.minProbability)
-      .filter((pick) => (pick.sportsbook_implied_probability_pct ?? 999) <= modeConfig.maxImplied)
+      .filter((pick) => modeConfig.maxImplied === null || (pick.sportsbook_implied_probability_pct ?? 999) <= modeConfig.maxImplied)
       .filter((pick) => Number.isFinite(Number(pick.american_odds)) && Number(pick.american_odds) !== 0)
       .filter((pick) => (pick.suggested_stake_dollars ?? 0) > 0 || (pick.suggested_units ?? 0) > 0)
       .sort((a, b) => {
@@ -1266,9 +1267,17 @@ export default function BetTrackingPage({
                       <span>{pick.suggested_units?.toFixed(2) ?? '0.00'}u</span>
                       <span>{formatCurrency(pick.suggested_stake_dollars)}</span>
                     </div>
-                    <button className="secondary-button compact-button mobile-pick-details" onClick={() => setSelectedPick(pick)}>
-                      Details
-                    </button>
+                    <div className="mobile-pick-row-actions">
+                      <button className="secondary-button compact-button mobile-pick-details" onClick={() => setSelectedPick(pick)}>
+                        Details
+                      </button>
+                      {isSelected ? (
+                        <button className="secondary-button compact-button mobile-pick-remove-inline" onClick={() => togglePick(key)} type="button">
+                          <X size={14} />
+                          Remove
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 </article>
               )
@@ -1294,7 +1303,7 @@ export default function BetTrackingPage({
                 </p>
               </div>
               <div className="mobile-bet-slip-summary-actions">
-                {selectedPickCount > 1 ? (
+                {selectedPickCount > 0 ? (
                   <button
                     className="secondary-button compact-button mobile-bet-slip-clear"
                     onClick={() => setSelectedKeys([])}
