@@ -26,6 +26,7 @@ data/**/*.csv
 data/users/
 reports/*.csv
 reports/*.md
+reports/*.json
 models/*.joblib
 !models/batter_hit_combined_matchup_logistic_regression.joblib
 !models/batter_hit_lineup_bucket_specialists.joblib
