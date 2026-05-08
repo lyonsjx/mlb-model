@@ -4,8 +4,10 @@ import pandas as pd
 
 from webapp.backend.main import (
     BET_LOG_COLUMNS,
+    add_bet_sizing,
     build_pick_board_explainer,
     build_recommendation_candidate_df,
+    build_strategy_recommendation_portfolio,
     build_strategy_recommendation_rows,
     build_watchlist_candidate_df,
     normalize_bet_log_df,
@@ -127,6 +129,123 @@ class StrategyModeTest(unittest.TestCase):
         rows = build_strategy_recommendation_rows(source_df, {"strategy_mode": "selective"})
 
         self.assertEqual(rows["strategy_mode"].tolist(), ["selective"])
+
+    def test_portfolio_cap_keeps_best_three_same_team_game(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": str(index),
+                    "batter_name": name,
+                    "team": "HOU",
+                    "opponent": "LAD",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "betmgm",
+                    "american_odds": -120,
+                    "model_edge_pct": 1.0,
+                    "blended_hit_probability_pct": probability,
+                    "sportsbook_implied_probability_pct": 55.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                }
+                for index, (name, probability) in enumerate(
+                    [
+                        ("Fifth Best", 60.0),
+                        ("Fourth Best", 63.0),
+                        ("Third Best", 64.0),
+                        ("Second Best", 65.0),
+                        ("Best", 66.0),
+                    ],
+                    start=1,
+                )
+            ]
+        )
+
+        official_df, overflow_df = build_strategy_recommendation_portfolio(source_df, {"strategy_mode": "balanced"})
+
+        self.assertEqual(official_df["batter_name"].tolist(), ["Best", "Second Best", "Third Best"])
+        self.assertEqual(len(overflow_df), 2)
+        self.assertEqual(official_df.iloc[2]["portfolio_warning"], "3rd same-team pick")
+        self.assertEqual(float(official_df.iloc[2]["portfolio_stake_multiplier"]), 0.75)
+        self.assertTrue(overflow_df["watchlist_reason"].str.contains("4th+ hitter", regex=False).all())
+
+    def test_portfolio_cap_limits_full_game_to_five_official_picks(self):
+        rows = []
+        for index in range(3):
+            rows.append(
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": f"H{index}",
+                    "batter_name": f"Houston {index}",
+                    "team": "HOU",
+                    "opponent": "LAD",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "betmgm",
+                    "american_odds": -120,
+                    "model_edge_pct": 2.0,
+                    "blended_hit_probability_pct": 66.0 - index,
+                    "sportsbook_implied_probability_pct": 55.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                }
+            )
+            rows.append(
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": f"L{index}",
+                    "batter_name": f"Dodger {index}",
+                    "team": "LAD",
+                    "opponent": "HOU",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "betmgm",
+                    "american_odds": -120,
+                    "model_edge_pct": 2.0,
+                    "blended_hit_probability_pct": 65.5 - index,
+                    "sportsbook_implied_probability_pct": 55.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                }
+            )
+
+        official_df, overflow_df = build_strategy_recommendation_portfolio(pd.DataFrame(rows), {"strategy_mode": "balanced"})
+
+        self.assertEqual(len(official_df), 5)
+        self.assertEqual(len(overflow_df), 1)
+        self.assertIn("6th+ hitter", overflow_df.iloc[0]["watchlist_reason"])
+
+    def test_portfolio_stake_multiplier_trims_suggested_units(self):
+        sized_df = add_bet_sizing(
+            pd.DataFrame(
+                [
+                    {
+                        "batter_name": "Trimmed",
+                        "model_edge_pct": 1.0,
+                        "batting_order": 2,
+                        "portfolio_stake_multiplier": 0.75,
+                    }
+                ]
+            ),
+            {
+                "current_bankroll": 1000,
+                "unit_pct": 1,
+                "standard_units": 1,
+                "strong_edge_units": 1.5,
+                "strong_edge_threshold_pct": 6,
+                "max_units_per_pick": 2,
+            },
+        )
+
+        self.assertEqual(float(sized_df.iloc[0]["suggested_units"]), 0.75)
+        self.assertEqual(float(sized_df.iloc[0]["suggested_stake_dollars"]), 7.5)
 
     def test_watchlist_uses_softer_edge_gate_than_recommendations(self):
         source_df = pd.DataFrame(

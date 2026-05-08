@@ -355,6 +355,7 @@ def main() -> int:
         if not args.skip_post_reports:
             run_python_script("scripts/compare_lineup_bucket_models.py", ["--model-family", args.model_family])
             run_python_script("scripts/backtest_model_market_blends.py", ["--include-live-odds"])
+            run_python_script("scripts/tune_portfolio_rules.py", ["--include-live-odds"])
             run_python_script("scripts/create_model_quality_audit.py")
             run_python_script("scripts/sync_dashboard_artifacts.py")
 

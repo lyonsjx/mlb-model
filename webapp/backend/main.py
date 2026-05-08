@@ -76,6 +76,9 @@ from backend.recommendation_rules import (
     LINEUP_SLOT_7_MIN_PROBABILITY,
     LINEUP_SLOT_8_9_MIN_EDGE,
     LINEUP_SLOT_8_9_MIN_PROBABILITY,
+    PORTFOLIO_MAX_OFFICIAL_PER_GAME,
+    PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME,
+    PORTFOLIO_THIRD_TEAM_GAME_STAKE_MULTIPLIER,
     STRATEGY_PROFILES,
     apply_strategy_profile_defaults,
     normalize_bet_strategy_mode,
@@ -185,6 +188,9 @@ LATEST_FILES = {
     "high_confidence_calibration_csv": REPORTS_PATH / "high_confidence_calibration.csv",
     "recommendation_threshold_tuning_md": REPORTS_PATH / "latest_recommendation_threshold_tuning.md",
     "recommendation_threshold_tuning_csv": REPORTS_PATH / "recommendation_threshold_tuning.csv",
+    "portfolio_rule_tuning_md": REPORTS_PATH / "latest_portfolio_rule_tuning.md",
+    "portfolio_rule_tuning_csv": REPORTS_PATH / "portfolio_rule_tuning.csv",
+    "portfolio_rule_recommendation_json": REPORTS_PATH / "latest_portfolio_rule_recommendation.json",
     "odds_quality_timing_audit_md": REPORTS_PATH / "latest_odds_quality_timing_audit.md",
     "odds_quality_timing_audit_csv": REPORTS_PATH / "odds_quality_timing_audit.csv",
     "weekly_model_retrain_md": REPORTS_PATH / "latest_weekly_model_retrain.md",
@@ -234,6 +240,9 @@ ARTIFACT_KEYS_BY_PATH = {
     str(LATEST_FILES["high_confidence_calibration_csv"]): "high_confidence_calibration_csv",
     str(LATEST_FILES["recommendation_threshold_tuning_md"]): "recommendation_threshold_tuning_md",
     str(LATEST_FILES["recommendation_threshold_tuning_csv"]): "recommendation_threshold_tuning_csv",
+    str(LATEST_FILES["portfolio_rule_tuning_md"]): "portfolio_rule_tuning_md",
+    str(LATEST_FILES["portfolio_rule_tuning_csv"]): "portfolio_rule_tuning_csv",
+    str(LATEST_FILES["portfolio_rule_recommendation_json"]): "portfolio_rule_recommendation_json",
     str(LATEST_FILES["odds_quality_timing_audit_md"]): "odds_quality_timing_audit_md",
     str(LATEST_FILES["odds_quality_timing_audit_csv"]): "odds_quality_timing_audit_csv",
     str(LATEST_FILES["weekly_model_retrain_md"]): "weekly_model_retrain_md",
@@ -2453,6 +2462,13 @@ def add_bet_sizing(picks_df: pd.DataFrame, settings: dict[str, Any]) -> pd.DataF
         return base_units
 
     sized_df["suggested_units"] = sized_df.apply(suggested_units, axis=1)
+    if "portfolio_stake_multiplier" in sized_df.columns:
+        portfolio_multiplier = (
+            pd.to_numeric(sized_df["portfolio_stake_multiplier"], errors="coerce")
+            .fillna(1.0)
+            .clip(lower=0)
+        )
+        sized_df["suggested_units"] = (sized_df["suggested_units"] * portfolio_multiplier).round(2)
     sized_df["suggested_stake_dollars"] = sized_df["suggested_units"] * unit_size
     return sized_df
 
@@ -3013,6 +3029,15 @@ def strategy_other_books(group: pd.DataFrame, best_index) -> str:
     return "; ".join(parts)
 
 
+PICK_PORTFOLIO_COLUMNS = [
+    "portfolio_team_game_pick_number",
+    "portfolio_game_pick_number",
+    "portfolio_warning",
+    "portfolio_stake_multiplier",
+    "portfolio_cap_reason",
+]
+
+
 def dedupe_strategy_pick_rows(candidate_df: pd.DataFrame) -> pd.DataFrame:
     if len(candidate_df) == 0:
         return candidate_df.copy()
@@ -3056,13 +3081,183 @@ def dedupe_strategy_pick_rows(candidate_df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(best_rows).sort_values("model_edge_pct", ascending=False).reset_index(drop=True)
 
 
-def build_strategy_recommendation_rows(edge_df: pd.DataFrame, preferences: dict[str, Any]) -> pd.DataFrame:
+def portfolio_text(value: Any) -> str:
+    cleaned_value = clean_value(value)
+    if cleaned_value is None:
+        return ""
+    return str(cleaned_value).strip()
+
+
+def portfolio_team_text(value: Any) -> str:
+    return portfolio_text(value).upper()
+
+
+def portfolio_matchup_label(row: pd.Series) -> str:
+    team = portfolio_team_text(row.get("team"))
+    opponent = portfolio_team_text(row.get("opponent"))
+    if team and opponent:
+        return f"{team} vs {opponent}"
+    if team:
+        return team
+    return "same team/game"
+
+
+def portfolio_game_key(row: pd.Series, fallback_index: int) -> str:
+    game_pk = portfolio_text(row.get("game_pk"))
+    if game_pk:
+        return f"pk|{game_pk}"
+
+    game_date = portfolio_text(row.get("game_date"))
+    team = portfolio_team_text(row.get("team"))
+    opponent = portfolio_team_text(row.get("opponent"))
+    if game_date and team and opponent:
+        return f"date|{game_date}|{'@'.join(sorted([team, opponent]))}"
+
+    return f"row|{fallback_index}"
+
+
+def portfolio_team_game_key(row: pd.Series, fallback_index: int) -> str:
+    game_pk = portfolio_text(row.get("game_pk"))
+    team = portfolio_team_text(row.get("team"))
+    if game_pk and team:
+        return f"pk|{game_pk}|{team}"
+
+    game_date = portfolio_text(row.get("game_date"))
+    opponent = portfolio_team_text(row.get("opponent"))
+    if game_date and team and opponent:
+        return f"date|{game_date}|{team}|{opponent}"
+
+    return f"row|{fallback_index}"
+
+
+def portfolio_empty_like(picks_df: pd.DataFrame) -> pd.DataFrame:
+    empty_df = picks_df.iloc[0:0].copy()
+    for column in PICK_PORTFOLIO_COLUMNS:
+        if column not in empty_df.columns:
+            empty_df[column] = pd.Series(dtype=object)
+    return empty_df
+
+
+def sort_portfolio_pick_rows(picks_df: pd.DataFrame) -> pd.DataFrame:
+    if len(picks_df) == 0:
+        return picks_df.copy()
+
+    ranked_df = picks_df.copy()
+    empty_series = pd.Series([pd.NA] * len(ranked_df), index=ranked_df.index)
+    probability_column = preferred_probability_column(ranked_df)
+    ranked_df["_portfolio_sort_edge"] = pd.to_numeric(
+        ranked_df.get("model_edge_pct", empty_series),
+        errors="coerce",
+    ).fillna(-999)
+    ranked_df["_portfolio_sort_probability"] = pd.to_numeric(
+        ranked_df.get(probability_column, empty_series),
+        errors="coerce",
+    ).fillna(-999)
+    ranked_df["_portfolio_sort_score"] = (
+        ranked_df["_portfolio_sort_probability"] + (ranked_df["_portfolio_sort_edge"] * 2)
+    )
+    ranked_df["_portfolio_sort_implied"] = pd.to_numeric(
+        ranked_df.get("sportsbook_implied_probability_pct", empty_series),
+        errors="coerce",
+    ).fillna(999)
+
+    return (
+        ranked_df.sort_values(
+            [
+                "_portfolio_sort_score",
+                "_portfolio_sort_probability",
+                "_portfolio_sort_edge",
+                "_portfolio_sort_implied",
+            ],
+            ascending=[False, False, False, True],
+        )
+        .drop(
+            columns=[
+                "_portfolio_sort_score",
+                "_portfolio_sort_edge",
+                "_portfolio_sort_probability",
+                "_portfolio_sort_implied",
+            ]
+        )
+        .reset_index(drop=True)
+    )
+
+
+def apply_pick_portfolio_controls(
+    picks_df: pd.DataFrame,
+    max_per_team_game: int = PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME,
+    max_per_game: int = PORTFOLIO_MAX_OFFICIAL_PER_GAME,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    if len(picks_df) == 0:
+        empty_df = portfolio_empty_like(picks_df)
+        return empty_df, empty_df.copy()
+
+    ranked_df = sort_portfolio_pick_rows(picks_df)
+    team_game_counts: Counter[str] = Counter()
+    game_counts: Counter[str] = Counter()
+    official_rows = []
+    overflow_rows = []
+
+    for fallback_index, row in ranked_df.iterrows():
+        row_copy = row.copy()
+        team_game_key = portfolio_team_game_key(row_copy, fallback_index)
+        game_key = portfolio_game_key(row_copy, fallback_index)
+        next_team_game_count = team_game_counts[team_game_key] + 1
+        next_game_count = game_counts[game_key] + 1
+        matchup_label = portfolio_matchup_label(row_copy)
+
+        row_copy["portfolio_team_game_pick_number"] = next_team_game_count
+        row_copy["portfolio_game_pick_number"] = next_game_count
+        row_copy["portfolio_stake_multiplier"] = 1.0
+        row_copy["portfolio_warning"] = ""
+        row_copy["portfolio_cap_reason"] = ""
+
+        if next_team_game_count > max_per_team_game:
+            row_copy["recommendation_tier"] = "Watchlist"
+            row_copy["portfolio_warning"] = "Portfolio overflow"
+            row_copy["portfolio_cap_reason"] = f"Portfolio cap: already {max_per_team_game} official picks from {matchup_label}"
+            row_copy["watchlist_reason"] = f"Portfolio cap: 4th+ hitter from {matchup_label}"
+            overflow_rows.append(row_copy)
+            continue
+
+        if next_game_count > max_per_game:
+            row_copy["recommendation_tier"] = "Watchlist"
+            row_copy["portfolio_warning"] = "Portfolio overflow"
+            row_copy["portfolio_cap_reason"] = f"Portfolio cap: already {max_per_game} official picks in this game"
+            row_copy["watchlist_reason"] = "Portfolio cap: 6th+ hitter from the same game"
+            overflow_rows.append(row_copy)
+            continue
+
+        if next_team_game_count >= 3 and max_per_team_game >= 3:
+            row_copy["portfolio_warning"] = "3rd same-team pick"
+            row_copy["portfolio_stake_multiplier"] = PORTFOLIO_THIRD_TEAM_GAME_STAKE_MULTIPLIER
+
+        team_game_counts[team_game_key] += 1
+        game_counts[game_key] += 1
+        row_copy["recommendation_tier"] = "Recommended"
+        official_rows.append(row_copy)
+
+    official_df = pd.DataFrame(official_rows) if official_rows else portfolio_empty_like(ranked_df)
+    overflow_df = pd.DataFrame(overflow_rows) if overflow_rows else portfolio_empty_like(ranked_df)
+    return official_df.reset_index(drop=True), overflow_df.reset_index(drop=True)
+
+
+def build_strategy_recommendation_portfolio(
+    edge_df: pd.DataFrame,
+    preferences: dict[str, Any],
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     candidate_df = build_recommendation_candidate_df(edge_df, preferences)
-    output_df = dedupe_strategy_pick_rows(candidate_df)
-    if len(output_df) == 0:
-        return output_df
+    deduped_df = dedupe_strategy_pick_rows(candidate_df)
+    official_df, overflow_df = apply_pick_portfolio_controls(deduped_df)
     thresholds = strategy_thresholds(preferences)
-    output_df["strategy_mode"] = thresholds["strategy_mode"]
+    for output_df in [official_df, overflow_df]:
+        if len(output_df) > 0:
+            output_df["strategy_mode"] = thresholds["strategy_mode"]
+    return official_df, overflow_df
+
+
+def build_strategy_recommendation_rows(edge_df: pd.DataFrame, preferences: dict[str, Any]) -> pd.DataFrame:
+    output_df, _ = build_strategy_recommendation_portfolio(edge_df, preferences)
     return output_df
 
 
@@ -4675,6 +4870,7 @@ def build_watchlist_rows(edge_df: pd.DataFrame, username: str, preferences: dict
         "data_quality_flag",
         "event_matchup_matches_prediction",
         *PICK_EVIDENCE_COLUMNS,
+        *PICK_PORTFOLIO_COLUMNS,
         "suggested_units",
         "suggested_stake_dollars",
         "watchlist_reason",
@@ -5825,6 +6021,35 @@ def recommended_picks(request: Request = None):
         }
 
 
+def pick_record_identity(row: dict[str, Any]) -> str:
+    player_key = row.get("batter_id") or row.get("batter_name") or ""
+    return "|".join(
+        [
+            str(clean_value(row.get("game_date")) or ""),
+            str(clean_value(player_key) or "").lower(),
+            str(clean_value(row.get("team")) or "").upper(),
+            str(clean_value(row.get("opponent")) or "").upper(),
+            str(clean_value(row.get("sportsbook")) or "").lower(),
+            str(clean_value(row.get("market")) or "over_hits").lower(),
+            str(clean_value(row.get("line")) or "0.5"),
+            str(clean_value(row.get("american_odds")) or ""),
+        ]
+    )
+
+
+def merge_pick_records(*record_groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    merged_rows = []
+    seen_keys = set()
+    for records in record_groups:
+        for row in records:
+            key = pick_record_identity(row)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            merged_rows.append(row)
+    return merged_rows
+
+
 def build_recommended_picks_payload(request: Request = None):
     username = current_username(request)
     settings = read_bankroll_settings(username)
@@ -5833,15 +6058,23 @@ def build_recommended_picks_payload(request: Request = None):
     bet_log_df = read_bet_log(username)
     edge_df = read_edge_report_for_game_date()
     edge_df = enrich_pick_evidence_from_statcast(edge_df)
-    picks_df = build_strategy_recommendation_rows(edge_df, preferences)
+    picks_df, portfolio_overflow_df = build_strategy_recommendation_portfolio(edge_df, preferences)
     if len(picks_df) == 0:
         fallback_picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))
         if len(fallback_picks_df) > 0:
-            picks_df = build_strategy_recommendation_rows(fallback_picks_df, preferences)
+            picks_df, portfolio_overflow_df = build_strategy_recommendation_portfolio(fallback_picks_df, preferences)
     picks_df = ensure_pick_strategy_mode(picks_df, preferences)
+    portfolio_overflow_df = ensure_pick_strategy_mode(portfolio_overflow_df, preferences)
     picks_df = add_bet_sizing(picks_df, settings)
+    portfolio_overflow_df = add_bet_sizing(portfolio_overflow_df, settings)
     picks_df = add_pick_workflow_status(
         picks_df,
+        bet_log_df,
+        pick_states,
+        get_current_file_statuses(username),
+    )
+    portfolio_overflow_df = add_pick_workflow_status(
+        portfolio_overflow_df,
         bet_log_df,
         pick_states,
         get_current_file_statuses(username),
@@ -5854,6 +6087,8 @@ def build_recommended_picks_payload(request: Request = None):
         picks_df = picks_df[picks_df["sportsbook"].astype(str).str.lower().isin(normalized_books)].copy()
 
     watchlist_rows = build_watchlist_rows_with_fallback(edge_df, username, preferences)
+    if len(portfolio_overflow_df) > 0:
+        watchlist_rows = merge_pick_records(dataframe_to_records(portfolio_overflow_df), watchlist_rows)
     radar_rows = build_pick_radar_rows(edge_df, preferences)
     radar_bet_rows = build_pick_radar_bet_rows(edge_df, username, preferences)
     benchmark_target_date = current_mlb_date_string()
@@ -6897,6 +7132,7 @@ def report_markdown(report_name: str):
         "segment-calibration": LATEST_FILES["historical_segment_calibration_md"],
         "high-confidence-calibration": LATEST_FILES["high_confidence_calibration_md"],
         "threshold-tuning": LATEST_FILES["recommendation_threshold_tuning_md"],
+        "portfolio-rule-tuning": LATEST_FILES["portfolio_rule_tuning_md"],
         "odds-quality-timing": LATEST_FILES["odds_quality_timing_audit_md"],
         "weekly-model-retrain": LATEST_FILES["weekly_model_retrain_md"],
         "pa-adjusted-model": LATEST_FILES["pa_adjusted_model_backtest_md"],
@@ -6913,6 +7149,7 @@ def report_markdown(report_name: str):
         "segment-calibration": ".venv/bin/python scripts/create_historical_segment_calibration_report.py --min-rows 200",
         "high-confidence-calibration": ".venv/bin/python scripts/create_high_confidence_calibration_report.py --include-live-odds",
         "threshold-tuning": ".venv/bin/python scripts/tune_recommendation_thresholds.py --include-live-odds",
+        "portfolio-rule-tuning": ".venv/bin/python scripts/tune_portfolio_rules.py --include-live-odds",
         "odds-quality-timing": ".venv/bin/python scripts/create_odds_quality_timing_report.py --include-live-odds",
         "pa-adjusted-model": ".venv/bin/python scripts/backtest_plate_appearance_adjusted_model.py",
         "model-family-comparison": ".venv/bin/python scripts/compare_batter_hit_model_families.py",

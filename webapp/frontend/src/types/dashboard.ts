@@ -37,6 +37,11 @@ export type PickRow = {
   pick_key?: string
   workflow_status?: string
   lineup_impact_status?: string
+  portfolio_team_game_pick_number?: number | null
+  portfolio_game_pick_number?: number | null
+  portfolio_warning?: string | null
+  portfolio_stake_multiplier?: number | null
+  portfolio_cap_reason?: string | null
   watchlist_reason?: string
   recommendation_tier?: 'Recommended' | 'Watchlist' | 'Radar' | string
   strategy_mode?: string
@@ -232,6 +237,12 @@ export type RecommendationRulesPayload = {
   watchlist?: {
     edge_relaxation_pct: number
     min_edge_floor_pct: number
+  }
+  portfolio?: {
+    max_official_per_team_game: number
+    max_official_per_game: number
+    third_team_game_stake_multiplier: number
+    overflow_tier: string
   }
 }
 

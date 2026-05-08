@@ -55,6 +55,9 @@ LINEUP_SLOT_8_9_MIN_EDGE = 2.0
 LINEUP_SLOT_8_9_MIN_PROBABILITY = 58.0
 WATCHLIST_EDGE_RELAXATION_PCT = 0.5
 WATCHLIST_MIN_EDGE_FLOOR_PCT = 0.25
+PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME = 3
+PORTFOLIO_MAX_OFFICIAL_PER_GAME = 5
+PORTFOLIO_THIRD_TEAM_GAME_STAKE_MULTIPLIER = 0.75
 
 
 def _clean_optional_float(value: Any) -> float | None:
@@ -140,6 +143,12 @@ def recommendation_rules_payload() -> dict[str, Any]:
         "watchlist": {
             "edge_relaxation_pct": WATCHLIST_EDGE_RELAXATION_PCT,
             "min_edge_floor_pct": WATCHLIST_MIN_EDGE_FLOOR_PCT,
+        },
+        "portfolio": {
+            "max_official_per_team_game": PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME,
+            "max_official_per_game": PORTFOLIO_MAX_OFFICIAL_PER_GAME,
+            "third_team_game_stake_multiplier": PORTFOLIO_THIRD_TEAM_GAME_STAKE_MULTIPLIER,
+            "overflow_tier": "Watchlist",
         },
         "latest_tuning_basis": {
             "report": "reports/latest_recommendation_threshold_tuning.md",

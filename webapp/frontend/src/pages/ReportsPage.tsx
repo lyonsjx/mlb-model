@@ -23,6 +23,7 @@ const reportOptions = [
   { key: 'segment-calibration', label: 'Segment Calibration', category: 'Research', description: 'Lineup/probability/data-quality segment calibration.' },
   { key: 'high-confidence-calibration', label: 'High-Confidence Calibration', category: 'Research', description: 'Calibration for high-confidence slices.' },
   { key: 'threshold-tuning', label: 'Threshold Tuning', category: 'Research', description: 'Recommendation bucket threshold tuning.' },
+  { key: 'portfolio-rule-tuning', label: 'Portfolio Rule Tuning', category: 'Research', description: 'Same-team and same-game concentration rule tuning.' },
   { key: 'pa-adjusted-model', label: 'PA-Adjusted Model', category: 'Research', description: 'Plate appearance adjusted model backtest.' },
   { key: 'model-family-comparison', label: 'Model Family Comparison', category: 'Research', description: 'Comparison of model families.' },
   { key: 'lineup-bucket-models', label: 'Lineup Bucket Models', category: 'Research', description: 'Specialist model performance by lineup bucket.' },

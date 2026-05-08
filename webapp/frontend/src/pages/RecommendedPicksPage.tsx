@@ -75,7 +75,10 @@ function tierClass(pick: PickRow) {
 }
 
 function pickReason(pick: PickRow) {
+  if (pick.portfolio_cap_reason) return pick.portfolio_cap_reason
+
   if (tierLabel(pick).toLowerCase().includes('recommended')) {
+    if (pick.portfolio_warning) return 'Official play, with stake trimmed for same-team exposure.'
     if (pick.data_quality_flag === 'complete') return 'Official play with complete matchup data.'
     return 'Official play from the current model and market board.'
   }
@@ -526,6 +529,7 @@ export default function RecommendedPicksPage({
                         <div className="pick-board-name-row">
                           <h3>{pick.batter_name ?? 'Unknown batter'}</h3>
                           <span className={tierClass(pick)}>{tierLabel(pick)}</span>
+                          {pick.portfolio_warning ? <span className="status-badge warn">{pick.portfolio_warning}</span> : null}
                         </div>
                         <div className="pick-board-matchup">
                           <TeamBadge team={pick.team} />

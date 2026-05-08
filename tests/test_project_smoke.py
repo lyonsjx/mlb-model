@@ -31,6 +31,7 @@ class ProjectSmokeTest(unittest.TestCase):
             "latest_batter_hit_calibration_report.md",
             "latest_model_quality_audit.md",
             "latest_batter_hit_feature_group_backtest.md",
+            "latest_portfolio_rule_tuning.md",
         ]
 
         for file_name in required_files:
@@ -165,6 +166,7 @@ class ProjectSmokeTest(unittest.TestCase):
         report = api.report_markdown("recommended-picks")
         model_quality_report = api.report_markdown("model-quality")
         feature_backtest_report = api.report_markdown("feature-backtest")
+        portfolio_rule_report = api.report_markdown("portfolio-rule-tuning")
 
         self.assertIn("recommended_picks_count", overview)
         self.assertIn("rows", recommended)
@@ -179,6 +181,8 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertGreater(len(model_quality_report["markdown"]), 0)
         self.assertIn("markdown", feature_backtest_report)
         self.assertGreater(len(feature_backtest_report["markdown"]), 0)
+        self.assertIn("markdown", portfolio_rule_report)
+        self.assertGreater(len(portfolio_rule_report["markdown"]), 0)
 
     def test_recommended_picks_endpoint_fails_soft(self):
         original_builder = api.build_recommended_picks_payload

@@ -1,6 +1,7 @@
 from datetime import date
 from pathlib import Path
 import argparse
+from collections import Counter
 import shutil
 import sys
 
@@ -17,6 +18,9 @@ from backend.recommendation_rules import (
     LINEUP_SLOT_7_MIN_PROBABILITY,
     LINEUP_SLOT_8_9_MIN_EDGE,
     LINEUP_SLOT_8_9_MIN_PROBABILITY,
+    PORTFOLIO_MAX_OFFICIAL_PER_GAME,
+    PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME,
+    PORTFOLIO_THIRD_TEAM_GAME_STAKE_MULTIPLIER,
     strategy_thresholds,
 )
 from scripts.odds_quality import trusted_odds_mask
@@ -66,6 +70,11 @@ PICK_COLUMNS = [
     "odds_minutes_before_first_pitch",
     "available_books_count",
     "other_books",
+    "portfolio_team_game_pick_number",
+    "portfolio_game_pick_number",
+    "portfolio_warning",
+    "portfolio_stake_multiplier",
+    "portfolio_cap_reason",
 ]
 
 
@@ -197,6 +206,132 @@ def dedupe_to_best_pick_rows(df):
     return pd.DataFrame(best_rows).sort_values("model_edge_pct", ascending=False).reset_index(drop=True)
 
 
+def portfolio_text(value):
+    try:
+        if pd.isna(value):
+            return ""
+    except TypeError:
+        pass
+    return str(value).strip()
+
+
+def portfolio_team_text(value):
+    return portfolio_text(value).upper()
+
+
+def portfolio_game_key(row, fallback_index):
+    game_pk = portfolio_text(row.get("game_pk"))
+    if game_pk:
+        return f"pk|{game_pk}"
+
+    game_date = portfolio_text(row.get("game_date"))
+    team = portfolio_team_text(row.get("team"))
+    opponent = portfolio_team_text(row.get("opponent"))
+    if game_date and team and opponent:
+        return f"date|{game_date}|{'@'.join(sorted([team, opponent]))}"
+
+    return f"row|{fallback_index}"
+
+
+def portfolio_team_game_key(row, fallback_index):
+    game_pk = portfolio_text(row.get("game_pk"))
+    team = portfolio_team_text(row.get("team"))
+    if game_pk and team:
+        return f"pk|{game_pk}|{team}"
+
+    game_date = portfolio_text(row.get("game_date"))
+    opponent = portfolio_team_text(row.get("opponent"))
+    if game_date and team and opponent:
+        return f"date|{game_date}|{team}|{opponent}"
+
+    return f"row|{fallback_index}"
+
+
+def sort_portfolio_pick_rows(df):
+    if len(df) == 0:
+        return df.copy()
+
+    ranked_df = df.copy()
+    probability_metric_column = probability_column(ranked_df)
+    empty_series = pd.Series([pd.NA] * len(ranked_df), index=ranked_df.index)
+    ranked_df["_portfolio_sort_edge"] = pd.to_numeric(
+        ranked_df.get("model_edge_pct", empty_series),
+        errors="coerce",
+    ).fillna(-999)
+    ranked_df["_portfolio_sort_probability"] = pd.to_numeric(
+        ranked_df.get(probability_metric_column, empty_series),
+        errors="coerce",
+    ).fillna(-999)
+    ranked_df["_portfolio_sort_score"] = ranked_df["_portfolio_sort_probability"] + (
+        ranked_df["_portfolio_sort_edge"] * 2
+    )
+    ranked_df["_portfolio_sort_implied"] = pd.to_numeric(
+        ranked_df.get("sportsbook_implied_probability_pct", empty_series),
+        errors="coerce",
+    ).fillna(999)
+
+    return (
+        ranked_df.sort_values(
+            [
+                "_portfolio_sort_score",
+                "_portfolio_sort_probability",
+                "_portfolio_sort_edge",
+                "_portfolio_sort_implied",
+            ],
+            ascending=[False, False, False, True],
+        )
+        .drop(
+            columns=[
+                "_portfolio_sort_score",
+                "_portfolio_sort_edge",
+                "_portfolio_sort_probability",
+                "_portfolio_sort_implied",
+            ]
+        )
+        .reset_index(drop=True)
+    )
+
+
+def apply_portfolio_controls(df):
+    if len(df) == 0:
+        return df.copy()
+
+    ranked_df = sort_portfolio_pick_rows(df)
+    team_game_counts = Counter()
+    game_counts = Counter()
+    official_rows = []
+
+    for fallback_index, row in ranked_df.iterrows():
+        row_copy = row.copy()
+        team_game_key = portfolio_team_game_key(row_copy, fallback_index)
+        game_key = portfolio_game_key(row_copy, fallback_index)
+        next_team_game_count = team_game_counts[team_game_key] + 1
+        next_game_count = game_counts[game_key] + 1
+
+        if next_team_game_count > PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME:
+            continue
+        if next_game_count > PORTFOLIO_MAX_OFFICIAL_PER_GAME:
+            continue
+
+        row_copy["portfolio_team_game_pick_number"] = next_team_game_count
+        row_copy["portfolio_game_pick_number"] = next_game_count
+        row_copy["portfolio_warning"] = ""
+        row_copy["portfolio_stake_multiplier"] = 1.0
+        row_copy["portfolio_cap_reason"] = ""
+        if next_team_game_count >= 3:
+            row_copy["portfolio_warning"] = "3rd same-team pick"
+            row_copy["portfolio_stake_multiplier"] = PORTFOLIO_THIRD_TEAM_GAME_STAKE_MULTIPLIER
+
+        team_game_counts[team_game_key] += 1
+        game_counts[game_key] += 1
+        official_rows.append(row_copy)
+
+    if not official_rows:
+        return ranked_df.iloc[0:0].copy()
+
+    return pd.DataFrame(official_rows).reset_index(drop=True)
+
+
 def probability_column(df):
     if "blended_hit_probability_pct" in df.columns:
         return "blended_hit_probability_pct"
@@ -304,6 +439,9 @@ def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min
         f"- Batting 7 needs {LINEUP_SLOT_7_MIN_EDGE:.1f}%+ edge or {LINEUP_SLOT_7_MIN_PROBABILITY:.1f}%+ probability",
         f"- Batting 8-9 needs complete matchup data, {LINEUP_SLOT_8_9_MIN_EDGE:.1f}%+ edge, and {LINEUP_SLOT_8_9_MIN_PROBABILITY:.1f}%+ probability",
         "- One best sportsbook row per batter/market/line",
+        f"- Portfolio cap: max {PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME} official picks per team/game",
+        f"- Portfolio cap: max {PORTFOLIO_MAX_OFFICIAL_PER_GAME} official picks per full game",
+        f"- The 3rd same-team pick is marked for {PORTFOLIO_THIRD_TEAM_GAME_STAKE_MULTIPLIER:.0%} stake sizing",
         "",
         "## Run QA",
         "",
@@ -346,6 +484,8 @@ def build_recommended_markdown(report_date, picks_df, source_rows, min_edge, min
         "model_edge_display",
         "raw_model_edge_display",
         "available_books_count",
+        "portfolio_warning",
+        "portfolio_stake_multiplier",
         "odds_quality_flag",
     ]
     display_columns = [column for column in display_columns if column in display_df.columns]
@@ -387,7 +527,7 @@ def create_recommended_batter_hit_picks(report_date, min_edge, min_probability, 
         min_probability=min_probability,
         max_implied_probability=max_implied_probability,
     )
-    picks_df = dedupe_to_best_pick_rows(filtered_df)
+    picks_df = apply_portfolio_controls(dedupe_to_best_pick_rows(filtered_df))
 
     available_columns = [column for column in PICK_COLUMNS if column in picks_df.columns]
     if len(picks_df) > 0:

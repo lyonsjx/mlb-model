@@ -3,6 +3,7 @@ import unittest
 import pandas as pd
 
 from scripts.create_high_confidence_calibration_report import add_lineup_bucket, build_high_confidence_calibration
+from scripts.tune_portfolio_rules import apply_portfolio_rule, choose_recommended_rule, summarize_selection
 from scripts.tune_recommendation_thresholds import add_threshold_columns, apply_rule, prepare_threshold_rows
 
 
@@ -166,6 +167,113 @@ class ThresholdAndCalibrationReportsTest(unittest.TestCase):
         output = prepare_threshold_rows(source_df)
 
         self.assertEqual(output["join_batter_name"].tolist(), ["fresh"])
+
+    def test_portfolio_rule_keeps_best_value_rows_and_discounts_third_same_team_pick(self):
+        rows = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-04",
+                    "game_pk": 1,
+                    "batter_id": index,
+                    "join_batter_name": name,
+                    "join_team": "HOU",
+                    "join_opponent": "LAD",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "blended_probability_pct": probability,
+                    "blended_edge_pct": edge,
+                    "market_probability": 0.55,
+                    "american_odds": -120,
+                    "actual_hit": actual_hit,
+                    "unit_profit": 0.83 if actual_hit else -1.0,
+                }
+                for index, name, probability, edge, actual_hit in [
+                    (1, "Fourth", 62.0, 1.0, 1),
+                    (2, "Third", 63.0, 1.0, 1),
+                    (3, "Second", 64.0, 1.0, 1),
+                    (4, "Best", 65.0, 1.0, 1),
+                ]
+            ]
+        )
+
+        selected = apply_portfolio_rule(
+            rows,
+            max_per_team_game=3,
+            max_per_game=5,
+            third_plus_stake_multiplier=0.75,
+            edge_score_weight=2.0,
+        )
+
+        self.assertEqual(selected["join_batter_name"].tolist(), ["Best", "Second", "Third"])
+        self.assertEqual(float(selected.iloc[2]["portfolio_stake_multiplier"]), 0.75)
+        self.assertAlmostEqual(float(selected.iloc[2]["portfolio_sized_unit_profit"]), 0.6225)
+
+    def test_portfolio_summary_tracks_drawdown_and_excluded_bets(self):
+        source_rows = pd.DataFrame({"row": range(3)})
+        selected_rows = pd.DataFrame(
+            {
+                "game_date": pd.to_datetime(["2026-05-01", "2026-05-02"]),
+                "game_pk": [1, 2],
+                "join_team": ["TOR", "BOS"],
+                "join_opponent": ["NYY", "BAL"],
+                "actual_hit": [1, 0],
+                "blended_probability_pct": [62.0, 60.0],
+                "blended_edge_pct": [4.0, 3.0],
+                "unit_profit": [0.8, -1.0],
+                "portfolio_staked_units": [1.0, 1.0],
+                "portfolio_sized_unit_profit": [0.8, -1.0],
+            }
+        )
+
+        summary = summarize_selection(source_rows, selected_rows)
+
+        self.assertEqual(summary["bets"], 2)
+        self.assertEqual(summary["portfolio_excluded_bets"], 1)
+        self.assertEqual(summary["max_drawdown_units"], 1.0)
+        self.assertEqual(summary["worst_day_units"], -1.0)
+
+    def test_portfolio_recommendation_requires_material_validation_improvement(self):
+        summary_df = pd.DataFrame(
+            [
+                {
+                    "max_per_team_game": 3,
+                    "max_per_game": 5,
+                    "third_plus_stake_multiplier": 0.75,
+                    "edge_score_weight": 2.0,
+                    "is_current_rule": True,
+                    "train_bets": 100,
+                    "validation_bets": 50,
+                    "train_sized_roi_pct": 5.0,
+                    "validation_sized_roi_pct": 10.0,
+                    "validation_sized_unit_profit": 5.0,
+                    "validation_max_drawdown_units": 3.0,
+                },
+                {
+                    "max_per_team_game": 4,
+                    "max_per_game": 6,
+                    "third_plus_stake_multiplier": 0.75,
+                    "edge_score_weight": 2.0,
+                    "is_current_rule": False,
+                    "train_bets": 100,
+                    "validation_bets": 50,
+                    "train_sized_roi_pct": 5.0,
+                    "validation_sized_roi_pct": 11.0,
+                    "validation_sized_unit_profit": 6.0,
+                    "validation_max_drawdown_units": 3.0,
+                },
+            ]
+        )
+
+        recommendation = choose_recommended_rule(
+            summary_df,
+            min_train_bets=25,
+            min_validation_bets=25,
+            min_roi_improvement_pct=2.5,
+            max_drawdown_worse_multiplier=1.25,
+            max_train_roi_drop_pct=0.5,
+        )
+
+        self.assertEqual(recommendation["action"], "keep_current")
 
 
 if __name__ == "__main__":

@@ -199,6 +199,61 @@ function dedupePickCandidates(picks: PickRow[]) {
   return Array.from(byCandidate.values())
 }
 
+function pickPortfolioGameKey(pick: PickRow) {
+  const gamePk = normalizeIdentityText(pick.game_pk)
+  if (gamePk) return `pk|${gamePk}`
+
+  const gameDate = normalizeIdentityText(pick.game_date)
+  const team = normalizeIdentityText(pick.team, { upper: true })
+  const opponent = normalizeIdentityText(pick.opponent, { upper: true })
+  if (gameDate && team && opponent) {
+    return `date|${gameDate}|${[team, opponent].sort().join('@')}`
+  }
+
+  return pickRefreshIdentity(pick)
+}
+
+function pickPortfolioTeamGameKey(pick: PickRow) {
+  const gamePk = normalizeIdentityText(pick.game_pk)
+  const team = normalizeIdentityText(pick.team, { upper: true })
+  if (gamePk && team) return `pk|${gamePk}|${team}`
+
+  const gameDate = normalizeIdentityText(pick.game_date)
+  const opponent = normalizeIdentityText(pick.opponent, { upper: true })
+  if (gameDate && team && opponent) {
+    return `date|${gameDate}|${team}|${opponent}`
+  }
+
+  return pickRefreshIdentity(pick)
+}
+
+function applySmartSlipPortfolioCaps(
+  picks: PickRow[],
+  maxRows: number,
+  maxPerTeamGame: number,
+  maxPerGame: number,
+) {
+  const teamGameCounts = new Map<string, number>()
+  const gameCounts = new Map<string, number>()
+  const selectedPicks: PickRow[] = []
+
+  for (const pick of picks) {
+    const teamGameKey = pickPortfolioTeamGameKey(pick)
+    const gameKey = pickPortfolioGameKey(pick)
+    const nextTeamGameCount = (teamGameCounts.get(teamGameKey) ?? 0) + 1
+    const nextGameCount = (gameCounts.get(gameKey) ?? 0) + 1
+
+    if (nextTeamGameCount > maxPerTeamGame || nextGameCount > maxPerGame) continue
+
+    selectedPicks.push(pick)
+    teamGameCounts.set(teamGameKey, nextTeamGameCount)
+    gameCounts.set(gameKey, nextGameCount)
+    if (selectedPicks.length >= maxRows) break
+  }
+
+  return selectedPicks
+}
+
 function strategyLabel(value?: string | null) {
   if (!value) return 'Untracked'
   return value
@@ -424,12 +479,36 @@ export default function BetTrackingPage({
   )
   const smartSlipCandidates = useMemo(() => {
     const modeConfig = {
-      conservative: { maxRows: 2, minEdge: 0.5, minProbability: 62, maxImplied: null as number | null, includeWatchlist: false },
-      balanced: { maxRows: 4, minEdge: 0.75, minProbability: 60, maxImplied: null as number | null, includeWatchlist: false },
-      aggressive: { maxRows: 6, minEdge: 0.5, minProbability: 50, maxImplied: null as number | null, includeWatchlist: true },
+      conservative: {
+        maxRows: 2,
+        minEdge: 0.5,
+        minProbability: 62,
+        maxImplied: null as number | null,
+        includeWatchlist: false,
+        maxPerTeamGame: 1,
+        maxPerGame: 3,
+      },
+      balanced: {
+        maxRows: 4,
+        minEdge: 0.75,
+        minProbability: 60,
+        maxImplied: null as number | null,
+        includeWatchlist: false,
+        maxPerTeamGame: 2,
+        maxPerGame: 4,
+      },
+      aggressive: {
+        maxRows: 6,
+        minEdge: 0.5,
+        minProbability: 50,
+        maxImplied: null as number | null,
+        includeWatchlist: true,
+        maxPerTeamGame: 3,
+        maxPerGame: 5,
+      },
     }[smartSlipMode]
 
-    return sortedPicks
+    const rankedCandidates = sortedPicks
       .filter((pick) => modeConfig.includeWatchlist || pick.recommendation_tier === 'Recommended')
       .filter((pick) => (pick.model_edge_pct ?? -999) >= modeConfig.minEdge)
       .filter((pick) => (pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct ?? -999) >= modeConfig.minProbability)
@@ -441,7 +520,13 @@ export default function BetTrackingPage({
         const scoreB = (b.model_edge_pct ?? 0) * 2 + (b.blended_hit_probability_pct ?? b.calibrated_hit_probability_pct ?? 0)
         return scoreB - scoreA
       })
-      .slice(0, modeConfig.maxRows)
+
+    return applySmartSlipPortfolioCaps(
+      rankedCandidates,
+      modeConfig.maxRows,
+      modeConfig.maxPerTeamGame,
+      modeConfig.maxPerGame,
+    )
   }, [smartSlipMode, sortedPicks])
   const smartSlipStake = smartSlipCandidates.reduce((total, pick) => total + (pick.suggested_stake_dollars ?? 0), 0)
   const smartSlipUnits = smartSlipCandidates.reduce((total, pick) => total + (pick.suggested_units ?? 0), 0)
@@ -470,22 +555,25 @@ export default function BetTrackingPage({
   }
 
   function notesForPick(pick: PickRow) {
+    const portfolioNote = pick.portfolio_warning ? `Portfolio: ${pick.portfolio_warning}` : null
+
     if (pick.recommendation_tier === 'Radar') {
       const radarParts = [
         `Radar: ${pick.radar_status ?? 'Watch'}`,
         pick.radar_reason,
         pick.price_target,
+        portfolioNote,
       ].filter(Boolean)
       const radarNote = radarParts.join(' | ')
       return notes ? `${radarNote} | ${notes}` : radarNote
     }
 
     if (pick.recommendation_tier !== 'Watchlist') {
-      return notes
+      return [portfolioNote, notes].filter(Boolean).join(' | ')
     }
 
     const watchlistNote = `Watchlist: ${pick.watchlist_reason ?? 'Manual review'}`
-    return notes ? `${watchlistNote} | ${notes}` : watchlistNote
+    return [watchlistNote, portfolioNote, notes].filter(Boolean).join(' | ')
   }
 
   function updateManualBet(key: keyof BetLogRow, value: string | number) {
