@@ -1085,7 +1085,13 @@ export default function BetTrackingPage({
   }
 
   return (
-    <>
+    <div
+      className={[
+        'bet-tracking-page',
+        selectedPickCount ? 'has-mobile-slip' : '',
+        selectedPickCount && isMobileSlipExpanded ? 'has-expanded-mobile-slip' : '',
+      ].filter(Boolean).join(' ')}
+    >
       <section className="metric-grid">
         <MetricCard label="Logged Bets" value={betSummary.logged_bets} icon={<ReceiptText size={22} />} tone="neutral" />
         <MetricCard label="Open Bets" value={betSummary.pending_bets} icon={<Activity size={22} />} tone="amber" />
@@ -1854,6 +1860,6 @@ export default function BetTrackingPage({
         onClose={() => setSelectedPick(null)}
       />
       <BetDetailDrawer bet={selectedBet} onClose={() => setSelectedBet(null)} />
-    </>
+    </div>
   )
 }
