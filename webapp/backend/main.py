@@ -31,12 +31,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
-from pybaseball import (
-    statcast_batter_exitvelo_barrels,
-    statcast_batter_expected_stats,
-    statcast_pitcher_exitvelo_barrels,
-    statcast_pitcher_expected_stats,
-)
 from sqlalchemy import bindparam, text
 
 sys.path.append(str(Path(__file__).resolve().parents[2]))
@@ -215,6 +209,23 @@ LATEST_FILES = {
 EVIDENCE_ENRICHMENT_CACHE_TTL_SECONDS = 10 * 60
 _evidence_enrichment_cache: dict[str, tuple[float, pd.DataFrame]] = {}
 _evidence_enrichment_cache_lock = threading.Lock()
+
+STATIC_ARTIFACT_CACHE_TTL_SECONDS = 15
+BET_LOG_ENRICHMENT_CACHE_TTL_SECONDS = 15
+MUTABLE_ARTIFACT_KEYS = {
+    "bet_log_csv",
+    "bankroll_settings_json",
+    "dashboard_preferences_json",
+    "pick_states_json",
+}
+_artifact_text_cache: dict[str, tuple[float, str | None]] = {}
+_artifact_status_cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
+_artifact_cache_lock = threading.Lock()
+_local_csv_cache: dict[str, tuple[int, int, pd.DataFrame]] = {}
+_local_text_cache: dict[str, tuple[int, int, str]] = {}
+_local_file_cache_lock = threading.Lock()
+_bet_log_enrichment_cache: dict[str, tuple[float, pd.DataFrame]] = {}
+_bet_log_enrichment_cache_lock = threading.Lock()
 
 ARTIFACT_KEYS_BY_PATH = {
     str(LATEST_FILES["recommended_picks_csv"]): "recommended_picks_csv",
@@ -732,13 +743,96 @@ def dataframe_to_records(df: pd.DataFrame) -> list[dict[str, Any]]:
     return sanitize_for_json(records)
 
 
+def artifact_cache_is_enabled(artifact_key: str) -> bool:
+    return not artifact_key.startswith("user:") and artifact_key not in MUTABLE_ARTIFACT_KEYS
+
+
+def invalidate_artifact_cache(artifact_key: str) -> None:
+    with _artifact_cache_lock:
+        _artifact_text_cache.pop(artifact_key, None)
+        _artifact_status_cache.pop(artifact_key, None)
+
+
+def read_artifact_text_cached(artifact_key: str) -> str | None:
+    if not artifact_cache_is_enabled(artifact_key):
+        return read_artifact_text(artifact_key)
+
+    now = time.monotonic()
+    with _artifact_cache_lock:
+        cached = _artifact_text_cache.get(artifact_key)
+        if cached and now - cached[0] <= STATIC_ARTIFACT_CACHE_TTL_SECONDS:
+            return cached[1]
+
+    content_text = read_artifact_text(artifact_key)
+    with _artifact_cache_lock:
+        _artifact_text_cache[artifact_key] = (now, content_text)
+    return content_text
+
+
+def get_artifact_status_cached(artifact_key: str) -> dict[str, Any] | None:
+    if not artifact_cache_is_enabled(artifact_key):
+        return get_artifact_status(artifact_key)
+
+    now = time.monotonic()
+    with _artifact_cache_lock:
+        cached = _artifact_status_cache.get(artifact_key)
+        if cached and now - cached[0] <= STATIC_ARTIFACT_CACHE_TTL_SECONDS:
+            return cached[1].copy() if cached[1] is not None else None
+
+    artifact_status = get_artifact_status(artifact_key)
+    with _artifact_cache_lock:
+        _artifact_status_cache[artifact_key] = (
+            now,
+            artifact_status.copy() if artifact_status is not None else None,
+        )
+    return artifact_status
+
+
+def invalidate_local_file_cache(path: Path) -> None:
+    cache_key = str(path)
+    with _local_file_cache_lock:
+        _local_csv_cache.pop(cache_key, None)
+        _local_text_cache.pop(cache_key, None)
+
+
 def read_local_csv(path: Path) -> pd.DataFrame:
-    if not path.exists():
-        return pd.DataFrame()
     try:
-        return pd.read_csv(path)
-    except (pd.errors.EmptyDataError, FileNotFoundError):
+        stat = path.stat()
+    except OSError:
         return pd.DataFrame()
+
+    cache_key = str(path)
+    with _local_file_cache_lock:
+        cached = _local_csv_cache.get(cache_key)
+        if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+            return cached[2].copy()
+
+    try:
+        df = pd.read_csv(path)
+    except (pd.errors.EmptyDataError, FileNotFoundError):
+        df = pd.DataFrame()
+
+    with _local_file_cache_lock:
+        _local_csv_cache[cache_key] = (stat.st_mtime_ns, stat.st_size, df.copy())
+    return df
+
+
+def read_local_text(path: Path) -> str:
+    try:
+        stat = path.stat()
+    except OSError:
+        return ""
+
+    cache_key = str(path)
+    with _local_file_cache_lock:
+        cached = _local_text_cache.get(cache_key)
+        if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+            return cached[2]
+
+    content = path.read_text()
+    with _local_file_cache_lock:
+        _local_text_cache[cache_key] = (stat.st_mtime_ns, stat.st_size, content)
+    return content
 
 
 def parse_modified_at(value: Any) -> datetime | None:
@@ -772,7 +866,7 @@ def should_prefer_local_csv(path: Path, artifact_key: str) -> bool:
         return False
 
     try:
-        artifact_status = get_artifact_status(artifact_key)
+        artifact_status = get_artifact_status_cached(artifact_key)
     except Exception:
         return True
 
@@ -795,7 +889,7 @@ def read_csv(path: Path) -> pd.DataFrame:
                 return local_df
 
         try:
-            content_text = read_artifact_text(artifact_key)
+            content_text = read_artifact_text_cached(artifact_key)
             if content_text:
                 artifact_df = pd.read_csv(StringIO(content_text))
                 if len(artifact_df) > 0:
@@ -817,22 +911,20 @@ def read_markdown(path: Path) -> str:
     artifact_key = ARTIFACT_KEYS_BY_PATH.get(str(path))
     if artifact_key:
         try:
-            content_text = read_artifact_text(artifact_key)
+            content_text = read_artifact_text_cached(artifact_key)
             if content_text is not None:
                 return content_text
         except Exception:
             pass
 
-    if not path.exists():
-        return ""
-    return path.read_text()
+    return read_local_text(path)
 
 
 def get_file_status(path: Path) -> dict[str, Any]:
     artifact_key = ARTIFACT_KEYS_BY_PATH.get(str(path))
     if artifact_key:
         try:
-            artifact_status = get_artifact_status(artifact_key)
+            artifact_status = get_artifact_status_cached(artifact_key)
             if artifact_status:
                 return artifact_status
         except Exception:
@@ -1035,13 +1127,15 @@ def read_json_artifact(username: str, artifact_name: str, default_value: Any) ->
 
 
 def save_json_artifact(username: str, artifact_name: str, artifact_type: str, value: Any) -> None:
+    artifact_key = user_artifact_key(username, artifact_name)
     try:
         upsert_artifact_text(
-            user_artifact_key(username, artifact_name),
+            artifact_key,
             artifact_type,
             json.dumps(value, indent=2),
-            f"postgres://dashboard_artifacts/{user_artifact_key(username, artifact_name)}",
+            f"postgres://dashboard_artifacts/{artifact_key}",
         )
+        invalidate_artifact_cache(artifact_key)
     except Exception:
         pass
 
@@ -1956,6 +2050,7 @@ def upsert_artifact_text_safely(
 ) -> None:
     try:
         upsert_artifact_text(artifact_key, artifact_type, content_text, source_path=source_path)
+        invalidate_artifact_cache(artifact_key)
     except Exception as error:
         if durable_artifact_storage_required():
             raise RuntimeError(f"Could not persist {artifact_key} to durable artifact storage.") from error
@@ -1971,6 +2066,8 @@ def save_bet_log(df: pd.DataFrame, username: str | None = None) -> None:
         empty_df = pd.DataFrame(columns=BET_LOG_COLUMNS)
         csv_text = empty_df.to_csv(index=False)
         bet_log_path.write_text(csv_text, encoding="utf-8")
+        invalidate_local_file_cache(bet_log_path)
+        clear_bet_log_enrichment_cache()
         upsert_artifact_text_safely(artifact_key, "csv", csv_text, source_path=bet_log_path)
         return
 
@@ -1980,6 +2077,8 @@ def save_bet_log(df: pd.DataFrame, username: str | None = None) -> None:
 
     csv_text = df[BET_LOG_COLUMNS].to_csv(index=False)
     bet_log_path.write_text(csv_text, encoding="utf-8")
+    invalidate_local_file_cache(bet_log_path)
+    clear_bet_log_enrichment_cache()
     upsert_artifact_text_safely(artifact_key, "csv", csv_text, source_path=bet_log_path)
 
 
@@ -2080,12 +2179,30 @@ def normalize_market_value(value: Any) -> str:
 
 def normalize_date_string(value: Any) -> str:
     text_value = str(value).strip()
-    if not text_value or text_value.lower() == "nan":
+    if not text_value or text_value.lower() in {"nan", "nat", "none"}:
         return ""
+
+    if (
+        len(text_value) >= 10
+        and text_value[4] == "-"
+        and text_value[7] == "-"
+        and (len(text_value) == 10 or text_value[10] in {" ", "T"})
+    ):
+        date_prefix = text_value[:10]
+        if (
+            date_prefix[:4].isdigit()
+            and date_prefix[5:7].isdigit()
+            and date_prefix[8:10].isdigit()
+        ):
+            return date_prefix
+
     try:
-        return pd.to_datetime(text_value, errors="raise").strftime("%Y-%m-%d")
+        return datetime.fromisoformat(text_value.replace("Z", "+00:00")).date().isoformat()
     except Exception:
-        return text_value
+        try:
+            return pd.to_datetime(text_value, errors="raise").strftime("%Y-%m-%d")
+        except Exception:
+            return text_value
 
 
 def normalize_optional_text(value: Any) -> str:
@@ -2296,9 +2413,9 @@ def clv_player_key(row: pd.Series | dict[str, Any]) -> str:
     getter = row.get if isinstance(row, dict) else row.get
     player_id = clean_value(getter("batter_id"))
     if player_id:
-        numeric_id = pd.to_numeric(pd.Series([player_id]), errors="coerce").iloc[0]
-        if not pd.isna(numeric_id):
-            return str(int(numeric_id))
+        normalized_id = normalized_int_key(player_id)
+        if normalized_id:
+            return normalized_id
         return str(player_id).strip().lower()
     return str(clean_value(getter("batter_name")) or "").strip().lower()
 
@@ -2993,6 +3110,88 @@ def load_bet_model_context_frames(normalized_date: str) -> list[pd.DataFrame]:
     return source_frames
 
 
+BET_MODEL_CONTEXT_LOOKUP_FIELDS = [
+    "prediction_model_variant",
+    "lineup_bucket_model_used",
+    "global_calibrated_hit_probability_pct",
+    "global_raw_hit_probability_pct",
+    "calibrated_hit_probability_pct",
+    "blended_hit_probability_pct",
+    "raw_hit_probability_pct",
+    "sportsbook_implied_probability_pct",
+    "model_edge_pct",
+    "raw_model_edge_pct",
+    "data_quality_flag",
+    "batting_order",
+    "opposing_starting_pitcher_name",
+    "batter_stand",
+    "matchup_batter_stand",
+    "opposing_starting_pitcher_throws",
+    "sportsbook",
+    "american_odds",
+    "actual_hits",
+    "actual_hit",
+]
+
+
+def prepare_bet_model_context_frames(source_frames: list[pd.DataFrame]) -> list[pd.DataFrame]:
+    prepared_frames = []
+    for source_df in source_frames:
+        if len(source_df) == 0 or not {"game_date", "batter_id"}.issubset(source_df.columns):
+            continue
+
+        working_df = source_df.copy()
+        working_df["_context_date"] = working_df["game_date"].apply(normalize_date_string)
+        working_df["_context_batter_key"] = working_df["batter_id"].apply(
+            lambda value: clv_player_key({"batter_id": value})
+        )
+        if "model_edge_pct" in working_df.columns:
+            working_df["model_edge_pct"] = pd.to_numeric(working_df["model_edge_pct"], errors="coerce")
+            working_df = working_df.sort_values("model_edge_pct", ascending=False)
+        prepared_frames.append(working_df)
+    return prepared_frames
+
+
+def find_bet_model_context_from_prepared_frames(
+    prepared_frames: list[pd.DataFrame],
+    game_date: str,
+    batter_id: str,
+    team: str | None = None,
+    opponent: str | None = None,
+    sportsbook: str | None = None,
+) -> dict[str, Any] | None:
+    normalized_date = normalize_date_string(game_date)
+    target_batter_key = clv_player_key({"batter_id": batter_id})
+
+    for source_df in prepared_frames:
+        mask = (
+            source_df["_context_date"].astype(str).eq(str(normalized_date))
+            & source_df["_context_batter_key"].eq(target_batter_key)
+        )
+        if team and "team" in source_df.columns:
+            mask &= source_df["team"].astype(str).str.upper().eq(str(team).upper())
+        if opponent and "opponent" in source_df.columns:
+            mask &= source_df["opponent"].astype(str).str.upper().eq(str(opponent).upper())
+
+        matched_df = source_df[mask]
+        if len(matched_df) == 0:
+            continue
+
+        if sportsbook and "sportsbook" in matched_df.columns:
+            book_df = matched_df[
+                matched_df["sportsbook"].astype(str).str.lower().eq(str(sportsbook).lower())
+            ]
+            if len(book_df) > 0:
+                matched_df = book_df
+
+        row = matched_df.iloc[0]
+        return sanitize_for_json(
+            {field: clean_value(row.get(field)) for field in BET_MODEL_CONTEXT_LOOKUP_FIELDS if field in matched_df.columns}
+        )
+
+    return None
+
+
 def find_bet_model_context(
     game_date: str,
     batter_id: str,
@@ -3038,29 +3237,9 @@ def find_bet_model_context(
             matched_df = matched_df.sort_values(sort_column, ascending=False)
 
         row = matched_df.iloc[0]
-        fields = [
-            "prediction_model_variant",
-            "lineup_bucket_model_used",
-            "global_calibrated_hit_probability_pct",
-            "global_raw_hit_probability_pct",
-            "calibrated_hit_probability_pct",
-            "blended_hit_probability_pct",
-            "raw_hit_probability_pct",
-            "sportsbook_implied_probability_pct",
-            "model_edge_pct",
-            "raw_model_edge_pct",
-            "data_quality_flag",
-            "batting_order",
-            "opposing_starting_pitcher_name",
-            "batter_stand",
-            "matchup_batter_stand",
-            "opposing_starting_pitcher_throws",
-            "sportsbook",
-            "american_odds",
-            "actual_hits",
-            "actual_hit",
-        ]
-        return sanitize_for_json({field: clean_value(row.get(field)) for field in fields if field in matched_df.columns})
+        return sanitize_for_json(
+            {field: clean_value(row.get(field)) for field in BET_MODEL_CONTEXT_LOOKUP_FIELDS if field in matched_df.columns}
+        )
 
     return None
 
@@ -3081,11 +3260,53 @@ def bet_row_has_model_context(row: pd.Series) -> bool:
     return False
 
 
+def bet_log_enrichment_cache_key(df: pd.DataFrame) -> str:
+    hash_df = df.copy().astype(str)
+    row_hashes = pd.util.hash_pandas_object(hash_df, index=True)
+    digest = hashlib.sha256(row_hashes.values.tobytes()).hexdigest()
+    return f"{len(df)}|{digest}"
+
+
+def get_cached_bet_log_enrichment(cache_key: str) -> pd.DataFrame | None:
+    now = time.monotonic()
+    with _bet_log_enrichment_cache_lock:
+        cached = _bet_log_enrichment_cache.get(cache_key)
+        if not cached:
+            return None
+        cached_at, cached_df = cached
+        if now - cached_at > BET_LOG_ENRICHMENT_CACHE_TTL_SECONDS:
+            _bet_log_enrichment_cache.pop(cache_key, None)
+            return None
+        return cached_df.copy()
+
+
+def set_cached_bet_log_enrichment(cache_key: str, df: pd.DataFrame) -> None:
+    with _bet_log_enrichment_cache_lock:
+        if len(_bet_log_enrichment_cache) >= 8:
+            oldest_key = min(
+                _bet_log_enrichment_cache,
+                key=lambda key: _bet_log_enrichment_cache[key][0],
+            )
+            _bet_log_enrichment_cache.pop(oldest_key, None)
+        _bet_log_enrichment_cache[cache_key] = (time.monotonic(), df.copy())
+
+
+def clear_bet_log_enrichment_cache() -> None:
+    with _bet_log_enrichment_cache_lock:
+        _bet_log_enrichment_cache.clear()
+
+
 def enrich_bet_log_model_context(bet_log_df: pd.DataFrame) -> pd.DataFrame:
     if len(bet_log_df) == 0:
         return normalize_bet_log_df(bet_log_df)
 
-    enriched_df = normalize_bet_log_df(bet_log_df).copy().astype(object)
+    normalized_df = normalize_bet_log_df(bet_log_df)
+    cache_key = bet_log_enrichment_cache_key(normalized_df)
+    cached_enrichment = get_cached_bet_log_enrichment(cache_key)
+    if cached_enrichment is not None:
+        return cached_enrichment
+
+    enriched_df = normalized_df.copy().astype(object)
     source_frames_by_date: dict[str, list[pd.DataFrame]] = {}
     for index, row in enriched_df.iterrows():
         if bet_row_has_model_context(row):
@@ -3097,15 +3318,17 @@ def enrich_bet_log_model_context(bet_log_df: pd.DataFrame) -> pd.DataFrame:
             continue
 
         if lookup_date not in source_frames_by_date:
-            source_frames_by_date[lookup_date] = load_bet_model_context_frames(lookup_date)
+            source_frames_by_date[lookup_date] = prepare_bet_model_context_frames(
+                load_bet_model_context_frames(lookup_date)
+            )
 
-        context = find_bet_model_context(
+        context = find_bet_model_context_from_prepared_frames(
+            source_frames_by_date[lookup_date],
             lookup_date,
             batter_id,
             team=clean_value(row.get("team")),
             opponent=clean_value(row.get("opponent")),
             sportsbook=clean_value(row.get("sportsbook")),
-            source_frames=source_frames_by_date[lookup_date],
         )
         if not context:
             continue
@@ -3114,7 +3337,9 @@ def enrich_bet_log_model_context(bet_log_df: pd.DataFrame) -> pd.DataFrame:
             if column in context:
                 enriched_df.at[index, column] = context[column]
 
-    return normalize_bet_log_df(enriched_df)
+    enriched_df = normalize_bet_log_df(enriched_df)
+    set_cached_bet_log_enrichment(cache_key, enriched_df)
+    return enriched_df
 
 
 def pick_identity_key(row: pd.Series | dict[str, Any]) -> str:
@@ -3966,9 +4191,29 @@ def savant_percentage_rate(
     return result
 
 
+@lru_cache(maxsize=1)
+def pybaseball_statcast_functions():
+    from pybaseball import (
+        statcast_batter_exitvelo_barrels,
+        statcast_batter_expected_stats,
+        statcast_pitcher_exitvelo_barrels,
+        statcast_pitcher_expected_stats,
+    )
+
+    return {
+        "statcast_batter_exitvelo_barrels": statcast_batter_exitvelo_barrels,
+        "statcast_batter_expected_stats": statcast_batter_expected_stats,
+        "statcast_pitcher_exitvelo_barrels": statcast_pitcher_exitvelo_barrels,
+        "statcast_pitcher_expected_stats": statcast_pitcher_expected_stats,
+    }
+
+
 @lru_cache(maxsize=4)
 def fetch_savant_batter_season_evidence(season_year: int) -> pd.DataFrame:
     try:
+        pybaseball_functions = pybaseball_statcast_functions()
+        statcast_batter_expected_stats = pybaseball_functions["statcast_batter_expected_stats"]
+        statcast_batter_exitvelo_barrels = pybaseball_functions["statcast_batter_exitvelo_barrels"]
         expected_df = statcast_batter_expected_stats(season_year, 1)
         contact_df = statcast_batter_exitvelo_barrels(season_year, 1)
     except Exception:
@@ -4051,6 +4296,9 @@ def fetch_savant_batter_season_evidence(season_year: int) -> pd.DataFrame:
 @lru_cache(maxsize=4)
 def fetch_savant_pitcher_season_evidence(season_year: int) -> pd.DataFrame:
     try:
+        pybaseball_functions = pybaseball_statcast_functions()
+        statcast_pitcher_expected_stats = pybaseball_functions["statcast_pitcher_expected_stats"]
+        statcast_pitcher_exitvelo_barrels = pybaseball_functions["statcast_pitcher_exitvelo_barrels"]
         expected_df = statcast_pitcher_expected_stats(season_year, 1)
         contact_df = statcast_pitcher_exitvelo_barrels(season_year, 1)
     except Exception:
@@ -5186,7 +5434,7 @@ def read_recent_edge_report_files(limit: int = 30) -> list[pd.DataFrame]:
     ]
     for path in report_paths:
         try:
-            dataframes.append(pd.read_csv(path))
+            dataframes.append(read_local_csv(path))
         except Exception:
             pass
     return dataframes

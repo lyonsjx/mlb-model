@@ -71,6 +71,47 @@ class ProjectSmokeTest(unittest.TestCase):
 
         self.assertTrue(df.empty)
 
+    def test_read_csv_caches_static_artifact_text_until_invalidated(self):
+        with TemporaryDirectory() as temp_dir:
+            artifact_path = Path(temp_dir) / "artifact.csv"
+            artifact_key = "test_static_artifact_csv"
+            original_read_artifact_text = api.read_artifact_text
+            artifact_text = {"body": "value\n1\n"}
+            calls = []
+
+            def fake_read_artifact_text(key):
+                calls.append(key)
+                return artifact_text["body"]
+
+            try:
+                api.ARTIFACT_KEYS_BY_PATH[str(artifact_path)] = artifact_key
+                api.invalidate_artifact_cache(artifact_key)
+                api.read_artifact_text = fake_read_artifact_text
+
+                first_df = api.read_csv(artifact_path)
+                second_df = api.read_csv(artifact_path)
+
+                self.assertEqual(first_df["value"].tolist(), [1])
+                self.assertEqual(second_df["value"].tolist(), [1])
+                self.assertEqual(calls, [artifact_key])
+
+                artifact_text["body"] = "value\n2\n"
+                api.invalidate_artifact_cache(artifact_key)
+                refreshed_df = api.read_csv(artifact_path)
+
+                self.assertEqual(refreshed_df["value"].tolist(), [2])
+                self.assertEqual(calls, [artifact_key, artifact_key])
+            finally:
+                api.read_artifact_text = original_read_artifact_text
+                api.ARTIFACT_KEYS_BY_PATH.pop(str(artifact_path), None)
+                api.invalidate_artifact_cache(artifact_key)
+
+    def test_normalize_date_string_preserves_iso_dates_and_datetimes(self):
+        self.assertEqual(api.normalize_date_string("2026-05-09"), "2026-05-09")
+        self.assertEqual(api.normalize_date_string("2026-05-09T19:30:00Z"), "2026-05-09")
+        self.assertEqual(api.normalize_date_string("May 9, 2026"), "2026-05-09")
+        self.assertEqual(api.normalize_date_string("nan"), "")
+
     def test_bet_model_context_uses_dated_prediction_reports(self):
         with TemporaryDirectory() as temp_dir:
             reports_path = Path(temp_dir)
