@@ -238,6 +238,12 @@ export type RecommendationRulesPayload = {
   watchlist?: {
     edge_relaxation_pct: number
     min_edge_floor_pct: number
+    stake_multiplier?: number
+  }
+  radar?: {
+    addable_status?: string
+    stake_multiplier?: number
+    description?: string
   }
   price?: {
     min_american_odds?: number | null
@@ -709,6 +715,15 @@ export type DashboardAuditSummary = {
 export type FileStatusPayload = {
   files: Record<string, FileStatusEntry>
   audits?: Record<string, DashboardAuditSummary>
+  database_freshness?: {
+    available: boolean
+    expected_completed_results_date?: string | null
+    status?: 'fresh' | 'stale' | 'unknown' | string
+    headline?: string | null
+    detail?: string | null
+    raw_statcast_latest_date?: string | null
+    game_batter_results_latest_date?: string | null
+  }
 }
 
 export type DashboardPreferences = {

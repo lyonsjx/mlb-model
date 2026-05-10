@@ -338,6 +338,7 @@ export default function BetTrackingPage({
   const [manualOddsInput, setManualOddsInput] = useState('+100')
   const [smartSlipMode, setSmartSlipMode] = useState<SmartSlipMode>('balanced')
   const [selectedBetLogDate, setSelectedBetLogDate] = useState('')
+  const [showReviewTiers, setShowReviewTiers] = useState(false)
   const [manualBet, setManualBet] = useState<BetLogRow>({
     bet_date: getLocalDateString(),
     game_date: getLocalDateString(),
@@ -421,11 +422,17 @@ export default function BetTrackingPage({
     () => [...visiblePicks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
     [visiblePicks],
   )
+  const addablePicks = useMemo(
+    () => showReviewTiers
+      ? sortedPicks
+      : sortedPicks.filter((pick) => pick.recommendation_tier === 'Recommended'),
+    [showReviewTiers, sortedPicks],
+  )
   const sortedLoggedPicks = useMemo(
     () => [...loggedPicks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
     [loggedPicks],
   )
-  const availablePickKeys = useMemo(() => new Set(sortedPicks.map((pick) => pickKey(pick))), [sortedPicks])
+  const availablePickKeys = useMemo(() => new Set(addablePicks.map((pick) => pickKey(pick))), [addablePicks])
   const activeSelectedKeys = useMemo(
     () => selectedKeys.filter((key) => availablePickKeys.has(key)),
     [availablePickKeys, selectedKeys],
@@ -442,9 +449,11 @@ export default function BetTrackingPage({
   const hiddenLoggedPickCount = loggedPicks.length
   const watchlistPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Watchlist').length
   const radarPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Radar').length
+  const officialPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Recommended').length
+  const hiddenReviewPickCount = showReviewTiers ? 0 : watchlistPickCount + radarPickCount
   const selectedDeleteCount = deleteIndexes.length
 
-  const selectedPickItems = sortedPicks
+  const selectedPickItems = addablePicks
     .map((pick) => ({ pick, key: pickKey(pick) }))
     .filter((item) => activeSelectedKeys.includes(item.key))
   const selectedPickCount = selectedPickItems.length
@@ -504,7 +513,7 @@ export default function BetTrackingPage({
         minEdge: 0.5,
         minProbability: 50,
         maxImplied: null as number | null,
-        includeWatchlist: true,
+        includeWatchlist: false,
         maxPerTeamGame: 3,
         maxPerGame: 5,
       },
@@ -783,7 +792,7 @@ export default function BetTrackingPage({
     setToast(null)
 
     try {
-      const rows = sortedPicks
+      const rows = addablePicks
         .map((pick) => ({ pick, key: pickKey(pick) }))
         .filter((item) => activeSelectedKeys.includes(item.key))
         .map(({ pick }) => ({
@@ -1172,12 +1181,21 @@ export default function BetTrackingPage({
           <div>
             <h2>Add Bets from Picks</h2>
             <p>
-              Select recommendations, watchlist candidates, or radar rows, then add them as open bets.
-              {watchlistPickCount ? ` ${watchlistPickCount} watchlist candidate(s) available.` : ''}
-              {radarPickCount ? ` ${radarPickCount} radar row(s) available.` : ''}
+              Official recommendations are shown by default. Watchlist and radar rows stay hidden unless you deliberately review them.
+              {officialPickCount ? ` ${officialPickCount} official play(s) available.` : ''}
+              {hiddenReviewPickCount ? ` ${hiddenReviewPickCount} review-only row(s) hidden.` : ''}
               {hiddenLoggedPickCount ? ` ${hiddenLoggedPickCount} already logged.` : ''}
             </p>
           </div>
+          {watchlistPickCount + radarPickCount > 0 ? (
+            <button
+              className="secondary-button compact-button"
+              onClick={() => setShowReviewTiers((current) => !current)}
+              type="button"
+            >
+              {showReviewTiers ? 'Hide review tiers' : 'Show review tiers'}
+            </button>
+          ) : null}
         </div>
 
         <div className="filter-grid bet-entry-controls">
@@ -1368,8 +1386,8 @@ export default function BetTrackingPage({
           ].filter(Boolean).join(' ')}
           aria-label="Recommended picks mobile selector"
         >
-          {sortedPicks.length ? (
-            sortedPicks.map((pick) => {
+          {addablePicks.length ? (
+            addablePicks.map((pick) => {
               const key = pickKey(pick)
               const isSelected = activeSelectedKeys.includes(key)
               const confidence = getPickConfidence(pick)
@@ -1436,7 +1454,9 @@ export default function BetTrackingPage({
               title="No picks to add"
               body={
                 picks.length
-                  ? 'All current picks are already in the bet log. Use Manual Bet for anything you placed outside this list.'
+                  ? hiddenReviewPickCount
+                    ? 'Only review-only rows are left hidden. Show review tiers if you intentionally want to log a watchlist or radar bet.'
+                    : 'All current picks are already in the bet log. Use Manual Bet for anything you placed outside this list.'
                   : 'Generate picks after lineups and odds are ready, then available bets will appear here.'
               }
             />
@@ -1520,7 +1540,7 @@ export default function BetTrackingPage({
               </tr>
             </thead>
             <tbody>
-              {sortedPicks.map((pick) => {
+              {addablePicks.map((pick) => {
                 const key = pickKey(pick)
                 return (
                   <tr key={key}>

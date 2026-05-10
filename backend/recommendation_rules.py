@@ -58,8 +58,10 @@ LINEUP_SLOT_7_MIN_EDGE = 1.5
 LINEUP_SLOT_7_MIN_PROBABILITY = 58.0
 LINEUP_SLOT_8_9_MIN_EDGE = 2.0
 LINEUP_SLOT_8_9_MIN_PROBABILITY = 58.0
-WATCHLIST_EDGE_RELAXATION_PCT = 0.5
-WATCHLIST_MIN_EDGE_FLOOR_PCT = 0.25
+WATCHLIST_EDGE_RELAXATION_PCT = 0.25
+WATCHLIST_MIN_EDGE_FLOOR_PCT = 0.50
+WATCHLIST_STAKE_MULTIPLIER = 0.50
+RADAR_STAKE_MULTIPLIER = 0.25
 PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME = 3
 PORTFOLIO_MAX_OFFICIAL_PER_GAME = 5
 PORTFOLIO_THIRD_TEAM_GAME_STAKE_MULTIPLIER = 0.75
@@ -150,6 +152,12 @@ def recommendation_rules_payload() -> dict[str, Any]:
         "watchlist": {
             "edge_relaxation_pct": WATCHLIST_EDGE_RELAXATION_PCT,
             "min_edge_floor_pct": WATCHLIST_MIN_EDGE_FLOOR_PCT,
+            "stake_multiplier": WATCHLIST_STAKE_MULTIPLIER,
+        },
+        "radar": {
+            "addable_status": "Green light",
+            "stake_multiplier": RADAR_STAKE_MULTIPLIER,
+            "description": "Radar rows are tracking rows by default; only green-light radar rows are eligible for bet-slip sizing.",
         },
         "price": {
             "min_american_odds": STRATEGY_PROFILES["balanced"]["min_american_odds"],

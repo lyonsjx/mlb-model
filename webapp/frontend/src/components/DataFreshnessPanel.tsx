@@ -59,6 +59,7 @@ export default function DataFreshnessPanel({
 }) {
   const files = fileStatus?.files ?? {}
   const audits = fileStatus?.audits ?? {}
+  const databaseFreshness = fileStatus?.database_freshness
 
   const freshnessRows: FreshnessRow[] = [
     {
@@ -122,6 +123,32 @@ export default function DataFreshnessPanel({
           <p>Operational freshness for the artifacts that decide what users see and bet.</p>
         </div>
       </div>
+
+      {databaseFreshness ? (
+        <div className="database-freshness-card">
+          <div>
+            <span className={databaseFreshness.status === 'fresh' ? 'status-badge ok' : 'status-badge warn'}>
+              {databaseFreshness.status === 'fresh' ? 'Fresh' : 'Check results'}
+            </span>
+            <strong>{databaseFreshness.headline ?? 'Database freshness'}</strong>
+            <p>{databaseFreshness.detail ?? 'Latest raw Statcast and batter-result dates are being checked.'}</p>
+          </div>
+          <dl>
+            <div>
+              <dt>Raw Statcast</dt>
+              <dd>{databaseFreshness.raw_statcast_latest_date ?? 'Unknown'}</dd>
+            </div>
+            <div>
+              <dt>Batter results</dt>
+              <dd>{databaseFreshness.game_batter_results_latest_date ?? 'Unknown'}</dd>
+            </div>
+            <div>
+              <dt>Expected</dt>
+              <dd>{databaseFreshness.expected_completed_results_date ?? 'Unknown'}</dd>
+            </div>
+          </dl>
+        </div>
+      ) : null}
 
       <div className="table-card">
         <table>

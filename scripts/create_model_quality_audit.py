@@ -5,6 +5,8 @@ import shutil
 
 import pandas as pd
 
+from backend.model_artifacts import load_local_model_metadata
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 REPORTS_PATH = PROJECT_ROOT / "reports"
@@ -58,6 +60,12 @@ def format_value(value, decimals=1):
     if value is None or pd.isna(value):
         return None
     return round(float(value), decimals)
+
+
+def format_metric(value, decimals=4):
+    if value is None or pd.isna(value):
+        return "Unknown"
+    return f"{float(value):.{decimals}f}"
 
 
 def normalize_key_value(value) -> str:
@@ -367,13 +375,54 @@ def load_bet_log_summary() -> pd.DataFrame:
     )
 
 
-def build_diagnostic_notes(overall_df: pd.DataFrame, daily_df: pd.DataFrame, probability_df: pd.DataFrame, recommended_df: pd.DataFrame) -> list[str]:
+def load_production_model_metadata() -> dict:
+    try:
+        return load_local_model_metadata()
+    except Exception:
+        return {}
+
+
+def production_model_metadata_table(metadata: dict) -> pd.DataFrame:
+    if not metadata:
+        return pd.DataFrame()
+
+    return pd.DataFrame(
+        [
+            {"metric": "Model family", "value": metadata.get("model_family", "Unknown")},
+            {"metric": "Trained at UTC", "value": metadata.get("trained_at_utc", "Unknown")},
+            {"metric": "Training date range", "value": f"{metadata.get('training_min_game_date', 'Unknown')} to {metadata.get('training_max_game_date', 'Unknown')}"},
+            {"metric": "Training rows", "value": metadata.get("training_row_count", "Unknown")},
+            {"metric": "Holdout accuracy", "value": format_metric(metadata.get("holdout_accuracy"))},
+            {"metric": "Holdout Brier score", "value": format_metric(metadata.get("holdout_brier_score"))},
+            {"metric": "Baseline Brier score", "value": format_metric(metadata.get("baseline_brier_score"))},
+            {"metric": "Holdout log loss", "value": format_metric(metadata.get("holdout_log_loss"))},
+        ]
+    )
+
+
+def build_diagnostic_notes(
+    overall_df: pd.DataFrame,
+    daily_df: pd.DataFrame,
+    probability_df: pd.DataFrame,
+    recommended_df: pd.DataFrame,
+    model_metadata: dict | None = None,
+) -> list[str]:
     notes = []
     overall_lookup = overall_df.set_index("section").to_dict("index") if len(overall_df) else {}
 
-    training_metrics = read_markdown_file(REPORTS_PATH / "batter_hit_model_metrics.md")
-    if "Brier score | 0.2449 | 0.2723" in training_metrics:
-        notes.append("Training holdout currently underperforms the baseline on Brier score and log loss. That is the loudest model-quality warning.")
+    model_metadata = model_metadata or {}
+    if model_metadata:
+        family = model_metadata.get("model_family", "current production model")
+        max_training_date = model_metadata.get("training_max_game_date", "unknown date")
+        rows = model_metadata.get("training_row_count", "unknown")
+        notes.append(f"Current production model is {family}, trained through {max_training_date} on {rows} rows.")
+        holdout_brier = model_metadata.get("holdout_brier_score")
+        baseline_brier = model_metadata.get("baseline_brier_score")
+        if holdout_brier is not None and baseline_brier is not None:
+            if float(holdout_brier) > float(baseline_brier):
+                notes.append("Current production holdout Brier score is worse than baseline. Treat recommendation thresholds as provisional.")
+            else:
+                notes.append("Current production holdout Brier score beats baseline; recent red should be checked by tier and exposure, not assumed to be model decay.")
 
     positive_edge = overall_lookup.get("positive_edge_3_pct_plus", {})
     if positive_edge and positive_edge.get("calibration_error_pct") is not None and float(positive_edge["calibration_error_pct"]) < -5:
@@ -437,6 +486,8 @@ def create_model_quality_audit() -> None:
     daily_df = group_summary(unique_df, "evaluation_date").sort_values("section")
     feature_df = load_feature_importance()
     bet_log_df = load_bet_log_summary()
+    model_metadata = load_production_model_metadata()
+    model_metadata_df = production_model_metadata_table(model_metadata)
 
     summary_csv_path = REPORTS_PATH / "model_quality_audit_summary.csv"
     audit_md_path = REPORTS_PATH / "model_quality_audit.md"
@@ -457,8 +508,8 @@ def create_model_quality_audit() -> None:
     )
     combined_summary_df.to_csv(summary_csv_path, index=False)
 
-    notes = build_diagnostic_notes(overall_df, daily_df, probability_df, recommended_eval_df)
-    model_metrics_text = read_markdown_file(REPORTS_PATH / "batter_hit_model_metrics.md")
+    notes = build_diagnostic_notes(overall_df, daily_df, probability_df, recommended_eval_df, model_metadata)
+    weekly_retrain_text = read_markdown_file(REPORTS_PATH / "latest_weekly_model_retrain.md")
 
     lines = [
         "# Model Quality Audit",
@@ -517,14 +568,17 @@ def create_model_quality_audit() -> None:
     if len(feature_df) > 0:
         lines.extend(["## Top Model Coefficients", "", markdown_table(feature_df), ""])
 
-    if model_metrics_text:
+    if len(model_metadata_df) > 0:
+        lines.extend(["## Current Production Model Metadata", "", markdown_table(model_metadata_df), ""])
+
+    if weekly_retrain_text:
         lines.extend(
             [
-                "## Training Report Snapshot",
+                "## Latest Weekly Retrain Snapshot",
                 "",
-                "The current training report is copied below for context.",
+                "The latest scheduled retrain report is copied below for context.",
                 "",
-                model_metrics_text,
+                weekly_retrain_text,
                 "",
             ]
         )
@@ -533,11 +587,11 @@ def create_model_quality_audit() -> None:
         [
             "## Recommended Next Model Work",
             "",
-            "1. Expand the training set before making model architecture decisions. The current holdout is too small and too date-concentrated.",
-            "2. Recalibrate probabilities with more out-of-sample days, then compare raw vs calibrated reliability curves.",
-            "3. Add a candidate gate that penalizes overconfident 65%+ predictions until those buckets stabilize.",
-            "4. Start tracking closing-line value so bet quality is not judged only by noisy hit/no-hit results.",
-            "5. Compare this model against simple baselines: season hit rate, lineup-slot baseline, and sportsbook implied probability.",
+            "1. Track Official, Watchlist, Radar, and full-board outcomes separately so review tiers cannot be mistaken for recommended bets.",
+            "2. Recalibrate probabilities as more 2026 out-of-sample days arrive, with special attention to high-probability misses.",
+            "3. Keep tiny-edge and negative-edge rows out of default bet-slip flows unless the user explicitly opts into review tiers.",
+            "4. Keep closing-line value tracking alongside hit/no-hit results so bet quality is not judged only by noisy outcomes.",
+            "5. Alert when source results lag the expected completed slate; stale result data can make red/green reads untrustworthy.",
             "",
         ]
     )

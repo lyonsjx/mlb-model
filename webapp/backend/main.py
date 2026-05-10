@@ -20,7 +20,7 @@ import unicodedata
 import urllib.parse
 import urllib.request
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -74,7 +74,9 @@ from backend.recommendation_rules import (
     PORTFOLIO_MAX_OFFICIAL_PER_GAME,
     PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME,
     PORTFOLIO_THIRD_TEAM_GAME_STAKE_MULTIPLIER,
+    RADAR_STAKE_MULTIPLIER,
     STRATEGY_PROFILES,
+    WATCHLIST_STAKE_MULTIPLIER,
     apply_strategy_profile_defaults,
     normalize_bet_strategy_mode,
     normalize_strategy_mode,
@@ -1252,6 +1254,64 @@ def current_mlb_date_string() -> str:
     except ZoneInfoNotFoundError:
         mlb_timezone = ZoneInfo("UTC")
     return datetime.now(mlb_timezone).date().isoformat()
+
+
+def expected_completed_results_date() -> str:
+    try:
+        mlb_timezone = ZoneInfo(os.getenv("MLB_DASHBOARD_TIMEZONE", "America/Toronto"))
+    except ZoneInfoNotFoundError:
+        mlb_timezone = ZoneInfo("UTC")
+    return (datetime.now(mlb_timezone).date() - timedelta(days=1)).isoformat()
+
+
+def database_freshness_payload() -> dict[str, Any]:
+    expected_date = expected_completed_results_date()
+    query = text(
+        """
+        SELECT
+            (SELECT MAX(CAST(game_date AS date)) FROM raw_statcast) AS raw_statcast_latest_date,
+            (SELECT MAX(CAST(game_date AS date)) FROM game_batter_results) AS game_batter_results_latest_date;
+        """
+    )
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(query).mappings().one()
+    except Exception as error:
+        return {
+            "available": False,
+            "expected_completed_results_date": expected_date,
+            "status": "unknown",
+            "headline": "Database freshness unavailable",
+            "detail": friendly_exception_message(error),
+            "raw_statcast_latest_date": None,
+            "game_batter_results_latest_date": None,
+        }
+
+    raw_latest = str(row["raw_statcast_latest_date"]) if row["raw_statcast_latest_date"] else None
+    results_latest = str(row["game_batter_results_latest_date"]) if row["game_batter_results_latest_date"] else None
+    stale_sources = [
+        label
+        for label, latest in [
+            ("raw Statcast", raw_latest),
+            ("batter results", results_latest),
+        ]
+        if latest is None or latest < expected_date
+    ]
+
+    status = "fresh" if not stale_sources else "stale"
+    return {
+        "available": True,
+        "expected_completed_results_date": expected_date,
+        "status": status,
+        "headline": "Results database is current" if status == "fresh" else "Results database is behind",
+        "detail": (
+            f"Latest completed slate expected: {expected_date}."
+            if status == "fresh"
+            else f"{', '.join(stale_sources)} lag the expected completed slate ({expected_date})."
+        ),
+        "raw_statcast_latest_date": raw_latest,
+        "game_batter_results_latest_date": results_latest,
+    }
 
 
 def filter_to_game_date(df: pd.DataFrame, game_date: str | None = None) -> pd.DataFrame:
@@ -3685,6 +3745,7 @@ def apply_pick_portfolio_controls(
         if next_team_game_count > max_per_team_game:
             row_copy["recommendation_tier"] = "Watchlist"
             row_copy["portfolio_warning"] = "Portfolio overflow"
+            row_copy["portfolio_stake_multiplier"] = WATCHLIST_STAKE_MULTIPLIER
             row_copy["portfolio_cap_reason"] = f"Portfolio cap: already {max_per_team_game} official picks from {matchup_label}"
             row_copy["watchlist_reason"] = f"Portfolio cap: 4th+ hitter from {matchup_label}"
             overflow_rows.append(row_copy)
@@ -3693,6 +3754,7 @@ def apply_pick_portfolio_controls(
         if next_game_count > max_per_game:
             row_copy["recommendation_tier"] = "Watchlist"
             row_copy["portfolio_warning"] = "Portfolio overflow"
+            row_copy["portfolio_stake_multiplier"] = WATCHLIST_STAKE_MULTIPLIER
             row_copy["portfolio_cap_reason"] = f"Portfolio cap: already {max_per_game} official picks in this game"
             row_copy["watchlist_reason"] = "Portfolio cap: 6th+ hitter from the same game"
             overflow_rows.append(row_copy)
@@ -5230,6 +5292,13 @@ def build_watchlist_rows(edge_df: pd.DataFrame, username: str, preferences: dict
         return []
 
     settings = read_bankroll_settings(username)
+    if "portfolio_stake_multiplier" in watch_df.columns:
+        existing_multiplier = pd.to_numeric(watch_df["portfolio_stake_multiplier"], errors="coerce")
+        watch_df["portfolio_stake_multiplier"] = existing_multiplier.fillna(WATCHLIST_STAKE_MULTIPLIER).clip(
+            upper=WATCHLIST_STAKE_MULTIPLIER
+        )
+    else:
+        watch_df["portfolio_stake_multiplier"] = WATCHLIST_STAKE_MULTIPLIER
     watch_df = add_bet_sizing(watch_df, settings)
 
     for column in ["game_date", "batter_id", "batter_name", "team", "opponent", "market", "line"]:
@@ -5678,6 +5747,18 @@ def build_pick_radar_bet_rows(
         return []
 
     radar_df = pd.DataFrame(radar_rows)
+    if "radar_status" not in radar_df.columns or "model_edge_pct" not in radar_df.columns:
+        return []
+    radar_df["model_edge_pct"] = pd.to_numeric(radar_df.get("model_edge_pct"), errors="coerce")
+    thresholds = strategy_thresholds(preferences)
+    radar_df = radar_df[
+        (radar_df["radar_status"].astype(str).str.lower() == "green light")
+        & (radar_df["model_edge_pct"] >= float(thresholds["min_edge_pct"]))
+    ].copy()
+    if len(radar_df) == 0:
+        return []
+
+    radar_df["portfolio_stake_multiplier"] = RADAR_STAKE_MULTIPLIER
     settings = read_bankroll_settings(username)
     radar_df = add_bet_sizing(radar_df, settings)
     radar_df["recommendation_tier"] = "Radar"
@@ -5738,6 +5819,7 @@ def build_pick_radar_bet_rows(
         "event_matchup_matches_prediction",
         *PICK_EVIDENCE_COLUMNS,
         "available_books_count",
+        "portfolio_stake_multiplier",
         "suggested_units",
         "suggested_stake_dollars",
         "watchlist_reason",
@@ -7042,6 +7124,7 @@ def file_status(request: Request = None):
     return {
         "files": statuses,
         "audits": dashboard_audit_summaries(),
+        "database_freshness": database_freshness_payload(),
     }
 
 

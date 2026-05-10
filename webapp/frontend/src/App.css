@@ -3691,6 +3691,65 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+.database-freshness-card {
+  align-items: center;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, #ffffff, #f8fafc);
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-bottom: 14px;
+  padding: 13px;
+  box-shadow: var(--shadow-subtle);
+}
+
+.database-freshness-card strong {
+  color: var(--text-strong);
+  display: block;
+  font-size: 0.98rem;
+  margin-top: 7px;
+}
+
+.database-freshness-card p {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  line-height: 1.4;
+  margin: 4px 0 0;
+}
+
+.database-freshness-card dl {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(92px, 1fr));
+  margin: 0;
+}
+
+.database-freshness-card dt {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.database-freshness-card dd {
+  color: var(--text-strong);
+  font-size: 0.86rem;
+  font-weight: 820;
+  margin: 3px 0 0;
+}
+
+@media (max-width: 720px) {
+  .database-freshness-card {
+    grid-template-columns: 1fr;
+  }
+
+  .database-freshness-card dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .automation-health-banner {
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr);
