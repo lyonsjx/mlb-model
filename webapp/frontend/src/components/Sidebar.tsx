@@ -1,6 +1,4 @@
-
-
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Activity,
   BookOpen,
@@ -24,6 +22,8 @@ export default function Sidebar({
   onPageChange: (page: PageKey) => void
 }) {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
+  const navRef = useRef<HTMLElement | null>(null)
+  const mobileOverflowId = 'sidebar-mobile-overflow'
   const navItems: Array<{ key: PageKey; label: string; mobileLabel?: string; icon: ReactNode; mobilePrimary?: boolean }> = [
     { key: 'overview', label: 'Overview', mobileLabel: 'Home', icon: <LayoutDashboard size={18} />, mobilePrimary: true },
     { key: 'performance', label: 'Performance', icon: <TrendingUp size={18} /> },
@@ -43,6 +43,29 @@ export default function Sidebar({
     setMobileMoreOpen(false)
   }
 
+  useEffect(() => {
+    if (!mobileMoreOpen) return undefined
+
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (navRef.current?.contains(event.target as Node)) return
+      setMobileMoreOpen(false)
+    }
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileMoreOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    document.addEventListener('keydown', closeOnEscape)
+
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [mobileMoreOpen])
+
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
@@ -54,7 +77,7 @@ export default function Sidebar({
         </div>
       </div>
 
-      <nav className="sidebar-nav">
+      <nav className="sidebar-nav" ref={navRef}>
         {navItems.map((item) => (
           <button
             key={item.key}
@@ -63,6 +86,7 @@ export default function Sidebar({
               item.mobilePrimary ? 'mobile-primary-nav' : 'mobile-secondary-nav',
               activePage === item.key ? 'active' : '',
             ].filter(Boolean).join(' ')}
+            aria-current={activePage === item.key ? 'page' : undefined}
             onClick={() => selectPage(item.key)}
             type="button"
           >
@@ -72,7 +96,10 @@ export default function Sidebar({
           </button>
         ))}
         <button
+          aria-controls={mobileOverflowId}
           aria-expanded={mobileMoreOpen}
+          aria-haspopup="menu"
+          aria-label={mobileMoreOpen ? 'Close more navigation options' : 'Open more navigation options'}
           className={`nav-item mobile-more-button ${mobileMoreOpen || secondaryActiveItem ? 'active' : ''}`}
           onClick={() => setMobileMoreOpen((current) => !current)}
           type="button"
@@ -81,11 +108,12 @@ export default function Sidebar({
           <span>More</span>
         </button>
         {mobileMoreOpen ? (
-          <div className="mobile-nav-overflow">
+          <div className="mobile-nav-overflow" id={mobileOverflowId}>
             {secondaryMobileItems.map((item) => (
               <button
                 className={`mobile-nav-overflow-item ${activePage === item.key ? 'active' : ''}`}
                 key={`mobile-${item.key}`}
+                aria-current={activePage === item.key ? 'page' : undefined}
                 onClick={() => selectPage(item.key)}
                 type="button"
               >

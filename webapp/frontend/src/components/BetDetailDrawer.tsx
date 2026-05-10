@@ -429,6 +429,19 @@ export default function BetDetailDrawer({
     }
   }, [bet])
 
+  useEffect(() => {
+    if (!bet) return undefined
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose()
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [bet, onClose])
+
   const modelBet = bet as Partial<PerformanceBetDetail> | null
   const enrichedModel = story?.model_context ?? modelBet
   const blendedProbability = enrichedModel?.blended_hit_probability_pct ?? enrichedModel?.calibrated_hit_probability_pct
@@ -479,7 +492,7 @@ export default function BetDetailDrawer({
               </p>
             </div>
           </div>
-          <button className="icon-button secondary-button" onClick={onClose} aria-label="Close bet details">
+          <button className="icon-button secondary-button" onClick={onClose} aria-label="Close bet details" type="button">
             <X size={18} />
           </button>
         </div>

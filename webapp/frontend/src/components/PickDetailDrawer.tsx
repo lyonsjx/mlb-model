@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { X } from 'lucide-react'
 import PlayerHeadshot from './PlayerHeadshot'
 import TeamBadge from './TeamBadge'
@@ -595,6 +596,19 @@ export default function PickDetailDrawer({
   leagueBenchmarks?: LeagueBenchmarksPayload | null
   recommendationRules?: RecommendationRulesPayload | null
 }) {
+  useEffect(() => {
+    if (!pick) return undefined
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose()
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [pick, onClose])
+
   if (!pick) {
     return null
   }
@@ -674,7 +688,7 @@ export default function PickDetailDrawer({
               ) : null}
             </div>
           </div>
-          <button className="icon-button secondary-button" onClick={onClose} aria-label="Close pick details">
+          <button className="icon-button secondary-button" onClick={onClose} aria-label="Close pick details" type="button">
             <X size={18} />
           </button>
         </div>

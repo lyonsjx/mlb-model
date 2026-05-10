@@ -2,6 +2,7 @@ import unittest
 
 import pandas as pd
 
+import webapp.backend.main as api
 from webapp.backend.main import (
     BET_LOG_COLUMNS,
     add_bet_sizing,
@@ -128,6 +129,169 @@ class StrategyModeTest(unittest.TestCase):
         self.assertEqual(watchlist_df["batter_name"].tolist(), ["Wait For Better Price"])
         self.assertEqual(radar_rows[0]["radar_status"], "Wait for price")
         self.assertEqual(radar_rows[0]["target_american_odds"], -200)
+
+    def test_watchlist_filters_stale_odds_rows(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": "1",
+                    "batter_name": "Stale Watchlist",
+                    "team": "BOS",
+                    "opponent": "NYY",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "model_edge_pct": 2.2,
+                    "blended_hit_probability_pct": 70.0,
+                    "sportsbook_implied_probability_pct": 68.8,
+                    "sportsbook": "betmgm",
+                    "american_odds": -220,
+                    "odds_quality_flag": "stale_pregame",
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": "1",
+                    "batter_name": "Stale Watchlist",
+                    "team": "BOS",
+                    "opponent": "NYY",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "model_edge_pct": 2.0,
+                    "blended_hit_probability_pct": 70.0,
+                    "sportsbook_implied_probability_pct": 67.0,
+                    "sportsbook": "fanduel",
+                    "american_odds": -205,
+                    "odds_quality_flag": "fresh_pregame",
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        watchlist_df = build_watchlist_candidate_df(source_df, {"strategy_mode": "balanced"})
+
+        self.assertEqual(watchlist_df["sportsbook"].tolist(), ["fanduel"])
+
+    def test_radar_filters_stale_odds_rows(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": "1",
+                    "batter_name": "Fresh Radar",
+                    "team": "BOS",
+                    "opponent": "NYY",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "model_edge_pct": 2.0,
+                    "blended_hit_probability_pct": 70.0,
+                    "sportsbook_implied_probability_pct": 67.0,
+                    "sportsbook": "fanduel",
+                    "american_odds": -205,
+                    "odds_quality_flag": "fresh_pregame",
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": "2",
+                    "batter_name": "Stale Only",
+                    "team": "ATL",
+                    "opponent": "PHI",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "model_edge_pct": 3.0,
+                    "blended_hit_probability_pct": 70.0,
+                    "sportsbook_implied_probability_pct": 66.0,
+                    "sportsbook": "betmgm",
+                    "american_odds": -200,
+                    "odds_quality_flag": "stale_pregame",
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        radar_rows = build_pick_radar_rows(source_df, {"strategy_mode": "balanced"})
+
+        self.assertEqual([row["batter_name"] for row in radar_rows], ["Fresh Radar"])
+
+    def test_recommendation_portfolio_dedupes_sportsbook_name_variants(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": "1",
+                    "batter_name": "Variant Book",
+                    "team": "SEA",
+                    "opponent": "LAA",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "DraftKings",
+                    "american_odds": -120,
+                    "model_edge_pct": 2.0,
+                    "blended_hit_probability_pct": 62.0,
+                    "sportsbook_implied_probability_pct": 55.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": "1",
+                    "batter_name": "Variant Book",
+                    "team": "SEA",
+                    "opponent": "LAA",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": " draftkings ",
+                    "american_odds": -118,
+                    "model_edge_pct": 1.8,
+                    "blended_hit_probability_pct": 62.0,
+                    "sportsbook_implied_probability_pct": 55.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": "1",
+                    "batter_name": "Variant Book",
+                    "team": "SEA",
+                    "opponent": "LAA",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "fanduel",
+                    "american_odds": -115,
+                    "model_edge_pct": 1.9,
+                    "blended_hit_probability_pct": 62.0,
+                    "sportsbook_implied_probability_pct": 55.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        official_df, _ = build_strategy_recommendation_portfolio(source_df, {"strategy_mode": "balanced"})
+
+        self.assertEqual(len(official_df), 1)
+        self.assertEqual(str(official_df.iloc[0]["sportsbook"]).strip().lower(), "draftkings")
+        self.assertEqual(int(official_df.iloc[0]["available_books_count"]), 2)
+        self.assertIn("fanduel -115 edge 1.9%", str(official_df.iloc[0]["other_books"]))
 
     def test_strategy_filter_applies_tuned_edge_and_probability_gates(self):
         source_df = pd.DataFrame(
@@ -403,6 +567,84 @@ class StrategyModeTest(unittest.TestCase):
         normalized_df = normalize_bet_log_df(bet_log_df)
 
         self.assertEqual(normalized_df.iloc[0]["strategy_mode"], "untracked")
+
+    def test_recommended_payload_does_not_promote_fallback_when_current_board_has_rows(self):
+        current_edge_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-09",
+                    "batter_id": "1",
+                    "batter_name": "Current Near Miss",
+                    "team": "SF",
+                    "opponent": "PIT",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "betmgm",
+                    "american_odds": -150,
+                    "model_edge_pct": 0.2,
+                    "blended_hit_probability_pct": 60.2,
+                    "sportsbook_implied_probability_pct": 60.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                }
+            ]
+        )
+        fallback_picks_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-09",
+                    "batter_id": "2",
+                    "batter_name": "Stale Fallback",
+                    "team": "DET",
+                    "opponent": "KC",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "betmgm",
+                    "american_odds": -175,
+                    "model_edge_pct": 2.0,
+                    "blended_hit_probability_pct": 65.0,
+                    "sportsbook_implied_probability_pct": 63.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                }
+            ]
+        )
+
+        patches = {
+            "current_username": lambda request=None: "test-user",
+            "read_bankroll_settings": lambda username: api.DEFAULT_BANKROLL_SETTINGS,
+            "read_dashboard_preferences": lambda username: {"strategy_mode": "balanced"},
+            "read_pick_states": lambda username: {},
+            "read_bet_log": lambda username: pd.DataFrame(columns=api.BET_LOG_COLUMNS),
+            "get_current_file_statuses": lambda username: {},
+            "read_edge_report_for_game_date": lambda: current_edge_df,
+            "enrich_pick_evidence_from_statcast": lambda df: df,
+            "read_csv": lambda path: fallback_picks_df
+            if path == api.LATEST_FILES["recommended_picks_csv"]
+            else pd.DataFrame(),
+            "build_watchlist_rows_with_fallback": lambda edge_df, username, preferences: [],
+            "build_pick_radar_rows": lambda edge_df, preferences: [],
+            "build_pick_radar_bet_rows": lambda edge_df, username, preferences, radar_rows: [],
+            "league_benchmarks_payload": lambda target_date=None: {},
+            "evidence_metadata_payload": lambda: {},
+        }
+        originals = {name: getattr(api, name) for name in patches}
+
+        try:
+            for name, replacement in patches.items():
+                setattr(api, name, replacement)
+
+            payload = api.build_recommended_picks_payload()
+        finally:
+            for name, original in originals.items():
+                setattr(api, name, original)
+
+        self.assertEqual(payload["rows"], [])
+        self.assertEqual(payload["board_explainer"]["status"], "blocked")
 
 
 if __name__ == "__main__":

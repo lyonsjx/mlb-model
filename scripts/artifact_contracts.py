@@ -6,6 +6,7 @@ from typing import Iterable
 
 import pandas as pd
 
+from backend.pick_evidence_columns import PICK_DRAWER_CONTEXT_COLUMNS, PICK_EVIDENCE_COLUMNS
 from backend.project_paths import REPORTS_PATH
 
 
@@ -78,6 +79,7 @@ ARTIFACT_CONTRACTS: tuple[ArtifactContract, ...] = (
             "opponent",
             "batting_order",
             "opposing_starting_pitcher_name",
+            *PICK_DRAWER_CONTEXT_COLUMNS,
             "sportsbook",
             "american_odds",
             "sportsbook_implied_probability_pct",
@@ -87,6 +89,7 @@ ARTIFACT_CONTRACTS: tuple[ArtifactContract, ...] = (
             "data_quality_flag",
             "odds_quality_flag",
             "available_books_count",
+            *PICK_EVIDENCE_COLUMNS,
         ),
         duplicate_key_columns=(
             "game_date",

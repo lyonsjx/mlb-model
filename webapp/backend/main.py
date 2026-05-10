@@ -64,6 +64,7 @@ from backend.db import engine
 from backend.evidence_metadata import evidence_metadata_payload
 from backend.league_benchmarks import league_benchmarks_payload
 from backend.model_artifacts import restore_lineup_bucket_model_artifact, restore_production_model_artifact
+from backend.pick_evidence_columns import PICK_EVIDENCE_COLUMNS
 from backend.recommendation_rules import (
     DEFAULT_DASHBOARD_PREFERENCES,
     LINEUP_SLOT_7_MIN_EDGE,
@@ -212,6 +213,7 @@ _evidence_enrichment_cache_lock = threading.Lock()
 
 STATIC_ARTIFACT_CACHE_TTL_SECONDS = 15
 BET_LOG_ENRICHMENT_CACHE_TTL_SECONDS = 15
+PIPELINE_STATUS_CACHE_TTL_SECONDS = 30
 MUTABLE_ARTIFACT_KEYS = {
     "bet_log_csv",
     "bankroll_settings_json",
@@ -226,6 +228,8 @@ _local_text_cache: dict[str, tuple[int, int, str]] = {}
 _local_file_cache_lock = threading.Lock()
 _bet_log_enrichment_cache: dict[str, tuple[float, pd.DataFrame]] = {}
 _bet_log_enrichment_cache_lock = threading.Lock()
+_pipeline_status_cache: tuple[float, dict[str, Any]] | None = None
+_pipeline_status_cache_lock = threading.Lock()
 
 ARTIFACT_KEYS_BY_PATH = {
     str(LATEST_FILES["recommended_picks_csv"]): "recommended_picks_csv",
@@ -2352,8 +2356,10 @@ def summarize_group_performance(df: pd.DataFrame, group_column: str) -> list[dic
     rows = []
     for group_value, group_df in df.groupby(group_column, dropna=False):
         settled_df = group_df[group_df["status"].astype(str) == "Settled"].copy()
+        pending_df = group_df[group_df["status"].astype(str) == "Pending"].copy()
         stake_total = float(settled_df["stake_dollars"].sum()) if "stake_dollars" in settled_df.columns else 0.0
         profit_loss = float(settled_df["profit_loss_dollars"].sum()) if "profit_loss_dollars" in settled_df.columns else 0.0
+        pending_exposure = float(pending_df["stake_dollars"].sum()) if "stake_dollars" in pending_df.columns else 0.0
         wins = int((settled_df["result"].astype(str) == "Win").sum()) if "result" in settled_df.columns else 0
         settled_count = int(len(settled_df))
         rows.append(
@@ -2361,11 +2367,13 @@ def summarize_group_performance(df: pd.DataFrame, group_column: str) -> list[dic
                 "group": clean_value(group_value),
                 "bets": int(len(group_df)),
                 "settled_bets": settled_count,
+                "pending_bets": int(len(pending_df)),
                 "wins": wins,
                 "win_rate_pct": wins / settled_count * 100 if settled_count else None,
                 "stake_dollars": stake_total,
                 "profit_loss_dollars": profit_loss,
                 "roi_pct": profit_loss / stake_total * 100 if stake_total else None,
+                "pending_exposure_dollars": pending_exposure,
             }
         )
 
@@ -2378,6 +2386,62 @@ def summarize_strategy_performance(df: pd.DataFrame) -> list[dict[str, Any]]:
 
     working_df = normalize_bet_log_df(df)
     return summarize_group_performance(working_df, "strategy_mode")
+
+
+def _clean_group_text(value: Any) -> str:
+    text_value = str(clean_value(value) or "").strip()
+    return "" if text_value.lower() == "nan" else text_value
+
+
+def _group_date(row: pd.Series | dict[str, Any]) -> str:
+    getter = row.get if isinstance(row, dict) else row.get
+    return normalize_date_string(getter("game_date")) or normalize_date_string(getter("bet_date")) or "unknown_date"
+
+
+def _group_team(row: pd.Series | dict[str, Any]) -> str:
+    getter = row.get if isinstance(row, dict) else row.get
+    return _clean_group_text(getter("team")).upper() or "UNKNOWN"
+
+
+def _group_opponent(row: pd.Series | dict[str, Any]) -> str:
+    getter = row.get if isinstance(row, dict) else row.get
+    return _clean_group_text(getter("opponent")).upper() or "UNKNOWN"
+
+
+def summarize_game_performance(df: pd.DataFrame) -> list[dict[str, Any]]:
+    if len(df) == 0:
+        return []
+
+    working_df = normalize_bet_log_df(df).copy()
+    working_df["_performance_game_group"] = working_df.apply(
+        lambda row: f"{_group_date(row)} | {' vs '.join(sorted({_group_team(row), _group_opponent(row)}))}",
+        axis=1,
+    )
+    return summarize_group_performance(working_df, "_performance_game_group")
+
+
+def summarize_team_game_performance(df: pd.DataFrame) -> list[dict[str, Any]]:
+    if len(df) == 0:
+        return []
+
+    working_df = normalize_bet_log_df(df).copy()
+    working_df["_performance_team_game_group"] = working_df.apply(
+        lambda row: f"{_group_date(row)} | {_group_team(row)} vs {_group_opponent(row)}",
+        axis=1,
+    )
+    return summarize_group_performance(working_df, "_performance_team_game_group")
+
+
+def summarize_strategy_team_performance(df: pd.DataFrame) -> list[dict[str, Any]]:
+    if len(df) == 0:
+        return []
+
+    working_df = normalize_bet_log_df(df).copy()
+    working_df["_performance_strategy_team_group"] = working_df.apply(
+        lambda row: f"{_clean_group_text(row.get('strategy_mode')).lower() or 'untracked'} | {_group_team(row)}",
+        axis=1,
+    )
+    return summarize_group_performance(working_df, "_performance_strategy_team_group")
 
 
 def american_odds_to_implied_probability_pct(value: Any) -> float | None:
@@ -2639,6 +2703,9 @@ def build_performance_payload(username: str) -> dict[str, Any]:
         "by_book": summarize_group_performance(bet_log_df, "sportsbook"),
         "by_team": summarize_group_performance(bet_log_df, "team"),
         "by_strategy": summarize_strategy_performance(bet_log_df),
+        "by_game": summarize_game_performance(bet_log_df),
+        "by_team_game": summarize_team_game_performance(bet_log_df),
+        "by_strategy_team": summarize_strategy_team_performance(bet_log_df),
         "clv_summary": summarize_clv_rows(clv_df),
         "clv_by_strategy": summarize_clv_group(clv_df, "strategy_mode"),
         "evaluation_history": dataframe_to_records(evaluation_history_df.tail(30)) if len(evaluation_history_df) else [],
@@ -3461,9 +3528,11 @@ def dedupe_strategy_pick_rows(candidate_df: pd.DataFrame) -> pd.DataFrame:
     best_rows = []
     for _, group in candidate_df.groupby(available_group_columns, dropna=False):
         if "sportsbook" in group.columns:
+            sorted_group = group.sort_values("model_edge_pct", ascending=False).copy()
+            sorted_group["_sportsbook_key"] = normalized_sportsbook_series(sorted_group)
             unique_book_group = (
-                group.sort_values("model_edge_pct", ascending=False)
-                .drop_duplicates(subset=["sportsbook"], keep="first")
+                sorted_group.drop_duplicates(subset=["_sportsbook_key"], keep="first")
+                .drop(columns=["_sportsbook_key"])
                 .copy()
             )
         else:
@@ -3676,117 +3745,6 @@ def ensure_pick_strategy_mode(picks_df: pd.DataFrame, preferences: dict[str, Any
             else strategy_thresholds(preferences)["strategy_mode"]
         )
     return working_df
-
-
-PICK_EVIDENCE_COLUMNS = [
-    "batter_season_batting_avg_before",
-    "batter_season_woba_before",
-    "batter_season_babip_before",
-    "batter_season_k_rate_before",
-    "batter_season_walk_rate_before",
-    "batter_last_7_games_hit_rate",
-    "batter_last_14_games_hit_rate",
-    "batter_last_7_games_k_rate",
-    "batter_last_7_games_walk_rate",
-    "batter_last_7_games_babip",
-    "batter_season_xba_before",
-    "batter_last_7_games_xba",
-    "batter_season_xslg_before",
-    "batter_last_7_games_xslg",
-    "batter_season_xwoba_before",
-    "batter_last_7_games_xwoba",
-    "batter_season_hard_hit_rate_before",
-    "batter_last_7_games_hard_hit_rate",
-    "batter_season_barrel_rate_before",
-    "batter_last_7_games_barrel_rate",
-    "batter_season_line_drive_rate_before",
-    "batter_last_7_games_line_drive_rate",
-    "batter_season_ground_ball_rate_before",
-    "batter_last_7_games_ground_ball_rate",
-    "batter_season_fly_ball_rate_before",
-    "batter_last_7_games_fly_ball_rate",
-    "batter_season_popup_rate_before",
-    "batter_last_7_games_popup_rate",
-    "batter_season_chase_rate_before",
-    "batter_last_7_games_chase_rate",
-    "batter_season_swing_rate_before",
-    "batter_last_7_games_swing_rate",
-    "batter_season_whiff_rate_before",
-    "batter_last_7_games_whiff_rate",
-    "batter_season_avg_exit_velocity_before",
-    "batter_last_7_games_avg_exit_velocity",
-    "batter_season_avg_launch_angle_before",
-    "batter_last_7_games_avg_launch_angle",
-    "opp_pitcher_season_k_rate_before",
-    "opp_pitcher_season_walk_rate_before",
-    "opp_pitcher_season_batting_avg_allowed_before",
-    "opp_pitcher_season_woba_allowed_before",
-    "opp_pitcher_season_xba_allowed_before",
-    "opp_pitcher_last_3_games_xba_allowed",
-    "opp_pitcher_season_xslg_allowed_before",
-    "opp_pitcher_last_3_games_xslg_allowed",
-    "opp_pitcher_season_xwoba_allowed_before",
-    "opp_pitcher_last_3_games_xwoba_allowed",
-    "opp_pitcher_season_hard_hit_rate_allowed_before",
-    "opp_pitcher_last_3_games_hard_hit_rate_allowed",
-    "opp_pitcher_season_barrel_rate_allowed_before",
-    "opp_pitcher_last_3_games_barrel_rate_allowed",
-    "opp_pitcher_season_line_drive_rate_allowed_before",
-    "opp_pitcher_last_3_games_line_drive_rate_allowed",
-    "opp_pitcher_season_ground_ball_rate_allowed_before",
-    "opp_pitcher_last_3_games_ground_ball_rate_allowed",
-    "opp_pitcher_season_fly_ball_rate_allowed_before",
-    "opp_pitcher_last_3_games_fly_ball_rate_allowed",
-    "opp_pitcher_season_popup_rate_allowed_before",
-    "opp_pitcher_last_3_games_popup_rate_allowed",
-    "opp_pitcher_season_chase_rate_allowed_before",
-    "opp_pitcher_last_3_games_chase_rate_allowed",
-    "opp_pitcher_season_swing_rate_allowed_before",
-    "opp_pitcher_last_3_games_swing_rate_allowed",
-    "opp_pitcher_season_whiff_rate_allowed_before",
-    "opp_pitcher_last_3_games_whiff_rate_allowed",
-    "opp_pitcher_season_avg_exit_velocity_allowed_before",
-    "opp_pitcher_last_3_games_avg_exit_velocity_allowed",
-    "opp_pitcher_season_avg_launch_angle_allowed_before",
-    "opp_pitcher_last_3_games_avg_launch_angle_allowed",
-    "batter_split_xba_before",
-    "batter_split_xslg_before",
-    "batter_split_xwoba_before",
-    "batter_split_hard_hit_rate_before",
-    "batter_split_barrel_rate_before",
-    "batter_split_line_drive_rate_before",
-    "batter_split_ground_ball_rate_before",
-    "batter_split_fly_ball_rate_before",
-    "batter_split_popup_rate_before",
-    "batter_split_avg_exit_velocity_before",
-    "batter_split_avg_launch_angle_before",
-    "pitcher_split_xba_allowed_before",
-    "pitcher_split_xslg_allowed_before",
-    "pitcher_split_xwoba_allowed_before",
-    "pitcher_split_hard_hit_rate_allowed_before",
-    "pitcher_split_barrel_rate_allowed_before",
-    "pitcher_split_line_drive_rate_allowed_before",
-    "pitcher_split_ground_ball_rate_allowed_before",
-    "pitcher_split_fly_ball_rate_allowed_before",
-    "pitcher_split_popup_rate_allowed_before",
-    "pitcher_split_avg_exit_velocity_allowed_before",
-    "pitcher_split_avg_launch_angle_allowed_before",
-    "expected_delta_batter_season_xba_minus_avg",
-    "expected_delta_batter_season_xslg_minus_slg",
-    "expected_delta_batter_season_xwoba_minus_woba",
-    "expected_delta_batter_split_xba_minus_avg",
-    "expected_delta_batter_split_xslg_minus_slg",
-    "expected_delta_batter_split_xwoba_minus_woba",
-    "expected_delta_pitcher_season_xba_allowed_minus_avg",
-    "expected_delta_pitcher_season_xslg_allowed_minus_slg",
-    "expected_delta_pitcher_season_xwoba_allowed_minus_woba",
-    "expected_delta_pitcher_split_xba_allowed_minus_avg",
-    "expected_delta_pitcher_split_xslg_allowed_minus_slg",
-    "expected_delta_pitcher_split_xwoba_allowed_minus_woba",
-    "expected_delta_batter_positive_regression_index",
-    "expected_delta_pitcher_contact_regression_index",
-    "expected_delta_matchup_regression_pressure",
-]
 
 
 def pick_evidence_payload(row: pd.Series) -> dict[str, Any]:
@@ -5492,6 +5450,13 @@ def bool_series_is_false(series: pd.Series) -> pd.Series:
     return series.astype(str).str.lower().isin(["false", "0", "nan", "none", ""])
 
 
+def normalized_sportsbook_series(df: pd.DataFrame) -> pd.Series:
+    if "sportsbook" not in df.columns:
+        return pd.Series([""] * len(df), index=df.index)
+    normalized = df["sportsbook"].astype(str).str.strip().str.lower()
+    return normalized.replace({"nan": "", "none": ""})
+
+
 def data_quality_label(value: Any) -> str | None:
     if pd.isna(value):
         return None
@@ -5551,6 +5516,11 @@ def build_pick_radar_rows(edge_df: pd.DataFrame, preferences: dict[str, Any] | N
     ]:
         if column in working_df.columns:
             working_df[column] = pd.to_numeric(working_df[column], errors="coerce")
+
+    if "odds_quality_flag" in working_df.columns:
+        working_df = working_df[trusted_odds_mask(working_df)].copy()
+        if len(working_df) == 0:
+            return []
 
     probability_column = preferred_probability_column(working_df)
     recommended_df = build_recommendation_candidate_df(working_df, preferences)
@@ -5614,7 +5584,10 @@ def build_pick_radar_rows(edge_df: pd.DataFrame, preferences: dict[str, Any] | N
             radar_reason = "Passes the current pick rules."
             status_priority = 0
 
-        book_count = int(sortable_group["sportsbook"].nunique()) if "sportsbook" in sortable_group.columns else 0
+        if "sportsbook" in sortable_group.columns:
+            book_count = int(normalized_sportsbook_series(sortable_group).nunique())
+        else:
+            book_count = 0
         best_book = clean_value(best_row.get("sportsbook"))
         best_odds = clean_value(best_row.get("american_odds"))
         worst_row = sortable_group.sort_values("_sort_implied", ascending=False).iloc[0]
@@ -5934,6 +5907,9 @@ def build_watchlist_candidate_df(edge_df: pd.DataFrame, preferences: dict[str, A
         watch_df = watch_df[
             watch_df["event_matchup_matches_prediction"].astype(str).str.lower().isin(["true", "1"])
         ].copy()
+
+    if "odds_quality_flag" in watch_df.columns:
+        watch_df = watch_df[trusted_odds_mask(watch_df)].copy()
 
     qualified_df = build_recommendation_candidate_df(watch_df, preferences)
     if len(qualified_df) > 0 and {"game_date", "batter_id", "sportsbook", "american_odds"}.issubset(watch_df.columns):
@@ -6763,7 +6739,7 @@ def build_recommended_picks_payload(request: Request = None):
     edge_df = read_edge_report_for_game_date()
     edge_df = enrich_pick_evidence_from_statcast(edge_df)
     picks_df, portfolio_overflow_df = build_strategy_recommendation_portfolio(edge_df, preferences)
-    if len(picks_df) == 0:
+    if len(picks_df) == 0 and len(edge_df) == 0:
         fallback_picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))
         if len(fallback_picks_df) > 0:
             picks_df, portfolio_overflow_df = build_strategy_recommendation_portfolio(fallback_picks_df, preferences)
@@ -7937,8 +7913,14 @@ def overview(request: Request = None):
     }
 
 
-@app.get("/api/pipeline/status")
-def pipeline_status():
+def clear_pipeline_status_cache() -> None:
+    global _pipeline_status_cache
+
+    with _pipeline_status_cache_lock:
+        _pipeline_status_cache = None
+
+
+def build_pipeline_status_payload() -> dict[str, Any]:
     result = subprocess.run(
         [str(PROJECT_VENV_PYTHON), "scripts/check_daily_pipeline_status.py"],
         cwd=PROJECT_ROOT,
@@ -7950,7 +7932,31 @@ def pipeline_status():
         "healthy": result.returncode == 0 and "Status: healthy" in result.stdout,
         "stdout": result.stdout,
         "stderr": result.stderr,
+        "checked_at_utc": format_utc_datetime(datetime.now(timezone.utc)),
     }
+
+
+def get_pipeline_status_payload(force: bool = False) -> dict[str, Any]:
+    global _pipeline_status_cache
+
+    now = time.monotonic()
+    with _pipeline_status_cache_lock:
+        if (
+            not force
+            and _pipeline_status_cache is not None
+            and now - _pipeline_status_cache[0] <= PIPELINE_STATUS_CACHE_TTL_SECONDS
+        ):
+            return _pipeline_status_cache[1].copy()
+
+    payload = build_pipeline_status_payload()
+    with _pipeline_status_cache_lock:
+        _pipeline_status_cache = (now, payload.copy())
+    return payload
+
+
+@app.get("/api/pipeline/status")
+def pipeline_status(force: bool = False):
+    return get_pipeline_status_payload(force=force)
 
 
 if (FRONTEND_DIST_PATH / "assets").exists():

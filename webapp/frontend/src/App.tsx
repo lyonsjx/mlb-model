@@ -7,6 +7,7 @@ import AlertsPanel from './components/AlertsPanel'
 import AutomationStatusPanel from './components/AutomationStatusPanel'
 import LineupWatchPanel from './components/LineupWatchPanel'
 import LoginPage from './components/LoginPage'
+import ToastStack from './components/ToastStack'
 import { apiFetch } from './lib/api'
 import { formatDateTime } from './lib/formatters'
 import type {
@@ -54,6 +55,44 @@ function PageLoadingFallback() {
       <span className="chart-empty">Loading page...</span>
     </section>
   )
+}
+
+type LoadResult<T> = {
+  data?: T
+  error?: string
+}
+
+async function loadJson<T>(path: string, label: string): Promise<LoadResult<T>> {
+  try {
+    const response = await apiFetch(path)
+    if (!response.ok) {
+      return { error: `${label} API failed with ${response.status}` }
+    }
+
+    return { data: (await response.json()) as T }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'Unknown error'
+    return { error: `${label} API failed: ${detail}` }
+  }
+}
+
+function summarizeLoadFailures(errors: string[]) {
+  if (errors.length === 0) return null
+  if (errors.length === 1) return errors[0]
+
+  return `${errors.length} dashboard panels did not refresh. Latest: ${errors[0]}`
+}
+
+type BetLogPayload = {
+  rows?: BetLogRow[]
+}
+
+type PipelineJobsPayload = {
+  jobs?: PipelineJob[]
+}
+
+type PlayerOptionsPayload = {
+  rows?: PlayerOption[]
 }
 
 function pickRowIdentity(pick: PickRow) {
@@ -218,6 +257,7 @@ function App() {
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
   const [activePage, setActivePage] = useState<PageKey>('overview')
   const [isRunningPipeline, setIsRunningPipeline] = useState(false)
   const [runningPipelineEndpoint, setRunningPipelineEndpoint] = useState<string | null>(null)
@@ -236,6 +276,8 @@ function App() {
   })
   const dashboardLoadInFlightRef = useRef(false)
   const recommendedLoadInFlightRef = useRef(false)
+  const performanceLoadInFlightRef = useRef(false)
+  const playerOptionsLoadInFlightRef = useRef(false)
 
   async function loadAuthStatus() {
     const response = await apiFetch('/api/auth/status')
@@ -290,18 +332,58 @@ function App() {
     }
   }
 
+  async function loadPerformancePayload(showToast = true) {
+    if (performanceLoadInFlightRef.current) return
+    performanceLoadInFlightRef.current = true
+
+    try {
+      const result = await loadJson<PerformancePayload>('/api/performance', 'Performance')
+      if (result.data) {
+        setPerformance(result.data)
+      } else if (showToast && result.error) {
+        setRefreshError(result.error)
+      }
+    } finally {
+      performanceLoadInFlightRef.current = false
+    }
+  }
+
+  async function loadPlayerOptions(showToast = true) {
+    if (playerOptionsLoadInFlightRef.current) return
+    playerOptionsLoadInFlightRef.current = true
+
+    try {
+      const result = await loadJson<PlayerOptionsPayload>('/api/player-options', 'Player options')
+      if (result.data) {
+        setPlayerOptions(result.data.rows ?? [])
+      } else if (showToast && result.error) {
+        setRefreshError(result.error)
+      }
+    } finally {
+      playerOptionsLoadInFlightRef.current = false
+    }
+  }
+
   async function loadDashboard(options: { showFullScreen?: boolean; preservePicksOnEmpty?: boolean } = {}) {
     if (dashboardLoadInFlightRef.current) return
     dashboardLoadInFlightRef.current = true
 
-    const showFullScreen = options.showFullScreen ?? !overview
+    const hasExistingOverview = Boolean(overview)
+    const showFullScreen = (options.showFullScreen ?? !hasExistingOverview) && !hasExistingOverview
     const preservePicksOnEmpty = options.preservePicksOnEmpty ?? false
+    const activePageForLoad = refreshGuardRef.current.activePage
+    const shouldLoadPerformance = ['performance', 'bankroll', 'bet-tracking'].includes(activePageForLoad)
+    const shouldLoadPlayerOptions = activePageForLoad === 'bet-tracking'
+
     if (showFullScreen) {
       setIsLoading(true)
     } else {
       setIsRefreshing(true)
     }
-    setError(null)
+    if (showFullScreen) {
+      setError(null)
+    }
+    setRefreshError(null)
 
     try {
       const authPayload = await loadAuthStatus()
@@ -311,122 +393,107 @@ function App() {
       }
 
       const [
-        overviewResponse,
-        statusResponse,
-        betLogResponse,
-        lineupCoverageResponse,
-        lineupWatchResponse,
-        alertsResponse,
-        automationStatusResponse,
-        deploymentResponse,
-        pipelineJobsResponse,
-        fileStatusResponse,
-        performanceResponse,
-        preferencesResponse,
-        playerOptionsResponse,
+        overviewResult,
+        statusResult,
+        betLogResult,
+        lineupCoverageResult,
+        lineupWatchResult,
+        alertsResult,
+        automationStatusResult,
+        deploymentResult,
+        pipelineJobsResult,
+        fileStatusResult,
+        preferencesResult,
+        performanceResult,
+        playerOptionsResult,
       ] = await Promise.all([
-        apiFetch('/api/overview'),
-        apiFetch('/api/pipeline/status'),
-        apiFetch('/api/bet-log'),
-        apiFetch('/api/lineup-coverage'),
-        apiFetch('/api/lineup-watch'),
-        apiFetch('/api/alerts'),
-        apiFetch('/api/automation/status'),
-        apiFetch('/api/deployment'),
-        apiFetch('/api/pipeline/jobs'),
-        apiFetch('/api/file-status'),
-        apiFetch('/api/performance'),
-        apiFetch('/api/preferences'),
-        apiFetch('/api/player-options'),
+        loadJson<OverviewPayload>('/api/overview', 'Overview'),
+        loadJson<PipelineStatus>('/api/pipeline/status', 'Pipeline status'),
+        loadJson<BetLogPayload>('/api/bet-log', 'Bet log'),
+        loadJson<LineupCoveragePayload>('/api/lineup-coverage', 'Lineup coverage'),
+        loadJson<LineupWatchPayload>('/api/lineup-watch', 'Lineup watch'),
+        loadJson<AlertsPayload>('/api/alerts', 'Alerts'),
+        loadJson<AutomationStatusPayload>('/api/automation/status', 'Automation status'),
+        loadJson<DeploymentPayload>('/api/deployment', 'Deployment'),
+        loadJson<PipelineJobsPayload>('/api/pipeline/jobs', 'Pipeline jobs'),
+        loadJson<FileStatusPayload>('/api/file-status', 'File status'),
+        loadJson<PreferencesPayload>('/api/preferences', 'Preferences'),
+        shouldLoadPerformance
+          ? loadJson<PerformancePayload>('/api/performance', 'Performance')
+          : Promise.resolve({} as LoadResult<PerformancePayload>),
+        shouldLoadPlayerOptions
+          ? loadJson<PlayerOptionsPayload>('/api/player-options', 'Player options')
+          : Promise.resolve({} as LoadResult<PlayerOptionsPayload>),
       ])
 
-      if (!overviewResponse.ok) {
-        throw new Error(`Overview API failed with ${overviewResponse.status}`)
+      const loadFailures = [
+        statusResult.error,
+        betLogResult.error,
+        lineupCoverageResult.error,
+        lineupWatchResult.error,
+        alertsResult.error,
+        automationStatusResult.error,
+        deploymentResult.error,
+        pipelineJobsResult.error,
+        fileStatusResult.error,
+        preferencesResult.error,
+        shouldLoadPerformance ? performanceResult.error : null,
+        shouldLoadPlayerOptions ? playerOptionsResult.error : null,
+      ].filter((failure): failure is string => Boolean(failure))
+
+      if (overviewResult.data) {
+        setOverview(overviewResult.data)
+      } else if (!hasExistingOverview) {
+        throw new Error(overviewResult.error ?? 'Overview API failed')
+      } else if (overviewResult.error) {
+        loadFailures.unshift(overviewResult.error)
       }
 
-      if (!statusResponse.ok) {
-        throw new Error(`Pipeline status API failed with ${statusResponse.status}`)
+      if (statusResult.data) {
+        setPipelineStatus(statusResult.data)
       }
 
-      if (!betLogResponse.ok) {
-        throw new Error(`Bet log API failed with ${betLogResponse.status}`)
+      if (betLogResult.data) {
+        setBetRows(betLogResult.data.rows ?? [])
       }
 
-      if (!lineupCoverageResponse.ok) {
-        throw new Error(`Lineup coverage API failed with ${lineupCoverageResponse.status}`)
+      if (lineupCoverageResult.data) {
+        const lineupCoveragePayload = lineupCoverageResult.data
+        const currentCoverageScore = lineupCoverageCompleteness(lineupCoverage)
+        const incomingCoverageScore = lineupCoverageCompleteness(lineupCoveragePayload)
+        const preserveCurrentCoverage =
+          Boolean(lineupCoverage?.rows?.length) &&
+          hasCoverageRowsForDate(lineupCoverage, currentDashboardDate()) &&
+          (
+            !lineupCoveragePayload.rows?.length ||
+            incomingCoverageScore < currentCoverageScore
+          )
+        if (!preserveCurrentCoverage) {
+          setLineupCoverage(lineupCoveragePayload)
+        }
       }
 
-      if (!lineupWatchResponse.ok) {
-        throw new Error(`Lineup watch API failed with ${lineupWatchResponse.status}`)
-      }
+      if (lineupWatchResult.data) setLineupWatch(lineupWatchResult.data)
+      if (alertsResult.data) setAlertsPayload(alertsResult.data)
+      if (automationStatusResult.data) setAutomationStatus(automationStatusResult.data)
+      if (deploymentResult.data) setDeployment(deploymentResult.data)
+      if (pipelineJobsResult.data) setPipelineJobs(pipelineJobsResult.data.jobs ?? [])
+      if (fileStatusResult.data) setFileStatus(fileStatusResult.data)
+      if (preferencesResult.data) setPreferences(preferencesResult.data)
+      if (performanceResult.data) setPerformance(performanceResult.data)
+      if (playerOptionsResult.data) setPlayerOptions(playerOptionsResult.data.rows ?? [])
 
-      if (!alertsResponse.ok) {
-        throw new Error(`Alerts API failed with ${alertsResponse.status}`)
-      }
-
-      if (!automationStatusResponse.ok) {
-        throw new Error(`Automation status API failed with ${automationStatusResponse.status}`)
-      }
-
-      if (!deploymentResponse.ok) {
-        throw new Error(`Deployment API failed with ${deploymentResponse.status}`)
-      }
-
-      if (!pipelineJobsResponse.ok) {
-        throw new Error(`Pipeline jobs API failed with ${pipelineJobsResponse.status}`)
-      }
-
-      if (!fileStatusResponse.ok) {
-        throw new Error(`File status API failed with ${fileStatusResponse.status}`)
-      }
-
-      if (!performanceResponse.ok) {
-        throw new Error(`Performance API failed with ${performanceResponse.status}`)
-      }
-
-      if (!preferencesResponse.ok) {
-        throw new Error(`Preferences API failed with ${preferencesResponse.status}`)
-      }
-
-      if (!playerOptionsResponse.ok) {
-        throw new Error(`Player options API failed with ${playerOptionsResponse.status}`)
-      }
-
-      setOverview(await overviewResponse.json())
-      setPipelineStatus(await statusResponse.json())
-
-      const betLogPayload = await betLogResponse.json()
-      setBetRows(betLogPayload.rows ?? [])
-
-      const lineupCoveragePayload = (await lineupCoverageResponse.json()) as LineupCoveragePayload
-      const currentCoverageScore = lineupCoverageCompleteness(lineupCoverage)
-      const incomingCoverageScore = lineupCoverageCompleteness(lineupCoveragePayload)
-      const preserveCurrentCoverage =
-        Boolean(lineupCoverage?.rows?.length) &&
-        hasCoverageRowsForDate(lineupCoverage, currentDashboardDate()) &&
-        (
-          !lineupCoveragePayload.rows?.length ||
-          incomingCoverageScore < currentCoverageScore
-        )
-      if (!preserveCurrentCoverage) {
-        setLineupCoverage(lineupCoveragePayload)
-      }
-
-      setLineupWatch(await lineupWatchResponse.json())
-      setAlertsPayload(await alertsResponse.json())
-      setAutomationStatus(await automationStatusResponse.json())
-      setDeployment(await deploymentResponse.json())
-      setPipelineJobs((await pipelineJobsResponse.json()).jobs ?? [])
-
-      const fileStatusPayload = await fileStatusResponse.json()
-      setFileStatus(fileStatusPayload)
-      setPerformance(await performanceResponse.json())
-      setPreferences(await preferencesResponse.json())
-      setPlayerOptions((await playerOptionsResponse.json()).rows ?? [])
+      setRefreshError(summarizeLoadFailures(loadFailures))
 
       void loadRecommendedPicks({ preservePicksOnEmpty })
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Unknown error')
+      const message = loadError instanceof Error ? loadError.message : 'Unknown error'
+      if (showFullScreen || !hasExistingOverview) {
+        setError(message)
+      } else {
+        console.error(message)
+        setRefreshError(message)
+      }
     } finally {
       if (showFullScreen) {
         setIsLoading(false)
@@ -508,6 +575,20 @@ function App() {
     loadDashboard({ showFullScreen: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    const authReady = !authStatus?.auth_required || authStatus.authenticated
+    if (!authReady || !overview) return
+
+    if (['performance', 'bankroll', 'bet-tracking'].includes(activePage)) {
+      void loadPerformancePayload()
+    }
+
+    if (activePage === 'bet-tracking') {
+      void loadPlayerOptions()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePage, authStatus?.auth_required, authStatus?.authenticated, Boolean(overview)])
 
   useEffect(() => {
     refreshGuardRef.current = {
@@ -629,6 +710,11 @@ function App() {
           title={pageHeader.title}
           description={pageHeader.description}
           onLogout={authStatus?.auth_required ? logout : undefined}
+        />
+
+        <ToastStack
+          toast={refreshError ? { message: refreshError, tone: 'danger' } : null}
+          onDismiss={() => setRefreshError(null)}
         />
 
         <Suspense fallback={<PageLoadingFallback />}>

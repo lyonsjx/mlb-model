@@ -1119,6 +1119,11 @@ export default function BetTrackingPage({
                 key={mode}
                 className={smartSlipMode === mode ? 'segmented-button is-active' : 'segmented-button'}
                 onClick={() => setSmartSlipMode(mode)}
+                role="tab"
+                aria-controls="smart-slip-panel"
+                aria-selected={smartSlipMode === mode}
+                id={`smart-slip-tab-${mode}`}
+                tabIndex={smartSlipMode === mode ? 0 : -1}
                 type="button"
               >
                 {strategyLabel(mode)}
@@ -1145,19 +1150,21 @@ export default function BetTrackingPage({
           </div>
         </div>
 
-        {smartSlipCandidates.length ? (
-          <div className="smart-slip-picks">
-            {smartSlipCandidates.map((pick) => (
-              <button className="smart-slip-pick" key={pickKey(pick)} onClick={() => setSelectedPick(pick)} type="button">
-                <PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} />
-                <span>{pick.sportsbook ?? 'Book TBD'} {formatOdds(pick.american_odds)}</span>
-                <strong>{formatPercent(pick.model_edge_pct)}</strong>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="muted">No unlogged picks currently fit this slip setting.</p>
-        )}
+        <div id="smart-slip-panel" role="tabpanel" aria-labelledby={`smart-slip-tab-${smartSlipMode}`}>
+          {smartSlipCandidates.length ? (
+            <div className="smart-slip-picks">
+              {smartSlipCandidates.map((pick) => (
+                <button className="smart-slip-pick" key={pickKey(pick)} onClick={() => setSelectedPick(pick)} type="button">
+                  <PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} />
+                  <span>{pick.sportsbook ?? 'Book TBD'} {formatOdds(pick.american_odds)}</span>
+                  <strong>{formatPercent(pick.model_edge_pct)}</strong>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="muted">No unlogged picks currently fit this slip setting.</p>
+          )}
+        </div>
       </section>
 
       <section className="panel">

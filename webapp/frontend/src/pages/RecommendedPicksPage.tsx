@@ -114,6 +114,21 @@ function pickReason(pick: PickRow) {
   return pick.price_target ?? pick.watchlist_reason ?? pick.radar_reason ?? 'Worth tracking before logging a bet.'
 }
 
+function tierRationale(pick: PickRow) {
+  const tier = tierLabel(pick).toLowerCase()
+  if (tier.includes('recommended')) {
+    return 'Recommended: passed the current edge, probability, lineup, and price gates.'
+  }
+
+  if (tier.includes('watchlist')) {
+    return `Watchlist: ${pick.watchlist_reason ?? 'close to qualifying but missing at least one gate.'}`
+  }
+
+  const radarBits = [pick.radar_reason, pick.price_target].filter(Boolean)
+  if (radarBits.length) return `Radar: ${radarBits.join(' ')}`
+  return 'Radar: track this row until price or context improves.'
+}
+
 function portfolioLabel(pick: PickRow) {
   const teamPick = Number(pick.portfolio_team_game_pick_number)
   const gamePick = Number(pick.portfolio_game_pick_number)
@@ -357,13 +372,13 @@ export default function RecommendedPicksPage({
 
   const recommendedEmptyBody = picks.length
     ? 'The current filters are hiding the official plays. Reset filters or loosen the edge and probability settings.'
-    : "No official plays are on the board right now. That usually means lineups, matched odds, price, or model gates are not all lined up yet."
+    : 'No official plays are on the board right now. Recommended rows only show when every edge, probability, lineup, and price gate passes together.'
   const watchlistEmptyBody = displayWatchlistPicks.length
     ? 'The current filters are hiding watchlist rows. Reset filters to review candidates that need manual review.'
-    : 'No watchlist candidates are available in the latest board.'
+    : 'No watchlist candidates are available. Watchlist only holds near-miss rows that failed one key gate.'
   const radarEmptyBody = displayRadarBetPicks.length
     ? 'The current filters are hiding radar rows. Reset filters to review price targets and near-misses.'
-    : 'Radar fills when the model has playable-looking rows that need a better price or one more data check.'
+    : 'No radar rows are tracked. Radar fills when a row needs a better price or one additional validation check.'
   const topRadarRows = pickRadarRows.slice(0, 8)
   const allFilteredPicks = [...filteredPicks, ...filteredWatchlist, ...filteredRadarBets]
     .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
@@ -537,7 +552,10 @@ export default function RecommendedPicksPage({
                 key={key}
                 onClick={() => setActivePickTab(key as typeof activePickTab)}
                 role="tab"
+                aria-controls="pick-tier-panel"
                 aria-selected={activePickTab === key}
+                id={`pick-tier-tab-${key}`}
+                tabIndex={activePickTab === key ? 0 : -1}
                 type="button"
               >
                 {label}
@@ -546,59 +564,60 @@ export default function RecommendedPicksPage({
             ))}
           </div>
 
-          <div className="pick-board-filter-bar">
-            <label>
-              <span>Team</span>
-              <select value={selectedTeam} onChange={(event) => setSelectedTeam(event.target.value)}>
-                <option value="All">All teams</option>
-                {teamOptions.map((team) => (
-                  <option key={team} value={team}>
-                    {team}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Book</span>
-              <select value={selectedSportsbook} onChange={(event) => setSelectedSportsbook(event.target.value)}>
-                <option value="All">All books</option>
-                {sportsbookOptions.map((sportsbook) => (
-                  <option key={sportsbook} value={sportsbook}>
-                    {sportsbook}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Edge {minEdge.toFixed(1)}%+</span>
-              <input
-                type="range"
-                min="0"
-                max="20"
-                step="0.5"
-                value={minEdge}
-                onChange={(event) => setMinEdge(Number(event.target.value))}
-              />
-            </label>
-            <label>
-              <span>Probability {minProbability.toFixed(0)}%+</span>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                step="1"
-                value={minProbability}
-                onChange={(event) => setMinProbability(Number(event.target.value))}
-              />
-            </label>
-          </div>
+          <div id="pick-tier-panel" role="tabpanel" aria-labelledby={`pick-tier-tab-${activePickTab}`}>
+            <div className="pick-board-filter-bar">
+              <label>
+                <span>Team</span>
+                <select value={selectedTeam} onChange={(event) => setSelectedTeam(event.target.value)}>
+                  <option value="All">All teams</option>
+                  {teamOptions.map((team) => (
+                    <option key={team} value={team}>
+                      {team}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Book</span>
+                <select value={selectedSportsbook} onChange={(event) => setSelectedSportsbook(event.target.value)}>
+                  <option value="All">All books</option>
+                  {sportsbookOptions.map((sportsbook) => (
+                    <option key={sportsbook} value={sportsbook}>
+                      {sportsbook}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Edge {minEdge.toFixed(1)}%+</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="20"
+                  step="0.5"
+                  value={minEdge}
+                  onChange={(event) => setMinEdge(Number(event.target.value))}
+                />
+              </label>
+              <label>
+                <span>Probability {minProbability.toFixed(0)}%+</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={minProbability}
+                  onChange={(event) => setMinProbability(Number(event.target.value))}
+                />
+              </label>
+            </div>
 
-          <NoPicksExplainer
-            explainer={boardExplainer}
-            onNavigate={onNavigate}
-            onRefresh={onRefresh}
-            visible={shouldShowBoardExplainer}
-          />
+            <NoPicksExplainer
+              explainer={boardExplainer}
+              onNavigate={onNavigate}
+              onRefresh={onRefresh}
+              visible={shouldShowBoardExplainer}
+            />
 
           {boardRows.length ? (
             <div className="pick-board-list">
@@ -626,6 +645,7 @@ export default function RecommendedPicksPage({
                           {pick.batting_order ? <span>Batting {pick.batting_order}</span> : null}
                         </div>
                         <p>{pickReason(pick)}</p>
+                        <p className="muted-copy">{tierRationale(pick)}</p>
                         {portfolioContext ? (
                           <div className="pick-board-context-chips">
                             <span>{portfolioContext}</span>
@@ -716,44 +736,47 @@ export default function RecommendedPicksPage({
 
           {statusMessage ? <p className="action-message">{statusMessage}</p> : null}
 
-          {showRawTable ? (
-            <div className="table-card raw-table-card recommended-advanced-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Batter</th>
-                    <th>Tier</th>
-                    <th>Team</th>
-                    <th>Opponent</th>
-                    <th>Book</th>
-                    <th>Odds</th>
-                    <th>Blended</th>
-                    <th>Model</th>
-                    <th>Implied</th>
-                    <th>Blend Edge</th>
-                    <th>Stake</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {allFilteredPicks.map((pick, index) => (
-                    <tr key={`${pick.batter_name}-raw-${index}`}>
-                      <td data-label="Batter"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
-                      <td data-label="Tier">{tierLabel(pick)}</td>
-                      <td data-label="Team"><TeamBadge team={pick.team} /></td>
-                      <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
-                      <td data-label="Book">{pick.sportsbook ?? 'Unknown book'}</td>
-                      <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
-                      <td data-label="Blended">{formatPercent(pickProbability(pick))}</td>
-                      <td data-label="Model">{formatPercent(pick.calibrated_hit_probability_pct)}</td>
-                      <td data-label="Implied">{formatPercent(pick.sportsbook_implied_probability_pct)}</td>
-                      <td data-label="Blend Edge">{formatPercent(pick.model_edge_pct)}</td>
-                      <td data-label="Stake">{formatCurrency(pick.suggested_stake_dollars)}</td>
+            {showRawTable ? (
+              <div className="table-card raw-table-card recommended-advanced-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Batter</th>
+                      <th>Tier</th>
+                      <th>Team</th>
+                      <th>Opponent</th>
+                      <th>Book</th>
+                      <th>Odds</th>
+                      <th>Blended</th>
+                      <th>Model</th>
+                      <th>Implied</th>
+                      <th>Blend Edge</th>
+                      <th>Why this tier</th>
+                      <th>Stake</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
+                  </thead>
+                  <tbody>
+                    {allFilteredPicks.map((pick, index) => (
+                      <tr key={`${pick.batter_name}-raw-${index}`}>
+                        <td data-label="Batter"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
+                        <td data-label="Tier">{tierLabel(pick)}</td>
+                        <td data-label="Team"><TeamBadge team={pick.team} /></td>
+                        <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
+                        <td data-label="Book">{pick.sportsbook ?? 'Unknown book'}</td>
+                        <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
+                        <td data-label="Blended">{formatPercent(pickProbability(pick))}</td>
+                        <td data-label="Model">{formatPercent(pick.calibrated_hit_probability_pct)}</td>
+                        <td data-label="Implied">{formatPercent(pick.sportsbook_implied_probability_pct)}</td>
+                        <td data-label="Blend Edge">{formatPercent(pick.model_edge_pct)}</td>
+                        <td data-label="Why this tier">{tierRationale(pick)}</td>
+                        <td data-label="Stake">{formatCurrency(pick.suggested_stake_dollars)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </div>
         </div>
 
       </section>

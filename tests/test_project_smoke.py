@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from scripts import add_odds_to_batter_hit_predictions, predict_batter_hit_probs
+from scripts import add_odds_to_batter_hit_predictions, create_recommended_batter_hit_picks, predict_batter_hit_probs
 from scripts import sync_dashboard_artifacts
 from webapp.backend import main as api
 
@@ -61,6 +61,7 @@ class ProjectSmokeTest(unittest.TestCase):
 
         self.assertTrue(required_columns.issubset(set(predict_batter_hit_probs.REPORT_COLUMNS)))
         self.assertTrue(required_columns.issubset(set(add_odds_to_batter_hit_predictions.OUTPUT_COLUMNS)))
+        self.assertTrue(required_columns.issubset(set(create_recommended_batter_hit_picks.PICK_COLUMNS)))
 
     def test_read_csv_handles_empty_local_files(self):
         with TemporaryDirectory() as temp_dir:
@@ -105,6 +106,35 @@ class ProjectSmokeTest(unittest.TestCase):
                 api.read_artifact_text = original_read_artifact_text
                 api.ARTIFACT_KEYS_BY_PATH.pop(str(artifact_path), None)
                 api.invalidate_artifact_cache(artifact_key)
+
+    def test_pipeline_status_reuses_recent_subprocess_result(self):
+        original_run = api.subprocess.run
+        calls = []
+
+        class Result:
+            returncode = 0
+            stdout = "Status: healthy\n"
+            stderr = ""
+
+        def fake_run(*args, **kwargs):
+            calls.append((args, kwargs))
+            return Result()
+
+        try:
+            api.clear_pipeline_status_cache()
+            api.subprocess.run = fake_run
+
+            first_payload = api.get_pipeline_status_payload()
+            second_payload = api.get_pipeline_status_payload()
+            forced_payload = api.get_pipeline_status_payload(force=True)
+
+            self.assertTrue(first_payload["healthy"])
+            self.assertTrue(second_payload["healthy"])
+            self.assertTrue(forced_payload["healthy"])
+            self.assertEqual(len(calls), 2)
+        finally:
+            api.subprocess.run = original_run
+            api.clear_pipeline_status_cache()
 
     def test_normalize_date_string_preserves_iso_dates_and_datetimes(self):
         self.assertEqual(api.normalize_date_string("2026-05-09"), "2026-05-09")

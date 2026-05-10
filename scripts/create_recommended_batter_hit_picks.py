@@ -13,6 +13,7 @@ from backend.project_paths import (
     PROJECT_ROOT,
     REPORTS_PATH,
 )
+from backend.pick_evidence_columns import PICK_DRAWER_CONTEXT_COLUMNS, PICK_EVIDENCE_COLUMNS
 from backend.recommendation_rules import (
     LINEUP_SLOT_7_MIN_EDGE,
     LINEUP_SLOT_7_MIN_PROBABILITY,
@@ -42,6 +43,7 @@ PICK_COLUMNS = [
     "opponent",
     "batting_order",
     "opposing_starting_pitcher_name",
+    *PICK_DRAWER_CONTEXT_COLUMNS,
     "sportsbook",
     "american_odds",
     "sportsbook_implied_probability_pct",
@@ -75,6 +77,7 @@ PICK_COLUMNS = [
     "portfolio_warning",
     "portfolio_stake_multiplier",
     "portfolio_cap_reason",
+    *PICK_EVIDENCE_COLUMNS,
 ]
 
 
@@ -135,15 +138,26 @@ def count_csv_rows(path):
         return None
 
 
-def copy_latest_recommended_reports(source_csv_path, source_md_path, latest_csv_path, latest_md_path):
+def copy_latest_recommended_reports(
+    source_csv_path,
+    source_md_path,
+    latest_csv_path,
+    latest_md_path,
+    source_matched_rows=None,
+):
     """
     Promotes recommended picks to latest without wiping a non-empty latest slate
-    when a later partial odds refresh produces zero qualifying rows.
+    when a later empty odds/model board produces zero qualifying rows.
     """
     source_rows = count_csv_rows(source_csv_path)
     latest_rows = count_csv_rows(latest_csv_path)
 
     if source_rows and source_rows > 0:
+        copy_latest_report(source_csv_path, latest_csv_path)
+        copy_latest_report(source_md_path, latest_md_path)
+        return
+
+    if source_matched_rows and source_matched_rows > 0:
         copy_latest_report(source_csv_path, latest_csv_path)
         copy_latest_report(source_md_path, latest_md_path)
         return
@@ -175,6 +189,13 @@ def build_other_books(group, best_index):
     return "; ".join(parts)
 
 
+def normalized_sportsbook_series(df):
+    if "sportsbook" not in df.columns:
+        return pd.Series([""] * len(df), index=df.index)
+    normalized = df["sportsbook"].astype(str).str.strip().str.lower()
+    return normalized.replace({"nan": "", "none": ""})
+
+
 def dedupe_to_best_pick_rows(df):
     group_columns = [
         "game_date",
@@ -189,11 +210,16 @@ def dedupe_to_best_pick_rows(df):
     best_rows = []
 
     for _, group in df.groupby(available_group_columns, dropna=False):
-        unique_book_group = (
-            group.sort_values("model_edge_pct", ascending=False)
-            .drop_duplicates(subset=["sportsbook"], keep="first")
-            .copy()
-        )
+        sorted_group = group.sort_values("model_edge_pct", ascending=False).copy()
+        if "sportsbook" in sorted_group.columns:
+            sorted_group["_sportsbook_key"] = normalized_sportsbook_series(sorted_group)
+            unique_book_group = (
+                sorted_group.drop_duplicates(subset=["_sportsbook_key"], keep="first")
+                .drop(columns=["_sportsbook_key"])
+                .copy()
+            )
+        else:
+            unique_book_group = sorted_group.copy()
         best_index = unique_book_group["model_edge_pct"].idxmax()
         best_row = unique_book_group.loc[best_index].copy()
         best_row["available_books_count"] = len(unique_book_group)
@@ -549,9 +575,8 @@ def create_recommended_batter_hit_picks(
     )
     picks_df = apply_portfolio_controls(dedupe_to_best_pick_rows(filtered_df))
 
-    available_columns = [column for column in PICK_COLUMNS if column in picks_df.columns]
     if len(picks_df) > 0:
-        picks_df = picks_df[available_columns].copy()
+        picks_df = picks_df.reindex(columns=PICK_COLUMNS).copy()
     else:
         picks_df = pd.DataFrame(columns=PICK_COLUMNS)
 
@@ -575,7 +600,13 @@ def create_recommended_batter_hit_picks(
         )
     )
 
-    copy_latest_recommended_reports(output_csv_path, output_md_path, latest_csv_path, latest_md_path)
+    copy_latest_recommended_reports(
+        output_csv_path,
+        output_md_path,
+        latest_csv_path,
+        latest_md_path,
+        source_matched_rows=len(source_df),
+    )
 
     print(f"Source rows: {len(source_df)}")
     print(f"Filtered rows before best-price dedupe: {len(filtered_df)}")

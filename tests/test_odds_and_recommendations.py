@@ -8,6 +8,7 @@ import scripts.add_odds_to_batter_hit_predictions as odds_join
 import scripts.create_daily_batter_hit_card as daily_card
 import scripts.create_recommended_batter_hit_picks as recommended_picks
 import webapp.backend.main as backend_main
+from backend.pick_evidence_columns import PICK_DRAWER_CONTEXT_COLUMNS, PICK_EVIDENCE_COLUMNS
 from scripts.add_odds_to_batter_hit_predictions import (
     american_odds_to_implied_probability,
     normalize_name,
@@ -374,6 +375,18 @@ class RecommendedPickFiltersTest(unittest.TestCase):
                     "opponent": "MIN",
                     "market": "over_hits",
                     "line": 0.5,
+                    "sportsbook": "DraftKings ",
+                    "american_odds": -118,
+                    "model_edge_pct": 4.5,
+                },
+                {
+                    "game_date": "2026-05-02",
+                    "batter_id": 1,
+                    "batter_name": "Best Batter",
+                    "team": "TOR",
+                    "opponent": "MIN",
+                    "market": "over_hits",
+                    "line": 0.5,
                     "sportsbook": "fanduel",
                     "american_odds": -115,
                     "model_edge_pct": 6.0,
@@ -390,6 +403,77 @@ class RecommendedPickFiltersTest(unittest.TestCase):
 
 
 class EmptyPregameWorkflowTest(unittest.TestCase):
+    def test_recommended_report_preserves_drawer_evidence_columns(self):
+        with TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            reports_path = temp_root / "reports"
+            reports_path.mkdir()
+
+            original_picks_project_root = recommended_picks.project_root
+            original_picks_reports_path = recommended_picks.reports_path
+
+            try:
+                recommended_picks.project_root = temp_root
+                recommended_picks.reports_path = reports_path
+
+                report_date = "2099-04-04"
+                pd.DataFrame(
+                    [
+                        {
+                            "game_date": report_date,
+                            "batter_id": 42,
+                            "batter_name": "Evidence Batter",
+                            "team": "TOR",
+                            "opponent": "NYY",
+                            "market": "over_hits",
+                            "line": 0.5,
+                            "batting_order": 2,
+                            "opposing_starting_pitcher_name": "Evidence Pitcher",
+                            "batter_stand": "S",
+                            "matchup_batter_stand": "L",
+                            "opposing_starting_pitcher_throws": "R",
+                            "sportsbook": "testbook",
+                            "american_odds": -110,
+                            "sportsbook_implied_probability_pct": 52.4,
+                            "calibrated_hit_probability_pct": 66.0,
+                            "blended_hit_probability_pct": 60.0,
+                            "raw_hit_probability_pct": 66.0,
+                            "raw_model_edge_pct": 13.6,
+                            "model_edge_pct": 7.6,
+                            "odds_quality_flag": "fresh_pregame",
+                            "data_quality_flag": "complete_matchup",
+                            "event_matchup_matches_prediction": True,
+                            "missing_batter_features": False,
+                            "missing_pitcher_features": False,
+                            "batter_season_xwoba_before": 0.345,
+                            "batter_season_hard_hit_rate_before": 0.470,
+                            "batter_season_barrel_rate_before": 0.120,
+                            "opp_pitcher_season_xwoba_allowed_before": 0.330,
+                            "pitcher_split_xwoba_allowed_before": 0.315,
+                        }
+                    ]
+                ).to_csv(reports_path / f"batter_hit_predictions_with_odds_{report_date}.csv", index=False)
+
+                recommended_picks.create_recommended_batter_hit_picks(
+                    report_date,
+                    min_edge=3.0,
+                    min_probability=55.0,
+                    max_implied_probability=None,
+                    min_american_odds=-200,
+                )
+
+                picks_df = pd.read_csv(reports_path / f"recommended_batter_hit_picks_{report_date}.csv")
+
+                self.assertEqual(len(picks_df), 1)
+                for column in [*PICK_DRAWER_CONTEXT_COLUMNS, *PICK_EVIDENCE_COLUMNS]:
+                    self.assertIn(column, picks_df.columns)
+                self.assertEqual(picks_df.iloc[0]["matchup_batter_stand"], "L")
+                self.assertAlmostEqual(picks_df.iloc[0]["batter_season_xwoba_before"], 0.345)
+                self.assertAlmostEqual(picks_df.iloc[0]["pitcher_split_xwoba_allowed_before"], 0.315)
+            finally:
+                recommended_picks.project_root = original_picks_project_root
+                recommended_picks.reports_path = original_picks_reports_path
+
     def test_empty_prediction_join_writes_empty_downstream_artifacts(self):
         with TemporaryDirectory() as temp_dir:
             temp_root = Path(temp_dir)
@@ -465,6 +549,8 @@ class EmptyPregameWorkflowTest(unittest.TestCase):
                 self.assertEqual(len(edge_df), 0)
                 self.assertEqual(len(picks_df), 0)
                 self.assertIn("model_edge_pct", edge_df.columns)
+                self.assertIn("batter_season_xwoba_before", picks_df.columns)
+                self.assertIn("pitcher_split_xwoba_allowed_before", picks_df.columns)
                 self.assertTrue((reports_path / f"daily_batter_hit_card_{report_date}.md").exists())
                 self.assertTrue(
                     (reports_path / f"recommended_batter_hit_picks_{report_date}.md").exists()
@@ -476,7 +562,7 @@ class EmptyPregameWorkflowTest(unittest.TestCase):
                 recommended_picks.project_root = original_picks_project_root
                 recommended_picks.reports_path = original_picks_reports_path
 
-    def test_empty_recommended_run_preserves_nonempty_latest_picks(self):
+    def test_empty_recommended_run_updates_latest_when_source_rows_exist(self):
         with TemporaryDirectory() as temp_dir:
             temp_root = Path(temp_dir)
             reports_path = temp_root / "reports"
@@ -529,6 +615,76 @@ class EmptyPregameWorkflowTest(unittest.TestCase):
                             "missing_batter_features": False,
                             "missing_pitcher_features": False,
                         }
+                    ]
+                ).to_csv(reports_path / f"batter_hit_predictions_with_odds_{report_date}.csv", index=False)
+
+                recommended_picks.create_recommended_batter_hit_picks(
+                    report_date,
+                    min_edge=3.0,
+                    min_probability=55.0,
+                    max_implied_probability=None,
+                )
+
+                latest_df = pd.read_csv(latest_path)
+                dated_df = pd.read_csv(reports_path / f"recommended_batter_hit_picks_{report_date}.csv")
+
+                self.assertEqual(len(latest_df), 0)
+                self.assertEqual(len(dated_df), 0)
+            finally:
+                recommended_picks.project_root = original_picks_project_root
+                recommended_picks.reports_path = original_picks_reports_path
+
+    def test_empty_recommended_run_preserves_latest_when_source_board_empty(self):
+        with TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            reports_path = temp_root / "reports"
+            reports_path.mkdir()
+
+            original_picks_project_root = recommended_picks.project_root
+            original_picks_reports_path = recommended_picks.reports_path
+
+            try:
+                recommended_picks.project_root = temp_root
+                recommended_picks.reports_path = reports_path
+
+                report_date = "2099-04-04"
+                latest_path = reports_path / "latest_recommended_batter_hit_picks.csv"
+                pd.DataFrame(
+                    [
+                        {
+                            "game_date": report_date,
+                            "batter_id": 99,
+                            "batter_name": "Existing Pick",
+                            "team": "NYM",
+                            "opponent": "COL",
+                            "sportsbook": "betmgm",
+                            "american_odds": -125,
+                            "model_edge_pct": 5.5,
+                        }
+                    ]
+                ).to_csv(latest_path, index=False)
+                (reports_path / "latest_recommended_batter_hit_picks.md").write_text("Existing pick")
+
+                pd.DataFrame(
+                    columns=[
+                        "game_date",
+                        "batter_id",
+                        "batter_name",
+                        "team",
+                        "opponent",
+                        "sportsbook",
+                        "american_odds",
+                        "sportsbook_implied_probability_pct",
+                        "calibrated_hit_probability_pct",
+                        "blended_hit_probability_pct",
+                        "raw_hit_probability_pct",
+                        "raw_model_edge_pct",
+                        "model_edge_pct",
+                        "odds_quality_flag",
+                        "data_quality_flag",
+                        "event_matchup_matches_prediction",
+                        "missing_batter_features",
+                        "missing_pitcher_features",
                     ]
                 ).to_csv(reports_path / f"batter_hit_predictions_with_odds_{report_date}.csv", index=False)
 
