@@ -147,6 +147,27 @@ def csv_header_columns(content_text):
         return []
 
 
+def local_csv_matches_current_contract(path):
+    contract = artifact_contract_for_path(path)
+    if contract is None:
+        return True
+
+    path = Path(path)
+    if not path.exists():
+        return False
+
+    header_columns = set(csv_header_columns(path.read_text(encoding="utf-8")))
+    missing_columns = [column for column in contract.required_columns if column not in header_columns]
+    if missing_columns:
+        print(
+            "Local dashboard artifact does not match the current schema; "
+            f"not saving {path.name}. Missing columns: {', '.join(missing_columns)}"
+        )
+        return False
+
+    return True
+
+
 def stored_csv_matches_current_contract(artifact_key, path):
     contract = artifact_contract_for_path(path)
     if contract is None:
@@ -174,7 +195,11 @@ def should_preserve_existing_artifact(artifact_key):
         artifact_path = PRESERVE_ON_EMPTY_CSV_ARTIFACT_KEYS[artifact_key]
         local_rows = local_csv_data_row_count(artifact_path)
         if local_rows > 0:
-            return False
+            return (
+                not local_csv_matches_current_contract(artifact_path)
+                and stored_csv_data_row_count(artifact_key) > 0
+                and stored_csv_matches_current_contract(artifact_key, artifact_path)
+            )
 
         return (
             stored_csv_data_row_count(artifact_key) > 0
@@ -232,8 +257,16 @@ def sync_dashboard_artifacts(include_user_state=False):
             preserved_count += 1
             print(
                 "Preserved existing dashboard artifact. "
-                f"Local latest CSV has no data rows: {artifact_key}"
+                f"Local latest CSV is empty or invalid: {artifact_key}"
             )
+            continue
+
+        if artifact_type == "csv" and path.exists() and not local_csv_matches_current_contract(path):
+            if is_required_artifact(artifact_key):
+                required_missing.append(artifact_key)
+            else:
+                optional_unavailable.append(artifact_key)
+            print(f"Skipped invalid local CSV artifact: {artifact_key}")
             continue
 
         if upsert_artifact_file(artifact_key, artifact_type, path):

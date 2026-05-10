@@ -1322,6 +1322,27 @@ def filter_to_game_date(df: pd.DataFrame, game_date: str | None = None) -> pd.Da
     return df[df["game_date"].astype(str) == str(target_date)].copy()
 
 
+EDGE_REPORT_CORE_COLUMNS = [
+    "game_date",
+    "batter_name",
+    "team",
+    "opponent",
+    "sportsbook",
+    "american_odds",
+    "sportsbook_implied_probability_pct",
+    "calibrated_hit_probability_pct",
+    "model_edge_pct",
+]
+
+
+def dataframe_has_columns(df: pd.DataFrame, columns: list[str] | tuple[str, ...]) -> bool:
+    return set(columns).issubset(df.columns)
+
+
+def has_edge_report_core_schema(df: pd.DataFrame) -> bool:
+    return dataframe_has_columns(df, EDGE_REPORT_CORE_COLUMNS)
+
+
 def get_mlb_schedule(game_date: str) -> dict[str, Any]:
     params = urllib.parse.urlencode(
         {
@@ -5470,13 +5491,13 @@ def read_recent_edge_report_files(limit: int = 30) -> list[pd.DataFrame]:
 def read_edge_report_for_game_date(game_date: str | None = None) -> pd.DataFrame:
     target_date = game_date or current_mlb_date_string()
     latest_df = filter_to_game_date(read_csv(LATEST_FILES["edge_report_csv"]), target_date)
-    if len(latest_df) > 0:
+    if len(latest_df) > 0 and has_edge_report_core_schema(latest_df):
         return latest_df
 
     fallback_frames = []
     for fallback_df in read_recent_edge_report_files():
         same_date_df = filter_to_game_date(fallback_df, target_date)
-        if len(same_date_df) > 0:
+        if len(same_date_df) > 0 and has_edge_report_core_schema(same_date_df):
             fallback_frames.append(same_date_df)
 
     if not fallback_frames:
@@ -6273,7 +6294,7 @@ PICK_BOARD_RECOMMENDATION_COLUMNS = [
 
 
 def pick_board_has_core_schema(edge_df: pd.DataFrame) -> bool:
-    return set(PICK_BOARD_REQUIRED_COLUMNS).issubset(edge_df.columns) and set(PICK_BOARD_RECOMMENDATION_COLUMNS).issubset(edge_df.columns)
+    return dataframe_has_columns(edge_df, PICK_BOARD_REQUIRED_COLUMNS) and dataframe_has_columns(edge_df, PICK_BOARD_RECOMMENDATION_COLUMNS)
 
 
 def pick_board_diagnostic(

@@ -478,6 +478,56 @@ class ProjectSmokeTest(unittest.TestCase):
             sync_dashboard_artifacts.local_csv_data_row_count = original_local_count
             sync_dashboard_artifacts.read_artifact_text = original_read_artifact
 
+    def test_dashboard_artifact_sync_preserves_valid_stored_edge_when_local_schema_is_invalid(self):
+        original_local_count = sync_dashboard_artifacts.local_csv_data_row_count
+        original_local_matches = sync_dashboard_artifacts.local_csv_matches_current_contract
+        original_read_artifact = sync_dashboard_artifacts.read_artifact_text
+        contract = sync_dashboard_artifacts.artifact_contract_for_path(
+            sync_dashboard_artifacts.PRESERVE_ON_EMPTY_CSV_ARTIFACT_KEYS["edge_report_csv"]
+        )
+        self.assertIsNotNone(contract)
+        valid_header = ",".join(contract.required_columns)
+        valid_row = ",".join("1" for _ in contract.required_columns)
+        try:
+            sync_dashboard_artifacts.local_csv_data_row_count = lambda path: 1
+            sync_dashboard_artifacts.local_csv_matches_current_contract = lambda path: False
+            sync_dashboard_artifacts.read_artifact_text = lambda key: f"{valid_header}\n{valid_row}\n"
+
+            self.assertTrue(sync_dashboard_artifacts.should_preserve_existing_artifact("edge_report_csv"))
+        finally:
+            sync_dashboard_artifacts.local_csv_data_row_count = original_local_count
+            sync_dashboard_artifacts.local_csv_matches_current_contract = original_local_matches
+            sync_dashboard_artifacts.read_artifact_text = original_read_artifact
+
+    def test_edge_report_loader_ignores_base_prediction_fallback_without_odds_schema(self):
+        original_read_csv = api.read_csv
+        original_recent_files = api.read_recent_edge_report_files
+        original_current_date = api.current_mlb_date_string
+        try:
+            api.current_mlb_date_string = lambda: "2026-05-10"
+            api.read_csv = lambda path: pd.DataFrame(columns=["game_date"])
+            api.read_recent_edge_report_files = lambda: [
+                pd.DataFrame(
+                    [
+                        {
+                            "game_date": "2026-05-10",
+                            "batter_name": "Base Only",
+                            "team": "TOR",
+                            "opponent": "TB",
+                            "calibrated_hit_probability_pct": 61.0,
+                        }
+                    ]
+                )
+            ]
+
+            edge_df = api.read_edge_report_for_game_date()
+        finally:
+            api.read_csv = original_read_csv
+            api.read_recent_edge_report_files = original_recent_files
+            api.current_mlb_date_string = original_current_date
+
+        self.assertTrue(edge_df.empty)
+
     def test_weekly_model_retrain_scheduler_due_window(self):
         monday_after_schedule = datetime(2026, 5, 4, 9, 16, tzinfo=ZoneInfo("America/Toronto"))
         monday_before_schedule = datetime(2026, 5, 4, 9, 14, tzinfo=ZoneInfo("America/Toronto"))
