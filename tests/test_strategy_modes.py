@@ -646,6 +646,63 @@ class StrategyModeTest(unittest.TestCase):
         self.assertEqual(payload["rows"], [])
         self.assertEqual(payload["board_explainer"]["status"], "blocked")
 
+    def test_recommended_payload_uses_current_saved_picks_when_edge_board_schema_is_missing(self):
+        fallback_picks_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-10",
+                    "batter_id": "1",
+                    "batter_name": "Saved Pick",
+                    "team": "TEX",
+                    "opponent": "CHC",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "draftkings",
+                    "american_odds": -172,
+                    "sportsbook_implied_probability_pct": 63.2,
+                    "model_edge_pct": 0.8,
+                    "blended_hit_probability_pct": 64.0,
+                    "calibrated_hit_probability_pct": 66.3,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                }
+            ]
+        )
+
+        patches = {
+            "current_username": lambda request=None: "test-user",
+            "read_bankroll_settings": lambda username: api.DEFAULT_BANKROLL_SETTINGS,
+            "read_dashboard_preferences": lambda username: {"strategy_mode": "balanced"},
+            "read_pick_states": lambda username: {},
+            "read_bet_log": lambda username: pd.DataFrame(columns=api.BET_LOG_COLUMNS),
+            "get_current_file_statuses": lambda username: {"edge_report_csv": {"exists": True}},
+            "read_edge_report_for_game_date": lambda: pd.DataFrame(),
+            "enrich_pick_evidence_from_statcast": lambda df: df,
+            "read_csv": lambda path: fallback_picks_df
+            if path == api.LATEST_FILES["recommended_picks_csv"]
+            else pd.DataFrame(),
+            "build_watchlist_rows_with_fallback": lambda edge_df, username, preferences: [],
+            "build_pick_radar_rows": lambda edge_df, preferences: [],
+            "build_pick_radar_bet_rows": lambda edge_df, username, preferences, radar_rows: [],
+            "league_benchmarks_payload": lambda target_date=None: {},
+            "evidence_metadata_payload": lambda: {},
+        }
+        originals = {name: getattr(api, name) for name in patches}
+
+        try:
+            for name, replacement in patches.items():
+                setattr(api, name, replacement)
+
+            payload = api.build_recommended_picks_payload()
+        finally:
+            for name, original in originals.items():
+                setattr(api, name, original)
+
+        self.assertEqual([row["batter_name"] for row in payload["rows"]], ["Saved Pick"])
+        self.assertEqual(payload["board_explainer"]["status"], "ready")
+
 
 if __name__ == "__main__":
     unittest.main()

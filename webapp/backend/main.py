@@ -6272,6 +6272,10 @@ PICK_BOARD_RECOMMENDATION_COLUMNS = [
 ]
 
 
+def pick_board_has_core_schema(edge_df: pd.DataFrame) -> bool:
+    return set(PICK_BOARD_REQUIRED_COLUMNS).issubset(edge_df.columns) and set(PICK_BOARD_RECOMMENDATION_COLUMNS).issubset(edge_df.columns)
+
+
 def pick_board_diagnostic(
     status: str,
     label: str,
@@ -6339,7 +6343,15 @@ def pick_board_schema_diagnostics(
         )
 
     missing_required = [column for column in PICK_BOARD_REQUIRED_COLUMNS if column not in edge_df.columns]
-    if missing_required:
+    if not missing_required:
+        diagnostics.append(
+            pick_board_diagnostic(
+                "pass",
+                "Board schema",
+                "Required display and pricing columns are present.",
+            )
+        )
+    elif len(edge_df) > 0 or len(edge_df.columns) > 0:
         diagnostics.append(
             pick_board_diagnostic(
                 "fail",
@@ -6348,17 +6360,9 @@ def pick_board_schema_diagnostics(
                 "Regenerate the model/odds report before using the board.",
             )
         )
-    else:
-        diagnostics.append(
-            pick_board_diagnostic(
-                "pass",
-                "Board schema",
-                "Required display and pricing columns are present.",
-            )
-        )
 
     missing_recommendation = [column for column in PICK_BOARD_RECOMMENDATION_COLUMNS if column not in edge_df.columns]
-    if missing_recommendation:
+    if missing_recommendation and (len(edge_df) > 0 or len(edge_df.columns) > 0):
         diagnostics.append(
             pick_board_diagnostic(
                 "fail",
@@ -6811,6 +6815,10 @@ def merge_pick_records(*record_groups: list[dict[str, Any]]) -> list[dict[str, A
     return merged_rows
 
 
+def current_recommended_pick_artifact_df() -> pd.DataFrame:
+    return filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))
+
+
 def build_recommended_picks_payload(request: Request = None):
     username = current_username(request)
     settings = read_bankroll_settings(username)
@@ -6819,10 +6827,12 @@ def build_recommended_picks_payload(request: Request = None):
     bet_log_df = read_bet_log(username)
     file_statuses = get_current_file_statuses(username)
     edge_df = read_edge_report_for_game_date()
+    fallback_picks_df = current_recommended_pick_artifact_df()
+    if (len(edge_df) == 0 or not pick_board_has_core_schema(edge_df)) and len(fallback_picks_df) > 0:
+        edge_df = fallback_picks_df.copy()
     edge_df = enrich_pick_evidence_from_statcast(edge_df)
     picks_df, portfolio_overflow_df = build_strategy_recommendation_portfolio(edge_df, preferences)
     if len(picks_df) == 0 and len(edge_df) == 0:
-        fallback_picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))
         if len(fallback_picks_df) > 0:
             picks_df, portfolio_overflow_df = build_strategy_recommendation_portfolio(fallback_picks_df, preferences)
     picks_df = ensure_pick_strategy_mode(picks_df, preferences)
