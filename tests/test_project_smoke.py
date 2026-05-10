@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import os
 import unittest
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -106,6 +107,35 @@ class ProjectSmokeTest(unittest.TestCase):
                 api.read_artifact_text = original_read_artifact_text
                 api.ARTIFACT_KEYS_BY_PATH.pop(str(artifact_path), None)
                 api.invalidate_artifact_cache(artifact_key)
+
+    def test_read_csv_prefers_durable_artifact_over_local_file_on_railway(self):
+        with TemporaryDirectory() as temp_dir:
+            artifact_path = Path(temp_dir) / "artifact.csv"
+            artifact_path.write_text("value\nlocal\n")
+            artifact_key = "test_hosted_static_artifact_csv"
+            original_read_artifact_text = api.read_artifact_text
+            original_get_artifact_status = api.get_artifact_status
+            original_railway_environment = os.environ.get("RAILWAY_ENVIRONMENT")
+
+            try:
+                api.ARTIFACT_KEYS_BY_PATH[str(artifact_path)] = artifact_key
+                api.invalidate_artifact_cache(artifact_key)
+                api.read_artifact_text = lambda key: "value\nartifact\n"
+                api.get_artifact_status = lambda key: {"modified_at": "2000-01-01T00:00:00+00:00"}
+                os.environ["RAILWAY_ENVIRONMENT"] = "production"
+
+                df = api.read_csv(artifact_path)
+            finally:
+                api.read_artifact_text = original_read_artifact_text
+                api.get_artifact_status = original_get_artifact_status
+                if original_railway_environment is None:
+                    os.environ.pop("RAILWAY_ENVIRONMENT", None)
+                else:
+                    os.environ["RAILWAY_ENVIRONMENT"] = original_railway_environment
+                api.ARTIFACT_KEYS_BY_PATH.pop(str(artifact_path), None)
+                api.invalidate_artifact_cache(artifact_key)
+
+        self.assertEqual(df["value"].tolist(), ["artifact"])
 
     def test_pipeline_status_reuses_recent_subprocess_result(self):
         original_run = api.subprocess.run

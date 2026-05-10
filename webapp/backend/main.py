@@ -867,6 +867,9 @@ def local_file_modified_at(path: Path) -> datetime | None:
 
 
 def should_prefer_local_csv(path: Path, artifact_key: str) -> bool:
+    if os.getenv("RAILWAY_ENVIRONMENT") and artifact_cache_is_enabled(artifact_key):
+        return False
+
     local_modified_at = local_file_modified_at(path)
     if local_modified_at is None:
         return False
@@ -5501,7 +5504,9 @@ def read_edge_report_for_game_date(game_date: str | None = None) -> pd.DataFrame
             fallback_frames.append(same_date_df)
 
     if not fallback_frames:
-        return latest_df
+        if has_edge_report_core_schema(latest_df):
+            return latest_df
+        return pd.DataFrame(columns=EDGE_REPORT_CORE_COLUMNS)
 
     fallback_df = pd.concat(fallback_frames, ignore_index=True)
     fallback_df = fallback_df.drop_duplicates()
