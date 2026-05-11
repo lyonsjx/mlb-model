@@ -56,17 +56,17 @@ class StrategyModeTest(unittest.TestCase):
     def test_selective_strategy_uses_backtest_thresholds(self):
         thresholds = strategy_thresholds({"strategy_mode": "selective"})
 
-        self.assertEqual(thresholds["min_edge_pct"], 0.5)
+        self.assertEqual(thresholds["min_edge_pct"], 2.0)
         self.assertEqual(thresholds["min_probability_pct"], 62.0)
         self.assertIsNone(thresholds["max_implied_probability_pct"])
-        self.assertEqual(thresholds["min_american_odds"], -200.0)
+        self.assertEqual(thresholds["min_american_odds"], -190.0)
 
     def test_recommendation_builder_rejects_prices_worse_than_strategy_floor(self):
         source_df = pd.DataFrame(
             [
                 {
                     "batter_name": "Playable Price",
-                    "model_edge_pct": 1.0,
+                    "model_edge_pct": 1.5,
                     "blended_hit_probability_pct": 62.0,
                     "sportsbook_implied_probability_pct": 60.0,
                     "sportsbook": "betmgm",
@@ -96,7 +96,7 @@ class StrategyModeTest(unittest.TestCase):
         self.assertEqual(filtered_df["batter_name"].tolist(), ["Playable Price"])
         self.assertEqual(
             row_recommendation_block_reason(source_df.iloc[1], {"strategy_mode": "balanced"}),
-            "Price worse than -200",
+            "Price worse than -190",
         )
 
     def test_price_blocked_rows_stay_available_as_watchlist_and_radar_price_targets(self):
@@ -128,7 +128,7 @@ class StrategyModeTest(unittest.TestCase):
 
         self.assertEqual(watchlist_df["batter_name"].tolist(), ["Wait For Better Price"])
         self.assertEqual(radar_rows[0]["radar_status"], "Wait for price")
-        self.assertEqual(radar_rows[0]["target_american_odds"], -200)
+        self.assertEqual(radar_rows[0]["target_american_odds"], -190)
 
     def test_watchlist_filters_stale_odds_rows(self):
         source_df = pd.DataFrame(
@@ -298,7 +298,7 @@ class StrategyModeTest(unittest.TestCase):
             [
                 {
                     "batter_name": "Keep",
-                    "model_edge_pct": 0.6,
+                    "model_edge_pct": 2.1,
                     "blended_hit_probability_pct": 62.0,
                     "sportsbook_implied_probability_pct": 70.0,
                     "data_quality_flag": "complete_matchup",
@@ -318,7 +318,7 @@ class StrategyModeTest(unittest.TestCase):
                 },
                 {
                     "batter_name": "Too Low Edge",
-                    "model_edge_pct": 0.25,
+                    "model_edge_pct": 1.0,
                     "blended_hit_probability_pct": 66.0,
                     "sportsbook_implied_probability_pct": 55.0,
                     "data_quality_flag": "complete_matchup",
@@ -413,7 +413,7 @@ class StrategyModeTest(unittest.TestCase):
                     "line": 0.5,
                     "sportsbook": "betmgm",
                     "american_odds": -120,
-                    "model_edge_pct": 1.0,
+                    "model_edge_pct": 2.0,
                     "blended_hit_probability_pct": probability,
                     "sportsbook_implied_probability_pct": 55.0,
                     "data_quality_flag": "complete_matchup",
@@ -522,7 +522,7 @@ class StrategyModeTest(unittest.TestCase):
             [
                 {
                     "batter_name": "Near Miss",
-                    "model_edge_pct": 0.5,
+                    "model_edge_pct": 1.25,
                     "blended_hit_probability_pct": 60.0,
                     "sportsbook_implied_probability_pct": 66.0,
                     "sportsbook": "betmgm",
@@ -534,7 +534,7 @@ class StrategyModeTest(unittest.TestCase):
                 },
                 {
                     "batter_name": "Too Thin",
-                    "model_edge_pct": 0.1,
+                    "model_edge_pct": 1.0,
                     "blended_hit_probability_pct": 64.0,
                     "sportsbook_implied_probability_pct": 63.5,
                     "sportsbook": "betmgm",
@@ -660,7 +660,7 @@ class StrategyModeTest(unittest.TestCase):
                     "sportsbook": "draftkings",
                     "american_odds": -172,
                     "sportsbook_implied_probability_pct": 63.2,
-                    "model_edge_pct": 0.8,
+                    "model_edge_pct": 1.5,
                     "blended_hit_probability_pct": 64.0,
                     "calibrated_hit_probability_pct": 66.3,
                     "data_quality_flag": "complete_matchup",

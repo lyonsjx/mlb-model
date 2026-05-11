@@ -14,6 +14,11 @@ const reportOptions = [
   { key: 'evaluation-history', label: 'Evaluation History', category: 'Model Quality', description: 'Model results over time.' },
   { key: 'calibration', label: 'Calibration', category: 'Model Quality', description: 'Probability calibration versus actual hit rate.' },
   { key: 'model-quality', label: 'Model Quality Audit', category: 'Model Quality', description: 'Core model quality checks and risks.' },
+  { key: 'model-granular-audit', label: 'Granular Model Audit', category: 'Model Quality', description: 'Temporal CV, leakage, feature health, and overfitting checks.' },
+  { key: 'model-candidate-check', label: 'Model Candidate Check', category: 'Model Quality', description: 'Temporal comparison of production against candidate model families.' },
+  { key: 'model-candidate-strategy', label: 'Candidate Strategy Backtest', category: 'Model Quality', description: 'Candidate model probabilities tested through actual odds and pick gates.' },
+  { key: 'shadow-candidate-training', label: 'Shadow Candidate Training', category: 'Model Quality', description: 'Latest trained shadow model artifact and feature shape.' },
+  { key: 'shadow-candidate-picks', label: 'Shadow Candidate Picks', category: 'Model Quality', description: 'Production picks compared with the shadow candidate lane.' },
   { key: 'feature-audit', label: 'Feature Audit', category: 'Model Quality', description: 'Feature population and source audit.' },
   { key: 'weekly-model-retrain', label: 'Weekly Retrain', category: 'Model Quality', description: 'Latest retrain output and history.' },
   { key: 'feature-backtest', label: 'Feature Group Backtest', category: 'Research', description: 'Which feature groups helped or hurt.' },
@@ -23,6 +28,7 @@ const reportOptions = [
   { key: 'segment-calibration', label: 'Segment Calibration', category: 'Research', description: 'Lineup/probability/data-quality segment calibration.' },
   { key: 'high-confidence-calibration', label: 'High-Confidence Calibration', category: 'Research', description: 'Calibration for high-confidence slices.' },
   { key: 'threshold-tuning', label: 'Threshold Tuning', category: 'Research', description: 'Recommendation bucket threshold tuning.' },
+  { key: 'walk-forward-strategy', label: 'Walk-Forward Strategy', category: 'Research', description: 'Out-of-sample strategy checks for model/market blends and gates.' },
   { key: 'portfolio-rule-tuning', label: 'Portfolio Rule Tuning', category: 'Research', description: 'Same-team and same-game concentration rule tuning.' },
   { key: 'pa-adjusted-model', label: 'PA-Adjusted Model', category: 'Research', description: 'Plate appearance adjusted model backtest.' },
   { key: 'model-family-comparison', label: 'Model Family Comparison', category: 'Research', description: 'Comparison of model families.' },
@@ -32,7 +38,14 @@ const reportOptions = [
 ]
 
 const reportCategories = Array.from(new Set(reportOptions.map((report) => report.category)))
-const priorityReports = ['model-quality', 'stats-audit', 'artifact-validation', 'threshold-tuning', 'portfolio-rule-tuning']
+const priorityReports = [
+  'model-quality',
+  'model-granular-audit',
+  'model-candidate-strategy',
+  'shadow-candidate-picks',
+  'stats-audit',
+  'artifact-validation',
+]
 
 function renderInlineMarkdown(text: string): ReactNode[] {
   const parts: ReactNode[] = []

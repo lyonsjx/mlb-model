@@ -150,6 +150,9 @@ OUTPUT_COLUMNS = [
     "lineup_bucket_model_used",
     "global_calibrated_hit_probability_pct",
     "global_raw_hit_probability_pct",
+    "shadow_candidate_model_name",
+    "shadow_candidate_hit_probability_pct",
+    "shadow_candidate_training_max_game_date",
     "market",
     "line",
     "sportsbook",
@@ -170,6 +173,9 @@ OUTPUT_COLUMNS = [
     "raw_hit_probability_pct",
     "raw_model_edge_pct",
     "model_edge_pct",
+    "shadow_candidate_blended_hit_probability_pct",
+    "shadow_candidate_raw_model_edge_pct",
+    "shadow_candidate_model_edge_pct",
     "segment_calibrated_probability_pct",
     "segment_calibrated_edge_pct",
     "segment_calibration_adjustment_pct",
@@ -494,6 +500,25 @@ def add_odds_to_predictions(prediction_date, odds_file):
         joined_df["blended_hit_probability_pct"]
         - joined_df["sportsbook_implied_probability_pct"]
     ).round(1)
+
+    if "shadow_candidate_hit_probability_pct" in joined_df.columns:
+        joined_df["shadow_candidate_raw_model_edge_pct"] = (
+            pd.to_numeric(joined_df["shadow_candidate_hit_probability_pct"], errors="coerce")
+            - joined_df["sportsbook_implied_probability_pct"]
+        ).round(1)
+        joined_df["shadow_candidate_blended_hit_probability_pct"] = joined_df.apply(
+            lambda row: blended_probability_pct(
+                row["shadow_candidate_hit_probability_pct"],
+                row["sportsbook_implied_probability_pct"],
+            )
+            if pd.notna(row.get("shadow_candidate_hit_probability_pct"))
+            else pd.NA,
+            axis=1,
+        ).round(1)
+        joined_df["shadow_candidate_model_edge_pct"] = (
+            joined_df["shadow_candidate_blended_hit_probability_pct"]
+            - joined_df["sportsbook_implied_probability_pct"]
+        ).round(1)
 
     joined_df["missing_batter_features"] = joined_df[
         [

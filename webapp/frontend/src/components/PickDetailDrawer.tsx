@@ -344,10 +344,10 @@ function recommendationThresholds(pick: PickRow, rules?: RecommendationRulesPayl
   return rules?.strategy_profiles?.[mode] ?? rules?.strategy_profiles?.balanced ?? {
     label: 'Balanced',
     description: '',
-    min_edge_pct: 0.75,
+    min_edge_pct: 1.5,
     min_probability_pct: 60,
     max_implied_probability_pct: null,
-    min_american_odds: -200,
+    min_american_odds: -190,
   }
 }
 

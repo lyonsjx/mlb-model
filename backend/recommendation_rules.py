@@ -22,24 +22,24 @@ DEFAULT_DASHBOARD_PREFERENCES = {
 STRATEGY_PROFILES = {
     "balanced": {
         "label": "Balanced",
-        "description": "Latest tuning default: still needs a real edge, but no longer blocks strong higher-implied hit spots.",
-        "min_edge_pct": 0.75,
+        "description": "Walk-forward default: more model-led, with a stronger edge cut and less tolerance for heavy chalk.",
+        "min_edge_pct": 1.5,
         "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
         "max_implied_probability_pct": None,
-        "min_american_odds": -200,
+        "min_american_odds": -190,
     },
     "selective": {
         "label": "Selective",
-        "description": "Fewer picks by prioritizing higher blended hit probability over the old chalk cap.",
-        "min_edge_pct": 0.5,
+        "description": "Fewer picks by requiring stronger edge, higher blended probability, and cleaner pricing.",
+        "min_edge_pct": 2.0,
         "min_probability_pct": 62.0,
         "max_implied_probability_pct": None,
-        "min_american_odds": -200,
+        "min_american_odds": -190,
     },
     "aggressive": {
         "label": "Aggressive",
         "description": "More volume from any positive tuned edge, with lineup and data-quality gates still active.",
-        "min_edge_pct": 0.5,
+        "min_edge_pct": 1.0,
         "min_probability_pct": 50.0,
         "max_implied_probability_pct": None,
         "min_american_odds": -200,
@@ -161,7 +161,7 @@ def recommendation_rules_payload() -> dict[str, Any]:
         },
         "price": {
             "min_american_odds": STRATEGY_PROFILES["balanced"]["min_american_odds"],
-            "description": "Official picks need an American odds price at this number or better; shorter chalk stays review-only.",
+            "description": "Official balanced picks need an American odds price at this number or better; shorter chalk stays review-only.",
         },
         "portfolio": {
             "max_official_per_team_game": PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME,
@@ -170,9 +170,9 @@ def recommendation_rules_payload() -> dict[str, Any]:
             "overflow_tier": "Watchlist",
         },
         "latest_tuning_basis": {
-            "report": "reports/latest_recommendation_threshold_tuning.md",
-            "balanced_profile": "edge >= 0.75%, probability >= 60%, no implied-probability cap, price >= -200",
-            "selective_profile": "edge >= 0.5%, probability >= 62%, no implied-probability cap, price >= -200",
-            "note": "The prior implied-probability cap left too few validation rows; the -200 American-odds floor protects against overpriced chalk.",
+            "report": "reports/latest_walk_forward_strategy_backtest.md",
+            "balanced_profile": "75% model / 25% market blend, edge >= 1.5%, probability >= 60%, no implied-probability cap, price >= -190",
+            "selective_profile": "75% model / 25% market blend, edge >= 2.0%, probability >= 62%, no implied-probability cap, price >= -190",
+            "note": "Walk-forward testing favored a more model-led blend. The -190 American-odds floor avoids the weak near--200 bucket seen in the clustered strategy audit.",
         },
     }

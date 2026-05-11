@@ -14,6 +14,7 @@ project_root = Path(__file__).resolve().parents[1]
 sys.path.append(str(project_root))
 
 from backend.db import engine
+from backend.project_paths import PRODUCTION_BATTER_HIT_MODEL_PATH, SHADOW_BATTER_HIT_CANDIDATE_MODEL_PATH
 from scripts.model_feature_engineering import (
     EXPECTED_STAT_DELTA_FEATURES,
     add_expected_stat_delta_features,
@@ -22,7 +23,13 @@ from scripts.model_feature_engineering import (
 from scripts.lineup_bucket_models import DEFAULT_LINEUP_BUCKET_MODEL_PATH, predict_with_lineup_bucket_bundle
 
 
-model_path = project_root / "models" / "batter_hit_combined_matchup_logistic_regression.joblib"
+model_path = PRODUCTION_BATTER_HIT_MODEL_PATH
+
+SHADOW_CANDIDATE_REPORT_COLUMNS = [
+    "shadow_candidate_model_name",
+    "shadow_candidate_hit_probability_pct",
+    "shadow_candidate_training_max_game_date",
+]
 
 REPORT_COLUMNS = [
     "game_date",
@@ -61,6 +68,7 @@ REPORT_COLUMNS = [
     "lineup_bucket_model_used",
     "global_calibrated_hit_probability_pct",
     "global_raw_hit_probability_pct",
+    *SHADOW_CANDIDATE_REPORT_COLUMNS,
     "calibrated_hit_probability_pct",
     "raw_hit_probability_pct",
     "batter_season_batting_avg_before",
@@ -183,6 +191,8 @@ def predict_batter_hit_probabilities(
     model_path=model_path,
     use_lineup_bucket_models=False,
     lineup_bucket_model_path=DEFAULT_LINEUP_BUCKET_MODEL_PATH,
+    include_shadow_candidate=False,
+    shadow_candidate_model_path=SHADOW_BATTER_HIT_CANDIDATE_MODEL_PATH,
 ):
     model_bundle = load_model_bundle(model_path)
     model = model_bundle["model"]
@@ -692,6 +702,8 @@ def predict_batter_hit_probabilities(
     df["global_calibrated_hit_probability"] = df["calibrated_hit_probability"]
     df["prediction_model_variant"] = "global"
     df["lineup_bucket_model_used"] = "global"
+    for column in SHADOW_CANDIDATE_REPORT_COLUMNS:
+        df[column] = pd.NA
 
     if use_lineup_bucket_models:
         lineup_bucket_model_path = Path(lineup_bucket_model_path)
@@ -709,6 +721,33 @@ def predict_batter_hit_probabilities(
         df["calibrated_hit_probability"] = lineup_predictions["lineup_bucket_probability"]
         df["prediction_model_variant"] = "lineup_bucket_specialists"
         df["lineup_bucket_model_used"] = lineup_predictions["lineup_bucket_model_used"]
+
+    if include_shadow_candidate:
+        shadow_candidate_model_path = Path(shadow_candidate_model_path)
+        if not shadow_candidate_model_path.exists():
+            raise FileNotFoundError(
+                f"Shadow candidate model file not found: {shadow_candidate_model_path}. "
+                "Run scripts/train_batter_hit_shadow_candidate.py first."
+            )
+
+        shadow_bundle = joblib.load(shadow_candidate_model_path)
+        if shadow_bundle.get("feature_columns") != feature_columns:
+            raise ValueError("Shadow candidate feature columns do not match the production model feature columns.")
+
+        shadow_model = shadow_bundle.get("model")
+        if shadow_model is None:
+            shadow_model = shadow_bundle.get("calibrated_model")
+        if shadow_model is None:
+            raise ValueError("Shadow candidate bundle is missing a model with predict_proba.")
+
+        shadow_metadata = shadow_bundle.get("metadata", {})
+        shadow_name = shadow_bundle.get("candidate_name") or shadow_metadata.get("candidate_name") or "shadow_candidate"
+        df["shadow_candidate_hit_probability"] = shadow_model.predict_proba(X)[:, 1]
+        df["shadow_candidate_hit_probability_pct"] = (
+            df["shadow_candidate_hit_probability"] * 100
+        ).round(1)
+        df["shadow_candidate_model_name"] = shadow_name
+        df["shadow_candidate_training_max_game_date"] = shadow_metadata.get("training_max_game_date")
 
     df["calibrated_hit_probability_pct"] = (
         df["calibrated_hit_probability"] * 100
@@ -768,6 +807,16 @@ if __name__ == "__main__":
         action="store_true",
         help="Use top/middle/bottom lineup specialist probabilities instead of global calibrated probabilities.",
     )
+    parser.add_argument(
+        "--include-shadow-candidate",
+        action="store_true",
+        help="Score the current shadow candidate model alongside production probabilities.",
+    )
+    parser.add_argument(
+        "--shadow-candidate-model-path",
+        default=str(SHADOW_BATTER_HIT_CANDIDATE_MODEL_PATH),
+        help="Path to the optional shadow candidate model bundle.",
+    )
     args = parser.parse_args()
 
     predict_batter_hit_probabilities(
@@ -775,4 +824,6 @@ if __name__ == "__main__":
         model_path=args.model_path,
         use_lineup_bucket_models=args.use_lineup_bucket_models,
         lineup_bucket_model_path=args.lineup_bucket_model_path,
+        include_shadow_candidate=args.include_shadow_candidate,
+        shadow_candidate_model_path=args.shadow_candidate_model_path,
     )

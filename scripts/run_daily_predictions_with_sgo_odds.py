@@ -9,6 +9,7 @@ import sys
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from backend.recommendation_rules import strategy_thresholds
+from backend.project_paths import SHADOW_BATTER_HIT_CANDIDATE_MODEL_PATH
 
 
 project_root = Path(__file__).resolve().parents[1]
@@ -177,6 +178,8 @@ def run_daily_predictions_with_sgo_odds(
     odds_cache_minutes=DEFAULT_SGO_ODDS_CACHE_MINUTES,
     odds_cache_min_coverage_ratio=DEFAULT_SGO_ODDS_CACHE_MIN_COVERAGE_RATIO,
     use_lineup_bucket_models=False,
+    include_shadow_candidate=False,
+    shadow_candidate_model_path=SHADOW_BATTER_HIT_CANDIDATE_MODEL_PATH,
 ):
     """
     Runs the full daily MLB batter hit prediction workflow using SportsGameOdds odds.
@@ -235,6 +238,14 @@ def run_daily_predictions_with_sgo_odds(
     ]
     if use_lineup_bucket_models:
         predict_command.append("--use-lineup-bucket-models")
+    if include_shadow_candidate:
+        predict_command.extend(
+            [
+                "--include-shadow-candidate",
+                "--shadow-candidate-model-path",
+                str(shadow_candidate_model_path),
+            ]
+        )
 
     run_step(
         "4. Generate calibrated batter hit predictions",
@@ -315,11 +326,31 @@ def run_daily_predictions_with_sgo_odds(
 
     run_step("8. Create recommended batter hit picks", recommended_command)
 
+    if include_shadow_candidate:
+        shadow_candidate_report_command = [
+            python_executable,
+            "scripts/create_shadow_candidate_pick_report.py",
+            "--date",
+            prediction_date,
+            "--min-edge",
+            str(min_edge),
+            "--min-probability",
+            str(min_probability),
+        ]
+        if max_implied_probability is not None:
+            shadow_candidate_report_command.extend(["--max-implied-probability", str(max_implied_probability)])
+        if min_american_odds is not None:
+            shadow_candidate_report_command.extend(["--min-american-odds", str(min_american_odds)])
+
+        run_step("8b. Create shadow candidate pick comparison", shadow_candidate_report_command)
+
     dated_edge_report = project_root / "reports" / f"batter_hit_predictions_with_odds_{prediction_date}.csv"
     dated_daily_card = project_root / "reports" / f"daily_batter_hit_card_{prediction_date}.md"
     dated_sgo_quality_report = project_root / "reports" / f"sgo_odds_quality_{prediction_date}.md"
     dated_recommended_picks_csv = project_root / "reports" / f"recommended_batter_hit_picks_{prediction_date}.csv"
     dated_recommended_picks_md = project_root / "reports" / f"recommended_batter_hit_picks_{prediction_date}.md"
+    dated_shadow_candidate_picks_csv = project_root / "reports" / f"shadow_candidate_recommended_batter_hit_picks_{prediction_date}.csv"
+    dated_shadow_candidate_comparison_md = project_root / "reports" / f"shadow_candidate_pick_comparison_{prediction_date}.md"
 
     print()
     print("=" * 100)
@@ -344,6 +375,15 @@ def run_daily_predictions_with_sgo_odds(
         latest_csv_path=project_root / "reports" / "latest_recommended_batter_hit_picks.csv",
         latest_md_path=project_root / "reports" / "latest_recommended_batter_hit_picks.md",
     )
+    if include_shadow_candidate:
+        copy_latest_report(
+            source_path=dated_shadow_candidate_picks_csv,
+            latest_path=project_root / "reports" / "latest_shadow_candidate_recommended_batter_hit_picks.csv",
+        )
+        copy_latest_report(
+            source_path=dated_shadow_candidate_comparison_md,
+            latest_path=project_root / "reports" / "latest_shadow_candidate_pick_comparison.md",
+        )
 
     print()
     print("=" * 100)
@@ -356,6 +396,9 @@ def run_daily_predictions_with_sgo_odds(
     print("SGO quality report:", dated_sgo_quality_report)
     print("Recommended picks CSV:", dated_recommended_picks_csv)
     print("Recommended picks Markdown:", dated_recommended_picks_md)
+    if include_shadow_candidate:
+        print("Shadow candidate picks CSV:", dated_shadow_candidate_picks_csv)
+        print("Shadow candidate comparison Markdown:", dated_shadow_candidate_comparison_md)
     print("Latest edge report:", project_root / "reports" / "latest_batter_hit_predictions_with_odds.csv")
     print("Latest daily card:", project_root / "reports" / "latest_daily_batter_hit_card.md")
     print("Latest SGO quality report:", project_root / "reports" / "latest_sgo_odds_quality.md")
@@ -465,6 +508,17 @@ if __name__ == "__main__":
         default=os.getenv("USE_LINEUP_BUCKET_MODELS", "").strip().lower() in {"1", "true", "yes"},
         help="Use optional top/middle/bottom lineup specialist probabilities. Also enabled by USE_LINEUP_BUCKET_MODELS=true.",
     )
+    parser.add_argument(
+        "--include-shadow-candidate",
+        action="store_true",
+        default=os.getenv("INCLUDE_SHADOW_CANDIDATE_MODEL", "").strip().lower() in {"1", "true", "yes"},
+        help="Score the shadow candidate model and write a production-vs-shadow pick comparison.",
+    )
+    parser.add_argument(
+        "--shadow-candidate-model-path",
+        default=str(SHADOW_BATTER_HIT_CANDIDATE_MODEL_PATH),
+        help="Path to the optional shadow candidate model bundle.",
+    )
     args = parser.parse_args()
 
     run_daily_predictions_with_sgo_odds(
@@ -479,4 +533,6 @@ if __name__ == "__main__":
         odds_cache_minutes=args.odds_cache_minutes,
         odds_cache_min_coverage_ratio=args.odds_cache_min_coverage_ratio,
         use_lineup_bucket_models=args.use_lineup_bucket_models,
+        include_shadow_candidate=args.include_shadow_candidate,
+        shadow_candidate_model_path=args.shadow_candidate_model_path,
     )

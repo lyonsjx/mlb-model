@@ -492,7 +492,7 @@ export default function BetTrackingPage({
     const modeConfig = {
       conservative: {
         maxRows: 2,
-        minEdge: 0.5,
+        minEdge: 2.0,
         minProbability: 62,
         maxImplied: null as number | null,
         includeWatchlist: false,
@@ -501,7 +501,7 @@ export default function BetTrackingPage({
       },
       balanced: {
         maxRows: 4,
-        minEdge: 0.75,
+        minEdge: 1.5,
         minProbability: 60,
         maxImplied: null as number | null,
         includeWatchlist: false,
@@ -510,7 +510,7 @@ export default function BetTrackingPage({
       },
       aggressive: {
         maxRows: 6,
-        minEdge: 0.5,
+        minEdge: 1.0,
         minProbability: 50,
         maxImplied: null as number | null,
         includeWatchlist: false,
