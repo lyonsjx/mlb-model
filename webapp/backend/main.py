@@ -177,6 +177,9 @@ LATEST_FILES = {
     "shadow_candidate_training_md": REPORTS_PATH / "latest_shadow_candidate_model_training.md",
     "shadow_candidate_pick_comparison_md": REPORTS_PATH / "latest_shadow_candidate_pick_comparison.md",
     "shadow_candidate_recommended_picks_csv": REPORTS_PATH / "latest_shadow_candidate_recommended_batter_hit_picks.csv",
+    "shadow_candidate_daily_monitor_md": REPORTS_PATH / "latest_shadow_candidate_daily_monitor.md",
+    "shadow_candidate_daily_monitor_csv": REPORTS_PATH / "shadow_candidate_daily_monitor.csv",
+    "shadow_candidate_daily_monitor_summary_csv": REPORTS_PATH / "shadow_candidate_daily_monitor_summary.csv",
     "feature_group_backtest_md": REPORTS_PATH / "latest_batter_hit_feature_group_backtest.md",
     "feature_group_backtest_csv": REPORTS_PATH / "batter_hit_feature_group_backtest.csv",
     "model_market_blend_backtest_md": REPORTS_PATH / "latest_model_market_blend_backtest.md",
@@ -209,6 +212,14 @@ LATEST_FILES = {
     "feature_audit_csv": REPORTS_PATH / "batter_hit_feature_audit.csv",
     "closing_line_value_md": REPORTS_PATH / "latest_closing_line_value.md",
     "closing_line_value_csv": REPORTS_PATH / "closing_line_value.csv",
+    "loss_attribution_md": REPORTS_PATH / "latest_loss_attribution.md",
+    "loss_attribution_daily_csv": REPORTS_PATH / "loss_attribution_daily.csv",
+    "loss_attribution_segments_csv": REPORTS_PATH / "loss_attribution_segments.csv",
+    "segmented_clv_audit_md": REPORTS_PATH / "latest_segmented_clv_audit.md",
+    "segmented_clv_audit_rows_csv": REPORTS_PATH / "segmented_clv_audit_rows.csv",
+    "segmented_clv_audit_summary_csv": REPORTS_PATH / "segmented_clv_audit_summary.csv",
+    "dynamic_recommendation_gates_md": REPORTS_PATH / "latest_dynamic_recommendation_gates.md",
+    "dynamic_recommendation_gates_csv": REPORTS_PATH / "dynamic_recommendation_gates.csv",
     "artifact_validation_md": REPORTS_PATH / "latest_artifact_validation.md",
     "artifact_validation_csv": REPORTS_PATH / "latest_artifact_validation.csv",
     "stats_audit_md": REPORTS_PATH / "latest_dashboard_stats_audit.md",
@@ -289,6 +300,17 @@ ARTIFACT_KEYS_BY_PATH = {
     str(LATEST_FILES["feature_audit_csv"]): "feature_audit_csv",
     str(LATEST_FILES["closing_line_value_md"]): "closing_line_value_md",
     str(LATEST_FILES["closing_line_value_csv"]): "closing_line_value_csv",
+    str(LATEST_FILES["shadow_candidate_daily_monitor_md"]): "shadow_candidate_daily_monitor_md",
+    str(LATEST_FILES["shadow_candidate_daily_monitor_csv"]): "shadow_candidate_daily_monitor_csv",
+    str(LATEST_FILES["shadow_candidate_daily_monitor_summary_csv"]): "shadow_candidate_daily_monitor_summary_csv",
+    str(LATEST_FILES["loss_attribution_md"]): "loss_attribution_md",
+    str(LATEST_FILES["loss_attribution_daily_csv"]): "loss_attribution_daily_csv",
+    str(LATEST_FILES["loss_attribution_segments_csv"]): "loss_attribution_segments_csv",
+    str(LATEST_FILES["segmented_clv_audit_md"]): "segmented_clv_audit_md",
+    str(LATEST_FILES["segmented_clv_audit_rows_csv"]): "segmented_clv_audit_rows_csv",
+    str(LATEST_FILES["segmented_clv_audit_summary_csv"]): "segmented_clv_audit_summary_csv",
+    str(LATEST_FILES["dynamic_recommendation_gates_md"]): "dynamic_recommendation_gates_md",
+    str(LATEST_FILES["dynamic_recommendation_gates_csv"]): "dynamic_recommendation_gates_csv",
     str(LATEST_FILES["artifact_validation_md"]): "artifact_validation_md",
     str(LATEST_FILES["artifact_validation_csv"]): "artifact_validation_csv",
     str(LATEST_FILES["stats_audit_md"]): "stats_audit_md",
@@ -331,6 +353,25 @@ BET_LOG_MODEL_CONTEXT_COLUMNS = [
     "sportsbook_implied_probability_pct",
     "model_edge_pct",
     "raw_model_edge_pct",
+    "segment_calibrated_probability_pct",
+    "segment_calibrated_edge_pct",
+    "segment_calibration_adjustment_pct",
+    "segment_calibration_scope",
+    "segment_calibration_sample_size",
+    "segment_actual_hit_rate_pct",
+    "lineup_bucket",
+    "probability_bucket",
+    "data_quality_bucket",
+    "odds_quality_flag",
+    "odds_quality_reason",
+    "odds_minutes_before_first_pitch",
+    "available_books_count",
+    "portfolio_warning",
+    "portfolio_stake_multiplier",
+    "portfolio_cap_reason",
+    "shadow_candidate_hit_probability_pct",
+    "shadow_candidate_blended_hit_probability_pct",
+    "shadow_candidate_model_edge_pct",
     "data_quality_flag",
     "batting_order",
     "opposing_starting_pitcher_name",
@@ -3283,6 +3324,25 @@ BET_MODEL_CONTEXT_LOOKUP_FIELDS = [
     "sportsbook_implied_probability_pct",
     "model_edge_pct",
     "raw_model_edge_pct",
+    "segment_calibrated_probability_pct",
+    "segment_calibrated_edge_pct",
+    "segment_calibration_adjustment_pct",
+    "segment_calibration_scope",
+    "segment_calibration_sample_size",
+    "segment_actual_hit_rate_pct",
+    "lineup_bucket",
+    "probability_bucket",
+    "data_quality_bucket",
+    "odds_quality_flag",
+    "odds_quality_reason",
+    "odds_minutes_before_first_pitch",
+    "available_books_count",
+    "portfolio_warning",
+    "portfolio_stake_multiplier",
+    "portfolio_cap_reason",
+    "shadow_candidate_hit_probability_pct",
+    "shadow_candidate_blended_hit_probability_pct",
+    "shadow_candidate_model_edge_pct",
     "data_quality_flag",
     "batting_order",
     "opposing_starting_pitcher_name",
@@ -3404,6 +3464,225 @@ def find_bet_model_context(
         )
 
     return None
+
+
+def humanize_context_label(value: Any) -> str:
+    text_value = str(clean_value(value) or "").strip()
+    if not text_value:
+        return "Unknown"
+    known_labels = {
+        "missing_batter_history": "Batter history missing",
+        "missing_pitcher_history": "Pitcher history missing",
+        "missing_pitcher_history_and_split": "Pitcher history + split data missing",
+        "missing_batter_history_and_split": "Batter history + split data missing",
+        "complete": "Complete",
+        "complete_matchup": "Complete matchup",
+    }
+    if text_value in known_labels:
+        return known_labels[text_value]
+    return re.sub(r"\b\w", lambda match: match.group(0).upper(), text_value.replace("_", " ").replace(" and ", " & "))
+
+
+def numeric_json_value(value: Any) -> float | None:
+    numeric = pd.to_numeric(pd.Series([value]), errors="coerce").iloc[0]
+    if pd.isna(numeric):
+        return None
+    return float(numeric)
+
+
+def build_review_check(label: str, value: Any, status: str, detail: str) -> dict[str, Any]:
+    return {
+        "label": label,
+        "value": clean_value(value),
+        "status": status,
+        "detail": detail,
+    }
+
+
+def build_batter_bet_review_context(
+    payload: dict[str, Any],
+    model_context: dict[str, Any] | None,
+    *,
+    american_odds: Any = None,
+    market: Any = None,
+    line: Any = None,
+    result: str | None = None,
+) -> dict[str, Any] | None:
+    plate_appearances = payload.get("plate_appearances") or []
+    totals = payload.get("totals") or {}
+    has_story = bool(payload.get("available")) or bool(plate_appearances)
+    if not has_story and not model_context:
+        return None
+
+    context = model_context or {}
+    opening_odds = numeric_json_value(american_odds) or numeric_json_value(context.get("american_odds"))
+    latest_odds = numeric_json_value(context.get("american_odds"))
+    opening_implied = american_odds_to_implied_probability_pct(opening_odds)
+    latest_implied = numeric_json_value(context.get("sportsbook_implied_probability_pct"))
+    if latest_implied is None:
+        latest_implied = american_odds_to_implied_probability_pct(latest_odds)
+
+    clv_value = None
+    if opening_implied is not None and latest_implied is not None:
+        clv_value = float(latest_implied) - float(opening_implied)
+
+    if clv_value is None:
+        price_status = "No line match"
+        price_summary = "No comparable market snapshot is available for this bet."
+        price_tone = "neutral"
+    elif clv_value > 0.05:
+        price_status = "Beat market"
+        price_summary = "The later market was more expensive than the price we logged."
+        price_tone = "good"
+    elif clv_value < -0.05:
+        price_status = "Moved against"
+        price_summary = "The later market offered a better price than the one we logged."
+        price_tone = "bad"
+    else:
+        price_status = "Held price"
+        price_summary = "The logged price was basically in line with the later market."
+        price_tone = "neutral"
+
+    batted_balls = [
+        pa
+        for pa in plate_appearances
+        if numeric_json_value(pa.get("launch_speed")) is not None or numeric_json_value(pa.get("launch_angle")) is not None
+    ]
+    exit_velocities = [numeric_json_value(pa.get("launch_speed")) for pa in batted_balls]
+    exit_velocities = [value for value in exit_velocities if value is not None]
+    launch_angles = [numeric_json_value(pa.get("launch_angle")) for pa in batted_balls]
+    launch_angles = [value for value in launch_angles if value is not None]
+    hard_hit_balls = [value for value in exit_velocities if value >= 95]
+    avg_exit_velocity = round(float(sum(exit_velocities) / len(exit_velocities)), 1) if exit_velocities else None
+    avg_launch_angle = round(float(sum(launch_angles) / len(launch_angles)), 1) if launch_angles else None
+    hard_hit_rate = round(float(len(hard_hit_balls) / len(exit_velocities) * 100), 1) if exit_velocities else None
+    actual_hits = numeric_json_value(totals.get("hits")) or 0
+    at_bats = numeric_json_value(totals.get("at_bats")) or 0
+
+    if actual_hits > 0:
+        outcome_status = "Hit cashed"
+        outcome_summary = f"Finished {int(actual_hits)}-for-{int(at_bats)}."
+        outcome_tone = "good"
+    elif avg_exit_velocity is not None and avg_exit_velocity >= 91:
+        outcome_status = "Good contact, no hit"
+        outcome_summary = "The result missed, but the batted-ball quality was playable."
+        outcome_tone = "neutral"
+    elif at_bats > 0:
+        outcome_status = "Quiet game"
+        outcome_summary = f"Finished 0-for-{int(at_bats)} with limited hit result."
+        outcome_tone = "bad"
+    else:
+        outcome_status = "No official at-bat"
+        outcome_summary = "The bet did not get a clean at-bat sample yet."
+        outcome_tone = "neutral"
+
+    model_edge = numeric_json_value(context.get("model_edge_pct"))
+    probability = (
+        numeric_json_value(context.get("blended_hit_probability_pct"))
+        or numeric_json_value(context.get("calibrated_hit_probability_pct"))
+        or numeric_json_value(context.get("global_calibrated_hit_probability_pct"))
+    )
+    implied = numeric_json_value(context.get("sportsbook_implied_probability_pct"))
+    segment_adjustment = numeric_json_value(context.get("segment_calibration_adjustment_pct"))
+    batting_order = clean_value(context.get("batting_order"))
+    pitcher_name = clean_value(context.get("opposing_starting_pitcher_name"))
+    data_quality = clean_value(context.get("data_quality_flag"))
+
+    if model_edge is None:
+        model_status = "Model snapshot missing"
+        model_summary = "This bet does not have enough saved model context to grade the process."
+        model_tone = "neutral"
+    elif model_edge >= 1.5 and probability and probability >= 58:
+        model_status = "Process fit"
+        model_summary = "The logged bet cleared the main probability and edge checks."
+        model_tone = "good"
+    elif model_edge >= 0:
+        model_status = "Thin edge"
+        model_summary = "The model liked it, but the cushion over market was not huge."
+        model_tone = "neutral"
+    else:
+        model_status = "Price looked wrong"
+        model_summary = "The saved market price was above the model's hit chance."
+        model_tone = "bad"
+
+    checks = [
+        build_review_check(
+            "Batting order",
+            batting_order or "Unknown",
+            "pass" if numeric_json_value(batting_order) is not None else "warn",
+            "Known lineup spot at the time of the model read." if numeric_json_value(batting_order) is not None else "Lineup spot was missing from the saved snapshot.",
+        ),
+        build_review_check(
+            "Opposing starter",
+            pitcher_name or "Unknown",
+            "pass" if pitcher_name else "warn",
+            "Starter was attached to the saved matchup." if pitcher_name else "Starter context was missing or could not be joined.",
+        ),
+        build_review_check(
+            "Input quality",
+            humanize_context_label(data_quality),
+            "pass" if str(data_quality or "").lower() in {"complete", "complete_matchup"} else "warn",
+            "Full matchup inputs were available." if str(data_quality or "").lower() in {"complete", "complete_matchup"} else "One or more model inputs were partial.",
+        ),
+        build_review_check(
+            "Market move",
+            price_status,
+            "pass" if price_tone == "good" else "fail" if price_tone == "bad" else "warn",
+            price_summary,
+        ),
+        build_review_check(
+            "Contact read",
+            outcome_status,
+            "pass" if outcome_tone == "good" else "fail" if outcome_tone == "bad" else "warn",
+            outcome_summary,
+        ),
+    ]
+
+    return sanitize_for_json(
+        {
+            "price": {
+                "status": price_status,
+                "tone": price_tone,
+                "summary": price_summary,
+                "opening_american_odds": clean_value(opening_odds),
+                "latest_american_odds": clean_value(latest_odds),
+                "opening_implied_probability_pct": clean_value(opening_implied),
+                "latest_implied_probability_pct": clean_value(latest_implied),
+                "clv_implied_probability_pct": clean_value(clv_value),
+                "market": clean_value(market),
+                "line": clean_value(line),
+            },
+            "outcome": {
+                "status": outcome_status,
+                "tone": outcome_tone,
+                "summary": outcome_summary,
+                "result": clean_value(result),
+                "plate_appearances": clean_value(totals.get("plate_appearances")),
+                "at_bats": clean_value(totals.get("at_bats")),
+                "hits": clean_value(totals.get("hits")),
+                "batted_balls": len(batted_balls),
+                "hard_hit_balls": len(hard_hit_balls),
+                "avg_exit_velocity": clean_value(avg_exit_velocity),
+                "avg_launch_angle": clean_value(avg_launch_angle),
+                "hard_hit_rate_pct": clean_value(hard_hit_rate),
+            },
+            "model": {
+                "status": model_status,
+                "tone": model_tone,
+                "summary": model_summary,
+                "probability_pct": clean_value(probability),
+                "market_implied_probability_pct": clean_value(implied),
+                "edge_pct": clean_value(model_edge),
+                "segment_adjustment_pct": clean_value(segment_adjustment),
+                "segment_scope": clean_value(context.get("segment_calibration_scope")),
+                "lineup_bucket": clean_value(context.get("lineup_bucket")),
+                "probability_bucket": clean_value(context.get("probability_bucket")),
+                "data_quality_flag": clean_value(data_quality),
+                "prediction_model_variant": clean_value(context.get("prediction_model_variant")),
+            },
+            "checks": checks,
+        }
+    )
 
 
 def bet_row_has_model_context(row: pd.Series) -> bool:
@@ -7148,6 +7427,10 @@ def file_status(request: Request = None):
         "feature_group_backtest_csv": LATEST_FILES["feature_group_backtest_csv"],
         "weekly_model_retrain_md": LATEST_FILES["weekly_model_retrain_md"],
         "weekly_model_retrain_history_csv": LATEST_FILES["weekly_model_retrain_history_csv"],
+        "shadow_candidate_daily_monitor_md": LATEST_FILES["shadow_candidate_daily_monitor_md"],
+        "loss_attribution_md": LATEST_FILES["loss_attribution_md"],
+        "segmented_clv_audit_md": LATEST_FILES["segmented_clv_audit_md"],
+        "dynamic_recommendation_gates_md": LATEST_FILES["dynamic_recommendation_gates_md"],
         "production_model_joblib": MODELS_PATH / "batter_hit_combined_matchup_logistic_regression.joblib",
         "lineup_bucket_model_joblib": MODELS_PATH / "batter_hit_lineup_bucket_specialists.joblib",
         "artifact_validation_md": LATEST_FILES["artifact_validation_md"],
@@ -7576,6 +7859,9 @@ def batter_game_story(
     team: str = "",
     opponent: str = "",
     sportsbook: str = "",
+    market: str = "",
+    line: str = "",
+    american_odds: str = "",
     result: str = "",
 ):
     normalized_date = normalize_date_string(game_date)
@@ -7600,14 +7886,23 @@ def batter_game_story(
         if ballpark:
             payload["ballpark"] = ballpark
 
+        model_context = find_bet_model_context(
+            normalized_date,
+            normalized_batter_id,
+            team=team,
+            opponent=opponent,
+            sportsbook=sportsbook,
+        )
         return payload | {
-            "model_context": find_bet_model_context(
-                normalized_date,
-                normalized_batter_id,
-                team=team,
-                opponent=opponent,
-                sportsbook=sportsbook,
-            )
+            "model_context": model_context,
+            "bet_review": build_batter_bet_review_context(
+                payload,
+                model_context,
+                american_odds=american_odds,
+                market=market,
+                line=line,
+                result=result,
+            ),
         }
     except Exception as exc:
         return {
@@ -7622,6 +7917,7 @@ def batter_game_story(
             "game_pk": game_pk or "",
             "ambiguous_game": False,
             "model_context": None,
+            "bet_review": None,
         }
 
 
@@ -7948,6 +8244,7 @@ def report_markdown(report_name: str):
         "model-candidate-strategy": LATEST_FILES["model_candidate_strategy_backtest_md"],
         "shadow-candidate-training": LATEST_FILES["shadow_candidate_training_md"],
         "shadow-candidate-picks": LATEST_FILES["shadow_candidate_pick_comparison_md"],
+        "shadow-daily-monitor": LATEST_FILES["shadow_candidate_daily_monitor_md"],
         "feature-backtest": LATEST_FILES["feature_group_backtest_md"],
         "model-market-blend": LATEST_FILES["model_market_blend_backtest_md"],
         "historical-sgo-model-market": LATEST_FILES["historical_sgo_model_market_backtest_md"],
@@ -7964,6 +8261,9 @@ def report_markdown(report_name: str):
         "lineup-bucket-models": LATEST_FILES["lineup_bucket_model_comparison_md"],
         "feature-audit": LATEST_FILES["feature_audit_md"],
         "closing-line-value": LATEST_FILES["closing_line_value_md"],
+        "loss-attribution": LATEST_FILES["loss_attribution_md"],
+        "segmented-clv": LATEST_FILES["segmented_clv_audit_md"],
+        "dynamic-gates": LATEST_FILES["dynamic_recommendation_gates_md"],
         "artifact-validation": LATEST_FILES["artifact_validation_md"],
         "stats-audit": LATEST_FILES["stats_audit_md"],
     }
@@ -7981,6 +8281,10 @@ def report_markdown(report_name: str):
         "lineup-bucket-models": ".venv/bin/python scripts/compare_lineup_bucket_models.py",
         "feature-audit": ".venv/bin/python scripts/create_batter_hit_feature_audit.py --max-permutation-rows 1000",
         "closing-line-value": ".venv/bin/python scripts/create_closing_line_value_report.py",
+        "loss-attribution": ".venv/bin/python scripts/create_loss_attribution_report.py",
+        "segmented-clv": ".venv/bin/python scripts/create_segmented_clv_audit.py",
+        "dynamic-gates": ".venv/bin/python scripts/tune_dynamic_recommendation_gates.py --include-live-odds",
+        "shadow-daily-monitor": ".venv/bin/python scripts/create_shadow_candidate_daily_monitor.py",
         "artifact-validation": ".venv/bin/python scripts/validate_dashboard_artifacts.py",
         "stats-audit": ".venv/bin/python scripts/create_dashboard_stats_audit.py",
         "model-granular-audit": ".venv/bin/python scripts/audit_batter_hit_model_granular.py",

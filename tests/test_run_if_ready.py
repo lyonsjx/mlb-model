@@ -1,12 +1,18 @@
 import unittest
+from datetime import datetime, timezone
 
 import pandas as pd
 
 from scripts.run_if_ready import (
+    estimate_sgo_objects_for_games,
     get_late_odds_refresh_games,
     get_lineup_workflow_games,
     get_newly_complete_games,
+    get_sgo_target_time_window,
     is_sgo_rate_limit_error,
+    parse_sgo_event_objects_from_output,
+    record_sgo_object_usage,
+    sgo_budget_status,
     should_run_full_workflow,
 )
 
@@ -102,7 +108,11 @@ class RunIfReadyStatefulTriggerTest(unittest.TestCase):
             }
         }
 
-        refresh_games = get_late_odds_refresh_games(df, state)
+        refresh_games = get_late_odds_refresh_games(
+            df,
+            state,
+            now_dt=datetime(2026, 5, 2, 22, 0, tzinfo=timezone.utc),
+        )
         should_run, _, trigger_type, _, _, _ = should_run_full_workflow(df, state=state)
 
         self.assertEqual([game["game_pk"] for game in refresh_games], [1])
@@ -114,6 +124,78 @@ class RunIfReadyStatefulTriggerTest(unittest.TestCase):
 
         self.assertFalse(should_run)
         self.assertEqual(trigger_type, "NOT_READY")
+
+    def test_recent_lineup_refresh_skips_final_odds_refresh(self):
+        df = readiness_df(
+            [
+                {
+                    "game_pk": 1,
+                    "minutes_to_first_pitch": 45,
+                    "away_batting_order_count": 9,
+                    "home_batting_order_count": 9,
+                    "lineups_posted": True,
+                    "recommended_action": "LINEUPS_POSTED_LATE_ODDS_WINDOW",
+                }
+            ]
+        )
+        state = {
+            "games": {
+                "1": {
+                    "lineups_posted": True,
+                    "lineup_workflow_completed_at_utc": "2026-05-02T21:45:00+00:00",
+                }
+            }
+        }
+
+        refresh_games = get_late_odds_refresh_games(
+            df,
+            state,
+            now_dt=datetime(2026, 5, 2, 22, 0, tzinfo=timezone.utc),
+        )
+
+        self.assertEqual(refresh_games, [])
+
+    def test_sgo_budget_warns_and_hard_stops(self):
+        state = {"sgo_object_budget": {"used_objects": 65, "warning_limit": 70, "hard_limit": 85}}
+
+        self.assertEqual(sgo_budget_status(state, 4)["status"], "ok")
+        self.assertEqual(sgo_budget_status(state, 5)["status"], "warning")
+        self.assertEqual(sgo_budget_status(state, 21)["status"], "hard_stop")
+
+    def test_record_sgo_object_usage_updates_ledger(self):
+        state = {}
+
+        record_sgo_object_usage(
+            state=state,
+            checked_at_utc="2026-05-02T22:00:00+00:00",
+            trigger_type="NEW_LINEUPS",
+            estimated_objects=3,
+            actual_objects=4,
+            target_game_pks=["1", "2", "3"],
+        )
+
+        ledger = state["sgo_object_budget"]
+        self.assertEqual(ledger["used_objects"], 4)
+        self.assertEqual(ledger["entries"][0]["actual_objects"], 4)
+        self.assertEqual(ledger["entries"][0]["target_game_pks"], ["1", "2", "3"])
+
+    def test_sgo_target_window_uses_only_target_games(self):
+        games = [
+            {"game_pk": 1, "game_time_utc": "2026-05-02T23:07:00Z"},
+            {"game_pk": 2, "game_time_utc": "2026-05-02T23:40:00Z"},
+        ]
+
+        starts_after, starts_before = get_sgo_target_time_window(games, padding_minutes=2)
+
+        self.assertEqual(starts_after, "2026-05-02T23:05:00Z")
+        self.assertEqual(starts_before, "2026-05-02T23:42:00Z")
+        self.assertEqual(estimate_sgo_objects_for_games(games), 2)
+
+    def test_parse_sgo_object_count_from_workflow_output(self):
+        output = "hello\nSGO_EVENT_OBJECTS_RETURNED=12\nworld"
+
+        self.assertEqual(parse_sgo_event_objects_from_output(output), 12)
+        self.assertIsNone(parse_sgo_event_objects_from_output("no object count"))
 
     def test_sgo_rate_limit_cooldown_skips_workflow(self):
         df = readiness_df(

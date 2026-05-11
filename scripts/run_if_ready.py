@@ -18,6 +18,10 @@ MLB_API_BASE_URL = "https://statsapi.mlb.com/api/v1"
 LINEUP_STATE_VERSION = 1
 LATE_ODDS_REFRESH_WINDOW_MINUTES = 90
 SGO_RATE_LIMIT_COOLDOWN_MINUTES = int(os.getenv("SGO_RATE_LIMIT_COOLDOWN_MINUTES", "15"))
+SGO_DAILY_OBJECT_WARNING_LIMIT = int(os.getenv("SGO_DAILY_OBJECT_WARNING_LIMIT", "70"))
+SGO_DAILY_OBJECT_HARD_LIMIT = int(os.getenv("SGO_DAILY_OBJECT_HARD_LIMIT", "85"))
+SGO_TARGET_WINDOW_PADDING_MINUTES = int(os.getenv("SGO_TARGET_WINDOW_PADDING_MINUTES", "2"))
+SGO_FINAL_REFRESH_STALE_MINUTES = int(os.getenv("SGO_FINAL_REFRESH_STALE_MINUTES", "30"))
 
 
 def is_sgo_rate_limit_error(error_text):
@@ -75,6 +79,121 @@ def apply_sgo_rate_limit_cooldown(state, checked_at_utc):
     state["sgo_rate_limited_at_utc"] = checked_at_utc
     state["sgo_rate_limited_until_utc"] = cooldown_until.isoformat()
     return cooldown_until
+
+
+def format_utc_datetime(value):
+    """
+    Formats a timezone-aware datetime as an ISO UTC timestamp for API params.
+    """
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def parse_sgo_event_objects_from_output(output_text):
+    """
+    Extracts the machine-readable SGO object count from workflow output.
+    """
+    if not output_text:
+        return None
+
+    for line in str(output_text).splitlines():
+        line = line.strip()
+        if line.startswith("SGO_EVENT_OBJECTS_RETURNED="):
+            try:
+                return int(line.split("=", 1)[1].strip())
+            except (TypeError, ValueError):
+                return None
+
+    return None
+
+
+def get_sgo_budget_ledger(state):
+    """
+    Returns the per-slate SGO object budget ledger persisted in lineup state.
+    """
+    ledger = state.setdefault("sgo_object_budget", {})
+    ledger.setdefault("warning_limit", SGO_DAILY_OBJECT_WARNING_LIMIT)
+    ledger.setdefault("hard_limit", SGO_DAILY_OBJECT_HARD_LIMIT)
+    ledger.setdefault("used_objects", 0)
+    ledger.setdefault("entries", [])
+    return ledger
+
+
+def sgo_budget_used(state):
+    """
+    Returns objects already spent for this slate.
+    """
+    ledger = get_sgo_budget_ledger(state)
+    try:
+        return int(ledger.get("used_objects") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def sgo_budget_status(state, estimated_objects):
+    """
+    Classifies the next SGO call against the daily object budget.
+    """
+    ledger = get_sgo_budget_ledger(state)
+    warning_limit = int(ledger.get("warning_limit") or SGO_DAILY_OBJECT_WARNING_LIMIT)
+    hard_limit = int(ledger.get("hard_limit") or SGO_DAILY_OBJECT_HARD_LIMIT)
+    used_objects = sgo_budget_used(state)
+    estimated_objects = max(0, int(estimated_objects or 0))
+    projected_objects = used_objects + estimated_objects
+
+    if used_objects >= hard_limit or projected_objects > hard_limit:
+        status = "hard_stop"
+    elif projected_objects >= warning_limit:
+        status = "warning"
+    else:
+        status = "ok"
+
+    return {
+        "used_objects": used_objects,
+        "estimated_objects": estimated_objects,
+        "projected_objects": projected_objects,
+        "warning_limit": warning_limit,
+        "hard_limit": hard_limit,
+        "status": status,
+    }
+
+
+def record_sgo_object_usage(
+    state,
+    checked_at_utc,
+    trigger_type,
+    estimated_objects,
+    actual_objects,
+    target_game_pks=None,
+    budget_status="ok",
+    cached_only=False,
+):
+    """
+    Appends one SGO budget ledger entry and updates the used-object total.
+    """
+    ledger = get_sgo_budget_ledger(state)
+    try:
+        actual_objects = int(actual_objects or 0)
+    except (TypeError, ValueError):
+        actual_objects = 0
+
+    try:
+        estimated_objects = int(estimated_objects or 0)
+    except (TypeError, ValueError):
+        estimated_objects = 0
+
+    ledger["used_objects"] = sgo_budget_used(state) + max(0, actual_objects)
+    ledger.setdefault("entries", []).append(
+        {
+            "checked_at_utc": checked_at_utc,
+            "trigger_type": trigger_type,
+            "estimated_objects": max(0, estimated_objects),
+            "actual_objects": max(0, actual_objects),
+            "target_game_pks": [str(game_pk) for game_pk in target_game_pks or []],
+            "budget_status": budget_status,
+            "cached_only": bool(cached_only),
+        }
+    )
+    return ledger
 
 
 def get_schedule(game_date):
@@ -336,7 +455,7 @@ def get_lineup_workflow_games(readiness_df, state):
     return workflow_games
 
 
-def get_late_odds_refresh_games(readiness_df, state):
+def get_late_odds_refresh_games(readiness_df, state, now_dt=None):
     """
     Finds posted-lineup games that need one late pregame odds refresh.
     """
@@ -354,11 +473,37 @@ def get_late_odds_refresh_games(readiness_df, state):
         lineups_posted = bool(row["lineups_posted"])
         inside_late_window = 0 <= int(minutes_to_first_pitch) <= LATE_ODDS_REFRESH_WINDOW_MINUTES
         already_refreshed = bool(game_state.get("late_odds_refresh_completed_at_utc"))
+        recently_refreshed = game_odds_refresh_is_fresh(game_state, now_dt=now_dt)
 
-        if lineups_posted and inside_late_window and not already_refreshed:
+        if lineups_posted and inside_late_window and not already_refreshed and not recently_refreshed:
             refresh_games.append(row)
 
     return refresh_games
+
+
+def game_odds_refresh_is_fresh(game_state, now_dt=None, freshness_minutes=SGO_FINAL_REFRESH_STALE_MINUTES):
+    """
+    Treats a recent lineup workflow or late odds refresh as fresh enough to skip
+    the final pregame SGO pass.
+    """
+    if freshness_minutes <= 0:
+        return False
+
+    now_dt = now_dt or datetime.now(timezone.utc)
+    timestamp_values = [
+        game_state.get("late_odds_refresh_completed_at_utc"),
+        game_state.get("lineup_workflow_completed_at_utc"),
+    ]
+
+    for timestamp_value in timestamp_values:
+        timestamp_dt = parse_iso_datetime(timestamp_value)
+        if timestamp_dt is None:
+            continue
+
+        if (now_dt - timestamp_dt).total_seconds() <= freshness_minutes * 60:
+            return True
+
+    return False
 
 
 def get_game_pks(games):
@@ -366,6 +511,34 @@ def get_game_pks(games):
     Returns stable game primary keys from readiness rows.
     """
     return [str(game["game_pk"]) for game in games]
+
+
+def estimate_sgo_objects_for_games(games):
+    """
+    Estimates SGO billing objects as one object per targeted MLB game.
+    """
+    return len(set(get_game_pks(games)))
+
+
+def get_sgo_target_time_window(games, padding_minutes=SGO_TARGET_WINDOW_PADDING_MINUTES):
+    """
+    Builds a tight startsAfter/startsBefore window around the games that need
+    odds, so a lineup-triggered refresh does not pull the entire slate.
+    """
+    game_times = []
+
+    for game in games or []:
+        game_time = parse_iso_datetime(game.get("game_time_utc"))
+        if game_time is not None:
+            game_times.append(game_time)
+
+    if not game_times:
+        return None, None
+
+    padding = timedelta(minutes=max(0, int(padding_minutes)))
+    starts_after = min(game_times) - padding
+    starts_before = max(game_times) + padding
+    return format_utc_datetime(starts_after), format_utc_datetime(starts_before)
 
 
 def get_game_labels(games):
@@ -506,6 +679,7 @@ def run_script(script_path, prediction_date, extra_args=None):
         )
 
     print()
+    return result
 
 
 def sync_dashboard_artifacts():
@@ -570,6 +744,8 @@ def append_run_log(
     edge_rows=None,
     recommended_picks=None,
     workflow_error=None,
+    sgo_budget=None,
+    sgo_actual_objects=None,
 ):
     """
     Saves a lightweight run log to logs/run_if_ready_log.csv.
@@ -579,6 +755,7 @@ def append_run_log(
     newly_complete_games = newly_complete_games or []
     lineup_workflow_games = lineup_workflow_games or []
     late_odds_refresh_games = late_odds_refresh_games or []
+    sgo_budget = sgo_budget or {}
 
     log_row = pd.DataFrame(
         [
@@ -608,6 +785,13 @@ def append_run_log(
                 "edge_rows": edge_rows,
                 "recommended_picks": recommended_picks,
                 "workflow_error": workflow_error,
+                "sgo_budget_used_before": sgo_budget.get("used_objects"),
+                "sgo_budget_estimated_objects": sgo_budget.get("estimated_objects"),
+                "sgo_budget_projected_objects": sgo_budget.get("projected_objects"),
+                "sgo_budget_warning_limit": sgo_budget.get("warning_limit"),
+                "sgo_budget_hard_limit": sgo_budget.get("hard_limit"),
+                "sgo_budget_status": sgo_budget.get("status"),
+                "sgo_actual_objects": sgo_actual_objects,
             }
         ]
     )
@@ -642,6 +826,20 @@ def run_if_ready(game_date, force):
         force=force,
     )
     decision = "RUN" if should_run else "SKIP"
+    target_sgo_games = []
+
+    if should_run:
+        if trigger_type == "NEW_LINEUPS":
+            target_sgo_games = lineup_workflow_games
+        elif trigger_type == "LATE_ODDS_REFRESH":
+            target_sgo_games = late_odds_refresh_games
+        elif force:
+            target_sgo_games = readiness_df.to_dict("records")
+
+    estimated_sgo_objects = estimate_sgo_objects_for_games(target_sgo_games)
+    budget_snapshot = sgo_budget_status(state, estimated_sgo_objects)
+    use_cached_sgo_odds_only = should_run and budget_snapshot["status"] == "hard_stop"
+    odds_starts_after, odds_starts_before = get_sgo_target_time_window(target_sgo_games)
 
     print("=" * 100)
     print(f"Run-if-ready check for {game_date}")
@@ -649,6 +847,20 @@ def run_if_ready(game_date, force):
     print(f"Decision: {decision}")
     print(f"Trigger: {trigger_type}")
     print(f"Reason: {reason}")
+    if should_run:
+        print(
+            "SGO object budget: "
+            f"{budget_snapshot['used_objects']} used, "
+            f"{estimated_sgo_objects} estimated for this run, "
+            f"{budget_snapshot['projected_objects']} projected "
+            f"(warn {budget_snapshot['warning_limit']}, hard {budget_snapshot['hard_limit']})."
+        )
+        if budget_snapshot["status"] == "warning":
+            print("SGO budget warning: this run is allowed, but the slate is near the daily object budget.")
+        elif budget_snapshot["status"] == "hard_stop":
+            print("SGO budget hard stop: this run will use cached odds only.")
+        elif odds_starts_after and odds_starts_before:
+            print(f"Targeted SGO window: {odds_starts_after} to {odds_starts_before}")
     print()
 
     if len(readiness_df) > 0:
@@ -688,6 +900,7 @@ def run_if_ready(game_date, force):
             lineup_workflow_games=lineup_workflow_games,
             late_odds_refresh_games=late_odds_refresh_games,
             workflow_status="skipped",
+            sgo_budget=budget_snapshot,
         )
         save_lineup_state(
             game_date=game_date,
@@ -699,7 +912,19 @@ def run_if_ready(game_date, force):
         return
 
     try:
-        run_script("scripts/run_daily_predictions_with_sgo_odds.py", game_date, extra_args=["--skip-db-update"])
+        workflow_args = ["--skip-db-update"]
+
+        if use_cached_sgo_odds_only:
+            workflow_args.append("--use-cached-sgo-odds-only")
+        elif odds_starts_after and odds_starts_before and not force:
+            workflow_args.extend(["--odds-starts-after", odds_starts_after])
+            workflow_args.extend(["--odds-starts-before", odds_starts_before])
+
+        workflow_result = run_script(
+            "scripts/run_daily_predictions_with_sgo_odds.py",
+            game_date,
+            extra_args=workflow_args,
+        )
     except subprocess.CalledProcessError as error:
         workflow_completed_at_utc = datetime.now(timezone.utc).isoformat()
         error_output = "\n".join(
@@ -730,6 +955,8 @@ def run_if_ready(game_date, force):
                 workflow_status="rate_limited",
                 workflow_completed_at_utc=workflow_completed_at_utc,
                 workflow_error=f"SportsGameOdds rate limit. Cooldown until {cooldown_until.isoformat()}",
+                sgo_budget=budget_snapshot,
+                sgo_actual_objects=0,
             )
             save_lineup_state(
                 game_date=game_date,
@@ -755,16 +982,33 @@ def run_if_ready(game_date, force):
             workflow_status="failed",
             workflow_completed_at_utc=workflow_completed_at_utc,
             workflow_error=error_message,
+            sgo_budget=budget_snapshot,
         )
         sync_dashboard_artifacts()
         raise
 
     workflow_completed_at_utc = datetime.now(timezone.utc).isoformat()
     output_summary = summarize_prediction_outputs(game_date)
+    sgo_actual_objects = parse_sgo_event_objects_from_output(workflow_result.stdout)
+
+    if sgo_actual_objects is None:
+        sgo_actual_objects = 0 if use_cached_sgo_odds_only else estimated_sgo_objects
+
+    record_sgo_object_usage(
+        state=state,
+        checked_at_utc=workflow_completed_at_utc,
+        trigger_type=trigger_type,
+        estimated_objects=estimated_sgo_objects,
+        actual_objects=sgo_actual_objects,
+        target_game_pks=get_game_pks(target_sgo_games),
+        budget_status=budget_snapshot["status"],
+        cached_only=use_cached_sgo_odds_only,
+    )
 
     print("Pick refresh status: COMPLETE")
     print(f"Edge rows: {output_summary.get('edge_rows')}")
     print(f"Recommended picks: {output_summary.get('recommended_picks')}")
+    print(f"SGO objects used this run: {sgo_actual_objects}")
 
     append_run_log(
         game_date=game_date,
@@ -779,11 +1023,11 @@ def run_if_ready(game_date, force):
         workflow_completed_at_utc=workflow_completed_at_utc,
         edge_rows=output_summary.get("edge_rows"),
         recommended_picks=output_summary.get("recommended_picks"),
+        sgo_budget=budget_snapshot,
+        sgo_actual_objects=sgo_actual_objects,
     )
 
-    completed_lineup_game_pks = readiness_df.loc[
-        readiness_df["lineups_posted"].astype(bool), "game_pk"
-    ].astype(str).tolist()
+    completed_lineup_game_pks = get_game_pks(lineup_workflow_games)
 
     save_lineup_state(
         game_date=game_date,

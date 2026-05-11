@@ -19,6 +19,7 @@ const reportOptions = [
   { key: 'model-candidate-strategy', label: 'Candidate Strategy Backtest', category: 'Model Quality', description: 'Candidate model probabilities tested through actual odds and pick gates.' },
   { key: 'shadow-candidate-training', label: 'Shadow Candidate Training', category: 'Model Quality', description: 'Latest trained shadow model artifact and feature shape.' },
   { key: 'shadow-candidate-picks', label: 'Shadow Candidate Picks', category: 'Model Quality', description: 'Production picks compared with the shadow candidate lane.' },
+  { key: 'shadow-daily-monitor', label: 'Shadow Daily Monitor', category: 'Model Quality', description: 'Daily production lane vs shadow candidate promotion checks.' },
   { key: 'feature-audit', label: 'Feature Audit', category: 'Model Quality', description: 'Feature population and source audit.' },
   { key: 'weekly-model-retrain', label: 'Weekly Retrain', category: 'Model Quality', description: 'Latest retrain output and history.' },
   { key: 'feature-backtest', label: 'Feature Group Backtest', category: 'Research', description: 'Which feature groups helped or hurt.' },
@@ -28,6 +29,7 @@ const reportOptions = [
   { key: 'segment-calibration', label: 'Segment Calibration', category: 'Research', description: 'Lineup/probability/data-quality segment calibration.' },
   { key: 'high-confidence-calibration', label: 'High-Confidence Calibration', category: 'Research', description: 'Calibration for high-confidence slices.' },
   { key: 'threshold-tuning', label: 'Threshold Tuning', category: 'Research', description: 'Recommendation bucket threshold tuning.' },
+  { key: 'dynamic-gates', label: 'Dynamic Gates', category: 'Research', description: 'Candidate recommendation thresholds tuned by segment.' },
   { key: 'walk-forward-strategy', label: 'Walk-Forward Strategy', category: 'Research', description: 'Out-of-sample strategy checks for model/market blends and gates.' },
   { key: 'portfolio-rule-tuning', label: 'Portfolio Rule Tuning', category: 'Research', description: 'Same-team and same-game concentration rule tuning.' },
   { key: 'pa-adjusted-model', label: 'PA-Adjusted Model', category: 'Research', description: 'Plate appearance adjusted model backtest.' },
@@ -35,6 +37,8 @@ const reportOptions = [
   { key: 'lineup-bucket-models', label: 'Lineup Bucket Models', category: 'Research', description: 'Specialist model performance by lineup bucket.' },
   { key: 'odds-quality-timing', label: 'Odds Timing', category: 'Betting', description: 'Timing audit for odds quality.' },
   { key: 'closing-line-value', label: 'Closing Line Value', category: 'Betting', description: 'Logged bet CLV and line movement.' },
+  { key: 'segmented-clv', label: 'Segmented CLV', category: 'Betting', description: 'CLV by production, shadow, and logged-bet pick type.' },
+  { key: 'loss-attribution', label: 'Loss Attribution', category: 'Betting', description: 'Red days and losing segments broken down by source.' },
 ]
 
 const reportCategories = Array.from(new Set(reportOptions.map((report) => report.category)))
@@ -43,6 +47,8 @@ const priorityReports = [
   'model-granular-audit',
   'model-candidate-strategy',
   'shadow-candidate-picks',
+  'shadow-daily-monitor',
+  'loss-attribution',
   'stats-audit',
   'artifact-validation',
 ]

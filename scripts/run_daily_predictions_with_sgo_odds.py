@@ -180,6 +180,9 @@ def run_daily_predictions_with_sgo_odds(
     use_lineup_bucket_models=False,
     include_shadow_candidate=False,
     shadow_candidate_model_path=SHADOW_BATTER_HIT_CANDIDATE_MODEL_PATH,
+    use_cached_sgo_odds_only=False,
+    odds_starts_after=None,
+    odds_starts_before=None,
 ):
     """
     Runs the full daily MLB batter hit prediction workflow using SportsGameOdds odds.
@@ -254,9 +257,12 @@ def run_daily_predictions_with_sgo_odds(
 
     odds_path = project_root / odds_file
     use_cached_odds = (
-        not force_odds_refresh
-        and is_fresh_file(odds_path, odds_cache_minutes)
-        and cached_odds_cover_lineup_games(odds_path, prediction_date, odds_cache_min_coverage_ratio)
+        use_cached_sgo_odds_only
+        or (
+            not force_odds_refresh
+            and is_fresh_file(odds_path, odds_cache_minutes)
+            and cached_odds_cover_lineup_games(odds_path, prediction_date, odds_cache_min_coverage_ratio)
+        )
     )
 
     if use_cached_odds:
@@ -264,8 +270,22 @@ def run_daily_predictions_with_sgo_odds(
         print("=" * 100)
         print("5. Reuse cached SportsGameOdds batter hit odds")
         print("=" * 100)
-        print(f"Using fresh odds file: {odds_path}")
-        print(f"Cache window: {odds_cache_minutes:g} minutes")
+        if use_cached_sgo_odds_only:
+            print("SGO object budget mode: using cached odds only; no fresh SGO request will be made.")
+            print("SGO_EVENT_OBJECTS_RETURNED=0")
+        else:
+            print(f"Using fresh odds file: {odds_path}")
+            print(f"Cache window: {odds_cache_minutes:g} minutes")
+            print("SGO_EVENT_OBJECTS_RETURNED=0")
+
+        if not odds_path.exists():
+            print(f"Cached odds file does not exist yet. Writing an empty odds file: {odds_path}")
+            odds_path.parent.mkdir(parents=True, exist_ok=True)
+            odds_path.write_text(
+                "game_date,batter_name,sgo_player_id,team,market,line,american_odds,sportsbook,"
+                "home_team,away_team,event_id,commence_time,last_update,is_pregame_odds,"
+                "event_started,event_ended,side,sportsbook_implied_probability_pct\n"
+            )
     else:
         import_odds_command = [
             python_executable,
@@ -278,6 +298,12 @@ def run_daily_predictions_with_sgo_odds(
 
         if include_live_odds:
             import_odds_command.append("--include-live-odds")
+
+        if odds_starts_after:
+            import_odds_command.extend(["--starts-after", odds_starts_after])
+
+        if odds_starts_before:
+            import_odds_command.extend(["--starts-before", odds_starts_before])
 
         import_odds_command.append("--write-snapshot")
 
@@ -519,6 +545,19 @@ if __name__ == "__main__":
         default=str(SHADOW_BATTER_HIT_CANDIDATE_MODEL_PATH),
         help="Path to the optional shadow candidate model bundle.",
     )
+    parser.add_argument(
+        "--use-cached-sgo-odds-only",
+        action="store_true",
+        help="Do not call SportsGameOdds. Regenerate predictions and picks from the current cached odds file.",
+    )
+    parser.add_argument(
+        "--odds-starts-after",
+        help="Pass a targeted startsAfter timestamp to the SGO importer.",
+    )
+    parser.add_argument(
+        "--odds-starts-before",
+        help="Pass a targeted startsBefore timestamp to the SGO importer.",
+    )
     args = parser.parse_args()
 
     run_daily_predictions_with_sgo_odds(
@@ -535,4 +574,7 @@ if __name__ == "__main__":
         use_lineup_bucket_models=args.use_lineup_bucket_models,
         include_shadow_candidate=args.include_shadow_candidate,
         shadow_candidate_model_path=args.shadow_candidate_model_path,
+        use_cached_sgo_odds_only=args.use_cached_sgo_odds_only,
+        odds_starts_after=args.odds_starts_after,
+        odds_starts_before=args.odds_starts_before,
     )

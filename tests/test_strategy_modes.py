@@ -647,10 +647,11 @@ class StrategyModeTest(unittest.TestCase):
         self.assertEqual(payload["board_explainer"]["status"], "blocked")
 
     def test_recommended_payload_uses_current_saved_picks_when_edge_board_schema_is_missing(self):
+        fallback_game_date = api.current_mlb_date_string()
         fallback_picks_df = pd.DataFrame(
             [
                 {
-                    "game_date": "2026-05-10",
+                    "game_date": fallback_game_date,
                     "batter_id": "1",
                     "batter_name": "Saved Pick",
                     "team": "TEX",

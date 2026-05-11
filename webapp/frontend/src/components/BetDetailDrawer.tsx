@@ -45,6 +45,23 @@ function signedPercent(value?: number | null) {
   return `${numericValue > 0 ? '+' : ''}${numericValue.toFixed(1)}%`
 }
 
+function reviewToneClass(tone?: string | null) {
+  if (tone === 'good') return 'good'
+  if (tone === 'bad') return 'bad'
+  return 'neutral'
+}
+
+function compactReviewValue(value?: string | number | boolean | null) {
+  if (value === null || value === undefined || value === '') return 'Unknown'
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  return String(value)
+}
+
+function formatNumberValue(value?: number | null, suffix = '', digits = 1) {
+  if (!hasMetricValue(value)) return 'N/A'
+  return `${Number(value).toFixed(digits)}${suffix}`
+}
+
 function ScoreboardTile({
   label,
   value,
@@ -392,6 +409,9 @@ export default function BetDetailDrawer({
       team: queryValue(bet.team),
       opponent: queryValue(bet.opponent),
       sportsbook: queryValue(bet.sportsbook),
+      market: queryValue(bet.market),
+      line: queryValue(bet.line),
+      american_odds: queryValue(bet.american_odds),
       result: queryValue(bet.result),
     })
 
@@ -475,6 +495,7 @@ export default function BetDetailDrawer({
   const battingOrderLabel = hasModelSnapshot ? (enrichedModel?.batting_order || 'Unknown') : 'Unavailable'
   const pitcherLabel = hasModelSnapshot ? (enrichedModel?.opposing_starting_pitcher_name || 'Unknown') : 'Unavailable'
   const recentFormLabel = modelQualityLabel === 'Complete Matchup' ? 'Ready' : hasModelSnapshot ? 'Limited' : 'Unavailable'
+  const betReview = story?.bet_review
 
   if (!bet) return null
 
@@ -568,6 +589,64 @@ export default function BetDetailDrawer({
             />
           </div>
         )}
+
+        {betReview ? (
+          <section className="drawer-card postgame-review-card">
+            <div className="section-title-row">
+              <div>
+                <h3>Postgame Review</h3>
+                <p>What the price, result, and saved model read say after settlement.</p>
+              </div>
+            </div>
+
+            <div className="postgame-review-grid">
+              <div className={`postgame-review-tile ${reviewToneClass(betReview.price?.tone)}`}>
+                <span>Price</span>
+                <strong>{betReview.price?.status || 'No read'}</strong>
+                <small>{betReview.price?.summary || 'No market movement was matched.'}</small>
+                <dl>
+                  <div><dt>Taken</dt><dd>{formatOdds(betReview.price?.opening_american_odds)}</dd></div>
+                  <div><dt>Later</dt><dd>{formatOdds(betReview.price?.latest_american_odds)}</dd></div>
+                  <div><dt>CLV</dt><dd>{signedPercent(betReview.price?.clv_implied_probability_pct)}</dd></div>
+                </dl>
+              </div>
+
+              <div className={`postgame-review-tile ${reviewToneClass(betReview.outcome?.tone)}`}>
+                <span>Outcome</span>
+                <strong>{betReview.outcome?.status || 'No result'}</strong>
+                <small>{betReview.outcome?.summary || 'No Statcast outcome is attached yet.'}</small>
+                <dl>
+                  <div><dt>EV</dt><dd>{formatNumberValue(betReview.outcome?.avg_exit_velocity, ' mph')}</dd></div>
+                  <div><dt>Hard hit</dt><dd>{formatPercent(betReview.outcome?.hard_hit_rate_pct)}</dd></div>
+                  <div><dt>BIP</dt><dd>{betReview.outcome?.batted_balls ?? 'N/A'}</dd></div>
+                </dl>
+              </div>
+
+              <div className={`postgame-review-tile ${reviewToneClass(betReview.model?.tone)}`}>
+                <span>Model</span>
+                <strong>{betReview.model?.status || 'No snapshot'}</strong>
+                <small>{betReview.model?.summary || 'No saved model context was found.'}</small>
+                <dl>
+                  <div><dt>Prob</dt><dd>{formatPercent(betReview.model?.probability_pct)}</dd></div>
+                  <div><dt>Edge</dt><dd>{signedPercent(betReview.model?.edge_pct)}</dd></div>
+                  <div><dt>Adj</dt><dd>{signedPercent(betReview.model?.segment_adjustment_pct)}</dd></div>
+                </dl>
+              </div>
+            </div>
+
+            {betReview.checks?.length ? (
+              <div className="postgame-check-list">
+                {betReview.checks.map((check) => (
+                  <div className={`postgame-check ${check.status || 'warn'}`} key={`${check.label}-${check.value}`}>
+                    <span>{check.label}</span>
+                    <strong>{compactReviewValue(check.value)}</strong>
+                    <small>{check.detail}</small>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
 
         <section className="drawer-card plate-appearance-section">
           <div className="section-title-row">

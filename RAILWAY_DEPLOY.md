@@ -25,7 +25,8 @@ Create these Railway services in one project:
    - Source: same GitHub repository
    - Start command: `python scripts/run_if_ready.py`
    - Cron schedule: `*/15 * * * *`
-   - Narrow this window later if free-tier usage is too high.
+   - The runner tracks SportsGameOdds object usage per slate, warns at 70 projected objects, and falls back to cached odds before exceeding 85.
+   - Lineup-triggered refreshes request only a tight first-pitch window around the newly usable games instead of the full slate.
 
 Railway cron schedules are UTC.
 
@@ -52,6 +53,15 @@ Set this after Railway gives the web service a public domain:
 
 ```text
 ALLOWED_ORIGINS=https://your-service.up.railway.app
+```
+
+Optional SportsGameOdds budget controls:
+
+```text
+SGO_DAILY_OBJECT_WARNING_LIMIT=70
+SGO_DAILY_OBJECT_HARD_LIMIT=85
+SGO_TARGET_WINDOW_PADDING_MINUTES=2
+SGO_FINAL_REFRESH_STALE_MINUTES=30
 ```
 
 Do not set `VITE_API_BASE_URL` for the Railway build. The frontend should call the API on the same origin as the dashboard.

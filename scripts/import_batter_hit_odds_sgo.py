@@ -877,6 +877,8 @@ def import_batter_hit_odds_sgo(
     sleep_seconds,
     require_pregame_odds,
     write_snapshot=False,
+    starts_after_override=None,
+    starts_before_override=None,
 ):
     """
     Imports MLB batter hit odds from SportsGameOdds.
@@ -895,6 +897,8 @@ def import_batter_hit_odds_sgo(
         print("Including live/in-game odds.")
 
     starts_after, starts_before = one_day_window(prediction_date)
+    starts_after = starts_after_override or starts_after
+    starts_before = starts_before_override or starts_before
     print(f"Date window: startsAfter={starts_after}, startsBefore={starts_before}")
 
     events, notices = get_all_events(
@@ -915,6 +919,7 @@ def import_batter_hit_odds_sgo(
 
     print(f"Events returned: {len(events)}")
     print(f"Events for {prediction_date}: {len(events_for_date)}")
+    print(f"SGO_EVENT_OBJECTS_RETURNED={len(events)}")
 
     if notices:
         unique_notices = sorted(set(notices))
@@ -1042,6 +1047,14 @@ if __name__ == "__main__":
         action="store_true",
         help="Also save a timestamped copy under data/odds_snapshots for CLV tracking.",
     )
+    parser.add_argument(
+        "--starts-after",
+        help="Override the SGO startsAfter timestamp. Useful for targeted lineup refresh windows.",
+    )
+    parser.add_argument(
+        "--starts-before",
+        help="Override the SGO startsBefore timestamp. Useful for targeted lineup refresh windows.",
+    )
     args = parser.parse_args()
 
     import_batter_hit_odds_sgo(
@@ -1054,4 +1067,6 @@ if __name__ == "__main__":
         sleep_seconds=args.sleep_seconds,
         require_pregame_odds=not args.include_live_odds,
         write_snapshot=args.write_snapshot,
+        starts_after_override=args.starts_after,
+        starts_before_override=args.starts_before,
     )

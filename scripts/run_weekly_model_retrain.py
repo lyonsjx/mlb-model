@@ -43,6 +43,31 @@ def post_retrain_report_commands(model_family: str) -> list[tuple[str, str, list
             ["--include-live-odds"],
         ),
         (
+            "Model candidate strategy backtest",
+            "scripts/backtest_model_candidate_strategy.py",
+            [],
+        ),
+        (
+            "Shadow candidate daily monitor",
+            "scripts/create_shadow_candidate_daily_monitor.py",
+            [],
+        ),
+        (
+            "Dynamic recommendation gates",
+            "scripts/tune_dynamic_recommendation_gates.py",
+            ["--include-live-odds"],
+        ),
+        (
+            "Loss attribution",
+            "scripts/create_loss_attribution_report.py",
+            [],
+        ),
+        (
+            "Segmented closing line value audit",
+            "scripts/create_segmented_clv_audit.py",
+            [],
+        ),
+        (
             "Model quality audit",
             "scripts/create_model_quality_audit.py",
             [],

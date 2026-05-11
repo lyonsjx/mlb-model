@@ -416,6 +416,55 @@ export type BatterGameStorySprayPoint = {
   launch_angle?: number | null
 }
 
+export type BatterGameStoryBetReview = {
+  price?: {
+    status?: string | null
+    tone?: 'good' | 'neutral' | 'bad' | string | null
+    summary?: string | null
+    opening_american_odds?: number | null
+    latest_american_odds?: number | null
+    opening_implied_probability_pct?: number | null
+    latest_implied_probability_pct?: number | null
+    clv_implied_probability_pct?: number | null
+    market?: string | null
+    line?: string | number | null
+  } | null
+  outcome?: {
+    status?: string | null
+    tone?: 'good' | 'neutral' | 'bad' | string | null
+    summary?: string | null
+    result?: string | null
+    plate_appearances?: number | null
+    at_bats?: number | null
+    hits?: number | null
+    batted_balls?: number | null
+    hard_hit_balls?: number | null
+    avg_exit_velocity?: number | null
+    avg_launch_angle?: number | null
+    hard_hit_rate_pct?: number | null
+  } | null
+  model?: {
+    status?: string | null
+    tone?: 'good' | 'neutral' | 'bad' | string | null
+    summary?: string | null
+    probability_pct?: number | null
+    market_implied_probability_pct?: number | null
+    edge_pct?: number | null
+    segment_adjustment_pct?: number | null
+    segment_scope?: string | null
+    lineup_bucket?: string | null
+    probability_bucket?: string | null
+    data_quality_flag?: string | null
+    prediction_model_variant?: string | null
+  } | null
+  checks?: {
+    label: string
+    value?: string | number | boolean | null
+    status?: 'pass' | 'warn' | 'fail' | string
+    detail?: string | null
+  }[]
+} | null
+
 export type BatterGameStoryPayload = {
   available: boolean
   status: string
@@ -434,6 +483,7 @@ export type BatterGameStoryPayload = {
   ambiguous_game?: boolean
   candidate_game_pks?: string[]
   model_context?: Partial<PerformanceBetDetail> | null
+  bet_review?: BatterGameStoryBetReview
   ballpark?: {
     game_pk?: string
     home_team?: string | null
