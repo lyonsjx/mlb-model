@@ -502,18 +502,17 @@ def add_odds_to_predictions(prediction_date, odds_file):
     ).round(1)
 
     if "shadow_candidate_hit_probability_pct" in joined_df.columns:
+        shadow_probability = pd.to_numeric(
+            joined_df["shadow_candidate_hit_probability_pct"],
+            errors="coerce",
+        )
         joined_df["shadow_candidate_raw_model_edge_pct"] = (
-            pd.to_numeric(joined_df["shadow_candidate_hit_probability_pct"], errors="coerce")
+            shadow_probability
             - joined_df["sportsbook_implied_probability_pct"]
         ).round(1)
-        joined_df["shadow_candidate_blended_hit_probability_pct"] = joined_df.apply(
-            lambda row: blended_probability_pct(
-                row["shadow_candidate_hit_probability_pct"],
-                row["sportsbook_implied_probability_pct"],
-            )
-            if pd.notna(row.get("shadow_candidate_hit_probability_pct"))
-            else pd.NA,
-            axis=1,
+        joined_df["shadow_candidate_blended_hit_probability_pct"] = (
+            shadow_probability * MODEL_MARKET_BLEND_MODEL_WEIGHT
+            + joined_df["sportsbook_implied_probability_pct"] * (1 - MODEL_MARKET_BLEND_MODEL_WEIGHT)
         ).round(1)
         joined_df["shadow_candidate_model_edge_pct"] = (
             joined_df["shadow_candidate_blended_hit_probability_pct"]
