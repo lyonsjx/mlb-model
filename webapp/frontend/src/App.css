@@ -3484,6 +3484,8 @@ h3 {
 
 .desktop-pick-table th:nth-child(5),
 .desktop-pick-table td:nth-child(5) {
+  overflow: visible;
+  text-overflow: clip;
   width: 128px;
 }
 
