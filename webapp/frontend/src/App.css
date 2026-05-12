@@ -3443,6 +3443,7 @@ h3 {
 
 .desktop-pick-table {
   overflow-x: hidden;
+  padding-right: 12px;
 }
 
 .desktop-pick-table table {
