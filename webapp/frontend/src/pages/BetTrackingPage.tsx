@@ -1526,7 +1526,7 @@ export default function BetTrackingPage({
           <table>
             <thead>
               <tr>
-                <th>Add</th>
+                <th aria-label="Select pick"></th>
                 <th>Batter</th>
                 <th>Team</th>
                 <th>Opponent</th>
@@ -1534,7 +1534,7 @@ export default function BetTrackingPage({
                 <th>Book</th>
                 <th>Odds</th>
                 <th>Confidence</th>
-                <th>Blend Edge</th>
+                <th>Edge</th>
                 <th>Stake</th>
                 <th aria-label="Actions"></th>
               </tr>

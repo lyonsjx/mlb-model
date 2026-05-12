@@ -3460,12 +3460,15 @@ h3 {
 
 .desktop-pick-table th:nth-child(1),
 .desktop-pick-table td:nth-child(1) {
-  width: 4%;
+  width: 42px;
+  padding-left: 6px;
+  padding-right: 6px;
+  text-align: center;
 }
 
 .desktop-pick-table th:nth-child(2),
 .desktop-pick-table td:nth-child(2) {
-  width: 18%;
+  width: 19%;
 }
 
 .desktop-pick-table th:nth-child(3),
@@ -3480,7 +3483,7 @@ h3 {
 
 .desktop-pick-table th:nth-child(5),
 .desktop-pick-table td:nth-child(5) {
-  width: 9%;
+  width: 128px;
 }
 
 .desktop-pick-table th:nth-child(6),
@@ -3490,7 +3493,7 @@ h3 {
 
 .desktop-pick-table th:nth-child(7),
 .desktop-pick-table td:nth-child(7) {
-  width: 6%;
+  width: 64px;
 }
 
 .desktop-pick-table th:nth-child(8),
@@ -3500,17 +3503,17 @@ h3 {
 
 .desktop-pick-table th:nth-child(9),
 .desktop-pick-table td:nth-child(9) {
-  width: 9%;
+  width: 96px;
 }
 
 .desktop-pick-table th:nth-child(10),
 .desktop-pick-table td:nth-child(10) {
-  width: 12%;
+  width: 132px;
 }
 
 .desktop-pick-table th:nth-child(11),
 .desktop-pick-table td:nth-child(11) {
-  width: 4%;
+  width: 38px;
   padding-left: 2px;
   padding-right: 2px;
 }
@@ -3525,6 +3528,11 @@ h3 {
 .desktop-pick-table .row-action-button {
   min-width: 30px;
   width: 30px;
+}
+
+.desktop-pick-table td:nth-child(5) .status-badge {
+  display: inline-flex;
+  max-width: none;
 }
 
 .pick-card {
