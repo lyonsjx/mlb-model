@@ -4,6 +4,7 @@ import math
 from typing import Any
 
 from backend.project_paths import (
+    DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
     DEFAULT_MIN_EDGE,
     DEFAULT_MIN_RECOMMENDED_PROBABILITY,
 )
@@ -15,33 +16,33 @@ DEFAULT_DASHBOARD_PREFERENCES = {
     "strategy_mode": "balanced",
     "min_edge_pct": DEFAULT_MIN_EDGE,
     "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
-    "max_implied_probability_pct": None,
+    "max_implied_probability_pct": DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
     "min_american_odds": None,
 }
 
 STRATEGY_PROFILES = {
     "balanced": {
         "label": "Balanced",
-        "description": "Walk-forward default: more model-led, with a stronger edge cut and less tolerance for heavy chalk.",
-        "min_edge_pct": 1.5,
+        "description": "Walk-forward default with calibrated edge, a modest edge cut, and a cap on heavy chalk.",
+        "min_edge_pct": DEFAULT_MIN_EDGE,
         "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
-        "max_implied_probability_pct": None,
-        "min_american_odds": -190,
+        "max_implied_probability_pct": DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
+        "min_american_odds": None,
     },
     "selective": {
         "label": "Selective",
-        "description": "Fewer picks by requiring stronger edge, higher blended probability, and cleaner pricing.",
-        "min_edge_pct": 2.0,
+        "description": "Fewer picks by requiring stronger calibrated edge, higher probability, and cleaner pricing.",
+        "min_edge_pct": 3.0,
         "min_probability_pct": 62.0,
-        "max_implied_probability_pct": None,
-        "min_american_odds": -190,
+        "max_implied_probability_pct": DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
+        "min_american_odds": None,
     },
     "aggressive": {
         "label": "Aggressive",
         "description": "More volume from any positive tuned edge, with lineup and data-quality gates still active.",
         "min_edge_pct": 1.0,
         "min_probability_pct": 50.0,
-        "max_implied_probability_pct": None,
+        "max_implied_probability_pct": 65.0,
         "min_american_odds": -200,
     },
     "custom": {
@@ -49,15 +50,21 @@ STRATEGY_PROFILES = {
         "description": "Use the manually configured thresholds.",
         "min_edge_pct": DEFAULT_MIN_EDGE,
         "min_probability_pct": DEFAULT_MIN_RECOMMENDED_PROBABILITY,
-        "max_implied_probability_pct": None,
+        "max_implied_probability_pct": DEFAULT_MAX_RECOMMENDED_IMPLIED_PROBABILITY,
         "min_american_odds": None,
     },
 }
 
-LINEUP_SLOT_7_MIN_EDGE = 1.5
-LINEUP_SLOT_7_MIN_PROBABILITY = 58.0
-LINEUP_SLOT_8_9_MIN_EDGE = 2.0
-LINEUP_SLOT_8_9_MIN_PROBABILITY = 58.0
+LINEUP_SLOT_7_MIN_EDGE = 3.0
+LINEUP_SLOT_7_MIN_PROBABILITY = 60.0
+LINEUP_SLOT_8_9_MIN_EDGE = 4.0
+LINEUP_SLOT_8_9_MIN_PROBABILITY = 60.0
+HIGH_CONFIDENCE_PROBABILITY_PCT = 70.0
+HIGH_CONFIDENCE_MIN_EDGE_PCT = 3.0
+EXTREME_CONFIDENCE_PROBABILITY_PCT = 75.0
+EXTREME_CONFIDENCE_MIN_EDGE_PCT = 6.0
+HIGH_EDGE_MIN_PROBABILITY_PCT = 52.0
+HIGH_EDGE_THRESHOLD_PCT = 6.0
 WATCHLIST_EDGE_RELAXATION_PCT = 0.25
 WATCHLIST_MIN_EDGE_FLOOR_PCT = 0.50
 WATCHLIST_STAKE_MULTIPLIER = 0.50
@@ -120,6 +127,30 @@ def strategy_thresholds(preferences: dict[str, Any] | None = None) -> dict[str, 
     }
 
 
+def overconfidence_block_reason(edge_pct: Any, probability_pct: Any) -> str | None:
+    edge = _clean_optional_float(edge_pct)
+    probability = _clean_optional_float(probability_pct)
+    if edge is None or probability is None:
+        return None
+
+    if probability >= EXTREME_CONFIDENCE_PROBABILITY_PCT and edge < EXTREME_CONFIDENCE_MIN_EDGE_PCT:
+        return (
+            f"{EXTREME_CONFIDENCE_PROBABILITY_PCT:.0f}%+ probability needs "
+            f"{EXTREME_CONFIDENCE_MIN_EDGE_PCT:.1f}%+ calibrated edge"
+        )
+    if probability >= HIGH_CONFIDENCE_PROBABILITY_PCT and edge < HIGH_CONFIDENCE_MIN_EDGE_PCT:
+        return (
+            f"{HIGH_CONFIDENCE_PROBABILITY_PCT:.0f}%+ probability needs "
+            f"{HIGH_CONFIDENCE_MIN_EDGE_PCT:.1f}%+ calibrated edge"
+        )
+    if edge >= HIGH_EDGE_THRESHOLD_PCT and probability < HIGH_EDGE_MIN_PROBABILITY_PCT:
+        return (
+            f"{HIGH_EDGE_THRESHOLD_PCT:.1f}%+ edge still needs "
+            f"{HIGH_EDGE_MIN_PROBABILITY_PCT:.0f}%+ calibrated probability"
+        )
+    return None
+
+
 def watchlist_thresholds(preferences: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     Watchlist is intentionally softer than official recommendation rules.
@@ -161,7 +192,16 @@ def recommendation_rules_payload() -> dict[str, Any]:
         },
         "price": {
             "min_american_odds": STRATEGY_PROFILES["balanced"]["min_american_odds"],
-            "description": "Official balanced picks need an American odds price at this number or better; shorter chalk stays review-only.",
+            "max_implied_probability_pct": STRATEGY_PROFILES["balanced"]["max_implied_probability_pct"],
+            "description": "Official balanced picks cap sportsbook implied probability so heavy chalk stays review-only.",
+        },
+        "overconfidence": {
+            "high_probability_pct": HIGH_CONFIDENCE_PROBABILITY_PCT,
+            "high_probability_min_edge_pct": HIGH_CONFIDENCE_MIN_EDGE_PCT,
+            "extreme_probability_pct": EXTREME_CONFIDENCE_PROBABILITY_PCT,
+            "extreme_probability_min_edge_pct": EXTREME_CONFIDENCE_MIN_EDGE_PCT,
+            "high_edge_threshold_pct": HIGH_EDGE_THRESHOLD_PCT,
+            "high_edge_min_probability_pct": HIGH_EDGE_MIN_PROBABILITY_PCT,
         },
         "portfolio": {
             "max_official_per_team_game": PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME,
@@ -171,8 +211,8 @@ def recommendation_rules_payload() -> dict[str, Any]:
         },
         "latest_tuning_basis": {
             "report": "reports/latest_walk_forward_strategy_backtest.md",
-            "balanced_profile": "75% model / 25% market blend, edge >= 1.5%, probability >= 60%, no implied-probability cap, price >= -190",
-            "selective_profile": "75% model / 25% market blend, edge >= 2.0%, probability >= 62%, no implied-probability cap, price >= -190",
-            "note": "Walk-forward testing favored a more model-led blend. The -190 American-odds floor avoids the weak near--200 bucket seen in the clustered strategy audit.",
+            "balanced_profile": "Segment-calibrated 75% model / 25% market blend, edge >= 2.0%, probability >= 60%, implied probability <= 62%",
+            "selective_profile": "Segment-calibrated 75% model / 25% market blend, edge >= 3.0%, probability >= 62%, implied probability <= 62%",
+            "note": "DB-backed checks showed high-probability bands and lower-lineup rows were the main overconfidence risks, so official picks now use calibrated gate metrics plus explicit high-probability safeguards.",
         },
     }

@@ -521,7 +521,7 @@ export default function RecommendedPicksPage({
           <div>
             <span>Bottom-order tax</span>
             <strong>
-              Batting 7th needs {slot7Rules?.min_edge_pct.toFixed(1) ?? '1.5'}% edge at {slot7Rules?.min_probability_pct.toFixed(0) ?? '58'}% model. Spots 8-9 need {slot89Rules?.min_edge_pct.toFixed(1) ?? '2.0'}% at {slot89Rules?.min_probability_pct.toFixed(0) ?? '58'}%.
+              Batting 7th needs {slot7Rules?.min_edge_pct.toFixed(1) ?? '3.0'}% edge and {slot7Rules?.min_probability_pct.toFixed(0) ?? '60'}% model. Spots 8-9 need {slot89Rules?.min_edge_pct.toFixed(1) ?? '4.0'}% and {slot89Rules?.min_probability_pct.toFixed(0) ?? '60'}%.
             </strong>
           </div>
         </section>

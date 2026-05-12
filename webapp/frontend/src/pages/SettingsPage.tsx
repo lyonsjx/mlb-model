@@ -245,9 +245,13 @@ export default function SettingsPage({
           <div>
             <span>Lower lineup gate</span>
             <strong>
-              7th: {recommendationRules?.lineup_slot_rules?.slot_7?.min_edge_pct.toFixed(1) ?? '1.5'}% edge · 8-9:
+              7th: {recommendationRules?.lineup_slot_rules?.slot_7?.min_edge_pct.toFixed(1) ?? '3.0'}% edge +
               {' '}
-              {recommendationRules?.lineup_slot_rules?.slots_8_9?.min_edge_pct.toFixed(1) ?? '2.0'}%
+              {recommendationRules?.lineup_slot_rules?.slot_7?.min_probability_pct.toFixed(0) ?? '60'}% model · 8-9:
+              {' '}
+              {recommendationRules?.lineup_slot_rules?.slots_8_9?.min_edge_pct.toFixed(1) ?? '4.0'}% +
+              {' '}
+              {recommendationRules?.lineup_slot_rules?.slots_8_9?.min_probability_pct.toFixed(0) ?? '60'}% model
             </strong>
             <p>Bottom-order hitters need stronger edge and model probability to qualify.</p>
           </div>

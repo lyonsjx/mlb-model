@@ -4,8 +4,10 @@ import pandas as pd
 
 from scripts.model_feature_engineering import (
     EXPECTED_STAT_DELTA_FEATURES,
+    LEAGUE_ADJUSTED_WOBA_FEATURES,
     PARK_WEATHER_INTERACTION_FEATURES,
     add_expected_stat_delta_features,
+    add_league_adjusted_woba_features,
     add_park_weather_interaction_features,
     direct_database_feature_columns,
 )
@@ -88,6 +90,39 @@ class ModelFeatureEngineeringTest(unittest.TestCase):
         self.assertNotIn("expected_delta_batter_season_xwoba_minus_woba", columns)
         self.assertIn("batter_season_xwoba_before", columns)
         self.assertIn("batter_season_woba_before", columns)
+
+    def test_add_league_adjusted_woba_features_creates_context_signals(self):
+        df = pd.DataFrame(
+            [
+                {
+                    "league_season_woba_before": 0.310,
+                    "league_season_xwoba_before": 0.320,
+                    "batter_season_woba_before": 0.340,
+                    "batter_season_xwoba_before": 0.360,
+                    "opp_pitcher_season_woba_allowed_before": 0.330,
+                    "opp_pitcher_season_xwoba_allowed_before": 0.370,
+                }
+            ]
+        )
+
+        output = add_league_adjusted_woba_features(df)
+
+        for column in LEAGUE_ADJUSTED_WOBA_FEATURES:
+            self.assertIn(column, output.columns)
+
+        self.assertAlmostEqual(output.iloc[0]["league_adjusted_batter_season_woba"], 0.030)
+        self.assertAlmostEqual(output.iloc[0]["league_adjusted_batter_season_xwoba"], 0.040)
+        self.assertAlmostEqual(output.iloc[0]["league_adjusted_pitcher_season_xwoba_allowed"], 0.050)
+        self.assertAlmostEqual(output.iloc[0]["league_adjusted_matchup_xwoba_pressure"], 0.090)
+        self.assertGreater(output.iloc[0]["league_adjusted_matchup_regression_pressure"], 0)
+
+    def test_direct_database_feature_columns_maps_league_adjusted_sources(self):
+        columns = direct_database_feature_columns(["league_adjusted_matchup_xwoba_pressure"])
+
+        self.assertNotIn("league_adjusted_matchup_xwoba_pressure", columns)
+        self.assertIn("batter_season_xwoba_before", columns)
+        self.assertIn("opp_pitcher_season_xwoba_allowed_before", columns)
+        self.assertNotIn("league_season_xwoba_before", columns)
 
     def test_context_features_use_actual_matchup_side_when_available(self):
         df = pd.DataFrame(

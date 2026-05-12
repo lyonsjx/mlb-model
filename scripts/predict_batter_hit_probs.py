@@ -17,7 +17,9 @@ from backend.db import engine
 from backend.project_paths import PRODUCTION_BATTER_HIT_MODEL_PATH, SHADOW_BATTER_HIT_CANDIDATE_MODEL_PATH
 from scripts.model_feature_engineering import (
     EXPECTED_STAT_DELTA_FEATURES,
+    LEAGUE_ADJUSTED_WOBA_FEATURES,
     add_expected_stat_delta_features,
+    add_league_adjusted_woba_features,
     add_park_weather_interaction_features,
 )
 from scripts.lineup_bucket_models import DEFAULT_LINEUP_BUCKET_MODEL_PATH, predict_with_lineup_bucket_bundle
@@ -164,6 +166,9 @@ REPORT_COLUMNS = [
     "batter_split_avg_launch_angle_before",
     "pitcher_split_avg_launch_angle_allowed_before",
     *EXPECTED_STAT_DELTA_FEATURES,
+    "league_season_woba_before",
+    "league_season_xwoba_before",
+    *LEAGUE_ADJUSTED_WOBA_FEATURES,
 ]
 
 
@@ -396,6 +401,31 @@ def predict_batter_hit_probabilities(
         FROM batter_pitcher_split_features
         WHERE game_date <= :prediction_date
         ORDER BY opposing_starting_pitcher_id, batter_stand, game_date DESC, game_pk DESC
+    ),
+    league_context AS (
+        SELECT
+            CASE
+                WHEN SUM(CASE WHEN r.woba_denom > 0 THEN r.woba_denom ELSE 0.0 END) > 0
+                THEN
+                    SUM(CASE WHEN r.woba_denom > 0 THEN COALESCE(r.woba_value, 0.0) ELSE 0.0 END)
+                    / SUM(CASE WHEN r.woba_denom > 0 THEN r.woba_denom ELSE 0.0 END)
+            END AS league_season_woba_before,
+            CASE
+                WHEN SUM(CASE WHEN r.woba_denom > 0 THEN r.woba_denom ELSE 0.0 END) > 0
+                THEN
+                    SUM(
+                        CASE
+                            WHEN r.woba_denom > 0
+                            THEN COALESCE(r.estimated_woba_using_speedangle, r.woba_value, 0.0)
+                            ELSE 0.0
+                        END
+                    )
+                    / SUM(CASE WHEN r.woba_denom > 0 THEN r.woba_denom ELSE 0.0 END)
+            END AS league_season_xwoba_before
+        FROM raw_statcast r
+        WHERE r.game_date::date >= date_trunc('year', CAST(:prediction_date AS date))::date
+          AND r.game_date::date < CAST(:prediction_date AS date)
+          AND r.game_type = 'R'
     )
     SELECT
         d.game_date,
@@ -647,8 +677,11 @@ def predict_batter_hit_probabilities(
         ps.pitcher_split_fly_ball_rate_allowed_before,
         ps.pitcher_split_popup_rate_allowed_before,
         ps.pitcher_split_avg_exit_velocity_allowed_before,
-        ps.pitcher_split_avg_launch_angle_allowed_before
+        ps.pitcher_split_avg_launch_angle_allowed_before,
+        lc.league_season_woba_before,
+        lc.league_season_xwoba_before
     FROM daily_lineups d
+    CROSS JOIN league_context lc
     LEFT JOIN game_context_features gc
         ON d.game_pk = gc.game_pk
     LEFT JOIN latest_batter_features b
@@ -687,6 +720,7 @@ def predict_batter_hit_probabilities(
         return
 
     df = add_expected_stat_delta_features(df)
+    df = add_league_adjusted_woba_features(df)
     df = add_park_weather_interaction_features(df)
 
     missing_columns = [column for column in feature_columns if column not in df.columns]

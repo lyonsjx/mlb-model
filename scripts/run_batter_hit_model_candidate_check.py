@@ -21,6 +21,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(PROJECT_ROOT))
 
 from scripts.model_lab_utils import DEFAULT_MODEL_PATH, REPORTS_PATH, load_training_rows, markdown_table
+from scripts.model_feature_engineering import EXPECTED_STAT_DELTA_FEATURES, LEAGUE_ADJUSTED_WOBA_FEATURES
 
 
 def hgb(max_iter: int = 150, learning_rate: float = 0.04, l2_regularization: float = 0.0) -> Pipeline:
@@ -69,6 +70,25 @@ def candidate_models(include_heavy: bool = False) -> dict[str, object]:
             cv=3,
         )
     return candidates
+
+
+def build_feature_sets(base_feature_columns: list[str], include_feature_variants: bool = False) -> dict[str, list[str]]:
+    feature_sets = {
+        "production": list(dict.fromkeys(base_feature_columns)),
+    }
+    if not include_feature_variants:
+        return feature_sets
+
+    feature_sets["production_plus_expected_delta"] = list(
+        dict.fromkeys([*base_feature_columns, *EXPECTED_STAT_DELTA_FEATURES])
+    )
+    feature_sets["production_plus_league_adjusted"] = list(
+        dict.fromkeys([*base_feature_columns, *LEAGUE_ADJUSTED_WOBA_FEATURES])
+    )
+    feature_sets["production_plus_expected_delta_and_league"] = list(
+        dict.fromkeys([*base_feature_columns, *EXPECTED_STAT_DELTA_FEATURES, *LEAGUE_ADJUSTED_WOBA_FEATURES])
+    )
+    return feature_sets
 
 
 def make_time_folds(rows: pd.DataFrame, fold_count: int = 4, min_train_share: float = 0.40) -> list[dict]:
@@ -140,8 +160,11 @@ def calibration_bucket_table(scored_df: pd.DataFrame) -> pd.DataFrame:
         labels=["<45", "45-50", "50-55", "55-60", "60-65", "65-70", "70-75", "75-80", "80+"],
         include_lowest=True,
     )
+    group_columns = ["model_name", "probability_bucket"]
+    if "feature_set" in rows.columns:
+        group_columns = ["feature_set", *group_columns]
     table = (
-        rows.groupby(["model_name", "probability_bucket"], observed=False)
+        rows.groupby(group_columns, observed=False)
         .agg(
             rows=("actual", "size"),
             actual_hit_rate_pct=("actual", lambda value: round(float(value.mean() * 100), 2)),
@@ -156,63 +179,73 @@ def calibration_bucket_table(scored_df: pd.DataFrame) -> pd.DataFrame:
 def run(args) -> None:
     REPORTS_PATH.mkdir(parents=True, exist_ok=True)
     bundle = joblib.load(args.model_path)
-    feature_columns = list(bundle["feature_columns"])
-    rows = load_training_rows(feature_columns).dropna(subset=["target_had_hit"]).copy()
-    rows["target_had_hit"] = rows["target_had_hit"].astype(int)
-
-    if args.max_rows and len(rows) > args.max_rows:
-        rows = rows.tail(args.max_rows).copy()
-
+    base_feature_columns = list(bundle["feature_columns"])
+    feature_sets = build_feature_sets(base_feature_columns, args.include_feature_variants)
     metrics = []
     scored_frames = []
-    folds = make_time_folds(rows, fold_count=args.folds)
     candidates = candidate_models(include_heavy=args.include_heavy)
+    rows_by_feature_set = {}
+    folds_by_feature_set = {}
 
-    for fold in folds:
-        train_df = rows.loc[fold["train_mask"]].copy()
-        test_df = rows.loc[fold["test_mask"]].copy()
-        X_train = train_df[feature_columns]
-        y_train = train_df["target_had_hit"]
-        X_test = test_df[feature_columns]
-        y_test = test_df["target_had_hit"]
+    for feature_set_name, feature_columns in feature_sets.items():
+        rows = load_training_rows(feature_columns).dropna(subset=["target_had_hit"]).copy()
+        rows["target_had_hit"] = rows["target_had_hit"].astype(int)
 
-        for model_name, model in candidates.items():
-            fitted_model = model
-            fitted_model.fit(X_train, y_train)
-            train_probability = predict_probability(fitted_model, X_train)
-            test_probability = predict_probability(fitted_model, X_test)
+        if args.max_rows and len(rows) > args.max_rows:
+            rows = rows.tail(args.max_rows).copy()
 
-            for split, split_rows, probability in [
-                ("train", train_df, train_probability),
-                ("test", test_df, test_probability),
-            ]:
-                payload = summarize_probability(split_rows["target_had_hit"], probability)
-                payload.update(
-                    {
-                        "model_name": model_name,
-                        "fold": fold["fold"],
-                        "split": split,
-                        "train_range": fold["train_range"],
-                        "test_range": fold["test_range"],
-                    }
-                )
-                metrics.append(payload)
+        rows_by_feature_set[feature_set_name] = rows
+        folds = make_time_folds(rows, fold_count=args.folds)
+        folds_by_feature_set[feature_set_name] = folds
 
-            scored = test_df[["game_date", "game_pk", "batter_id", "batter_name", "team", "opponent", "target_had_hit"]].copy()
-            scored["model_name"] = model_name
-            scored["fold"] = fold["fold"]
-            scored["probability"] = test_probability
-            scored = scored.rename(columns={"target_had_hit": "actual"})
-            scored_frames.append(scored)
+        for fold in folds:
+            train_df = rows.loc[fold["train_mask"]].copy()
+            test_df = rows.loc[fold["test_mask"]].copy()
+            X_train = train_df[feature_columns]
+            y_train = train_df["target_had_hit"]
+            X_test = test_df[feature_columns]
+
+            for model_name, model in candidates.items():
+                fitted_model = model
+                fitted_model.fit(X_train, y_train)
+                train_probability = predict_probability(fitted_model, X_train)
+                test_probability = predict_probability(fitted_model, X_test)
+
+                for split, split_rows, probability in [
+                    ("train", train_df, train_probability),
+                    ("test", test_df, test_probability),
+                ]:
+                    payload = summarize_probability(split_rows["target_had_hit"], probability)
+                    payload.update(
+                        {
+                            "feature_set": feature_set_name,
+                            "feature_count": len(feature_columns),
+                            "model_name": model_name,
+                            "fold": fold["fold"],
+                            "split": split,
+                            "train_range": fold["train_range"],
+                            "test_range": fold["test_range"],
+                        }
+                    )
+                    metrics.append(payload)
+
+                scored = test_df[["game_date", "game_pk", "batter_id", "batter_name", "team", "opponent", "target_had_hit"]].copy()
+                scored["feature_set"] = feature_set_name
+                scored["model_name"] = model_name
+                scored["fold"] = fold["fold"]
+                scored["probability"] = test_probability
+                scored = scored.rename(columns={"target_had_hit": "actual"})
+                scored_frames.append(scored)
 
     metrics_df = pd.DataFrame(metrics)
     scored_df = pd.concat(scored_frames, ignore_index=True) if scored_frames else pd.DataFrame()
     test_metrics = metrics_df[metrics_df["split"] == "test"].copy()
     summary_df = (
-        test_metrics.groupby("model_name")
+        test_metrics.groupby(["feature_set", "model_name"])
         .agg(
             folds=("fold", "nunique"),
             rows=("rows", "sum"),
+            feature_count=("feature_count", "max"),
             actual_hit_rate_pct=("actual_hit_rate_pct", "mean"),
             avg_probability_pct=("avg_probability_pct", "mean"),
             calibration_error_pct=("calibration_error_pct", "mean"),
@@ -224,6 +257,7 @@ def run(args) -> None:
         .reset_index()
     )
     for column in [
+        "feature_count",
         "actual_hit_rate_pct",
         "avg_probability_pct",
         "calibration_error_pct",
@@ -235,7 +269,8 @@ def run(args) -> None:
         summary_df[column] = summary_df[column].round(5)
     summary_df = summary_df.sort_values(["brier_score", "log_loss", "calibration_error_pct"]).reset_index(drop=True)
     winner = summary_df.iloc[0].to_dict() if len(summary_df) else {}
-    production = summary_df[summary_df["model_name"] == "production_hgb"].iloc[0].to_dict() if (summary_df["model_name"] == "production_hgb").any() else {}
+    production_mask = (summary_df["feature_set"] == "production") & (summary_df["model_name"] == "production_hgb")
+    production = summary_df[production_mask].iloc[0].to_dict() if production_mask.any() else {}
 
     calibration_df = calibration_bucket_table(scored_df) if len(scored_df) else pd.DataFrame()
 
@@ -257,15 +292,16 @@ def run(args) -> None:
         "# Batter Hit Model Candidate Check",
         "",
         f"- Generated at: `{datetime.now(timezone.utc).isoformat()}`",
-        f"- Rows loaded: **{len(rows):,}**",
-        f"- Date span: **{rows['game_date'].min().date()} to {rows['game_date'].max().date()}**",
-        f"- Temporal folds: **{len(folds)}**",
+        f"- Feature sets checked: **{len(feature_sets)}** ({', '.join(feature_sets.keys())})",
+        f"- Rows loaded per feature set: **{', '.join(f'{name}: {len(rows):,}' for name, rows in rows_by_feature_set.items())}**",
+        f"- Date span: **{min(rows['game_date'].min() for rows in rows_by_feature_set.values()).date()} to {max(rows['game_date'].max() for rows in rows_by_feature_set.values()).date()}**",
+        f"- Temporal folds per feature set: **{', '.join(f'{name}: {len(folds)}' for name, folds in folds_by_feature_set.items())}**",
         f"- Heavy calibrated candidates included: **{args.include_heavy}**",
         "",
         "## Executive Read",
         "",
         (
-            f"- Best temporal-CV candidate by Brier: **{winner.get('model_name')}** at **{winner.get('brier_score')}**."
+            f"- Best temporal-CV candidate by Brier: **{winner.get('feature_set')} / {winner.get('model_name')}** at **{winner.get('brier_score')}**."
             if winner
             else "- No candidate produced scored rows."
         ),
@@ -292,17 +328,18 @@ def run(args) -> None:
         "",
     ]
 
-    if winner and winner.get("model_name") != "production_hgb" and delta_brier is not None and delta_brier > 0.00025:
+    winner_is_production = winner.get("feature_set") == "production" and winner.get("model_name") == "production_hgb"
+    if winner and not winner_is_production and delta_brier is not None and delta_brier > 0.00025:
         lines.extend(
             [
-                f"- Do **not** blindly keep production HGB. `{winner.get('model_name')}` is meaningfully ahead on temporal Brier.",
+                f"- Do **not** blindly keep production HGB. `{winner.get('feature_set')} / {winner.get('model_name')}` is meaningfully ahead on temporal Brier.",
                 "- Before promotion, run a historical odds/strategy backtest using the candidate probabilities so we know the pick board improves, not just probability scoring.",
             ]
         )
-    elif winner and winner.get("model_name") != "production_hgb":
+    elif winner and not winner_is_production:
         lines.extend(
             [
-                f"- `{winner.get('model_name')}` edges production HGB, but the margin is small.",
+                f"- `{winner.get('feature_set')} / {winner.get('model_name')}` edges production HGB, but the margin is small.",
                 "- Treat this as a warning to keep testing, not enough by itself to swap production today.",
             ]
         )
@@ -325,6 +362,11 @@ def parse_args():
     parser.add_argument("--folds", type=int, default=4)
     parser.add_argument("--max-rows", type=int, default=None)
     parser.add_argument("--include-heavy", action="store_true")
+    parser.add_argument(
+        "--include-feature-variants",
+        action="store_true",
+        help="Also test production features plus expected-delta and league-adjusted wOBA feature variants.",
+    )
     return parser.parse_args()
 
 

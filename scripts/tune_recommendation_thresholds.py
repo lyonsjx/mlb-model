@@ -117,7 +117,8 @@ def apply_lineup_slot_rules(rows: pd.DataFrame) -> pd.DataFrame:
     allowed = batting_order.isna() | (batting_order <= 6)
     allowed = allowed | (
         (batting_order == 7)
-        & ((edge >= LINEUP_SLOT_7_MIN_EDGE) | (probability >= LINEUP_SLOT_7_MIN_PROBABILITY))
+        & (edge >= LINEUP_SLOT_7_MIN_EDGE)
+        & (probability >= LINEUP_SLOT_7_MIN_PROBABILITY)
     )
     allowed = allowed | (
         batting_order.isin([8, 9])

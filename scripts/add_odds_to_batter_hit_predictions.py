@@ -376,6 +376,10 @@ def add_odds_to_predictions(prediction_date, odds_file):
     predictions_df = pd.read_csv(predictions_path)
     odds_df = pd.read_csv(odds_path)
 
+    # Defragment loaded frames once before adding many derived columns.
+    predictions_df = predictions_df.copy()
+    odds_df = odds_df.copy()
+
     required_odds_columns = [
         "game_date",
         "batter_name",
@@ -437,6 +441,7 @@ def add_odds_to_predictions(prediction_date, odds_file):
         on=["game_date", "join_batter_name"],
         suffixes=("", "_odds"),
     )
+    joined_df = joined_df.copy()
 
     matched_rows_before_event_filter = len(joined_df)
 

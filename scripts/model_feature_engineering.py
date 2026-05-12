@@ -60,6 +60,7 @@ PARK_WEATHER_INTERACTION_FEATURES = [
 
 PARK_WEATHER_ENGINEERED_PREFIX = "park_weather_"
 EXPECTED_STAT_DELTA_PREFIX = "expected_delta_"
+LEAGUE_ADJUSTED_WOBA_PREFIX = "league_adjusted_"
 
 PARK_WEATHER_SOURCE_FEATURE_COLUMNS = [
     *PARK_WEATHER_CONTEXT_COLUMNS,
@@ -146,6 +147,31 @@ EXPECTED_STAT_DELTA_SOURCE_FEATURE_COLUMNS = [
     "pitcher_split_xwoba_allowed_before",
 ]
 
+LEAGUE_ADJUSTED_WOBA_FEATURES = [
+    "league_adjusted_batter_season_woba",
+    "league_adjusted_batter_season_xwoba",
+    "league_adjusted_batter_season_xwoba_minus_woba",
+    "league_adjusted_pitcher_season_woba_allowed",
+    "league_adjusted_pitcher_season_xwoba_allowed",
+    "league_adjusted_pitcher_season_xwoba_allowed_minus_woba",
+    "league_adjusted_matchup_woba_pressure",
+    "league_adjusted_matchup_xwoba_pressure",
+    "league_adjusted_matchup_regression_pressure",
+]
+
+LEAGUE_ADJUSTED_WOBA_SOURCE_FEATURE_COLUMNS = [
+    "batter_season_woba_before",
+    "batter_season_xwoba_before",
+    "opp_pitcher_season_woba_allowed_before",
+    "opp_pitcher_season_xwoba_allowed_before",
+    "league_season_woba_before",
+    "league_season_xwoba_before",
+]
+
+
+def uses_league_adjusted_woba_features(feature_columns: list[str]) -> bool:
+    return any(column.startswith(LEAGUE_ADJUSTED_WOBA_PREFIX) for column in feature_columns)
+
 
 def direct_database_feature_columns(feature_columns: list[str]) -> list[str]:
     """
@@ -169,11 +195,16 @@ def direct_database_feature_columns(feature_columns: list[str]) -> list[str]:
     if has_expected_stat_delta:
         requested = list(dict.fromkeys([*requested, *EXPECTED_STAT_DELTA_SOURCE_FEATURE_COLUMNS]))
 
+    if uses_league_adjusted_woba_features(requested):
+        requested = list(dict.fromkeys([*requested, *LEAGUE_ADJUSTED_WOBA_SOURCE_FEATURE_COLUMNS]))
+
     return [
         column
         for column in requested
         if not column.startswith(PARK_WEATHER_ENGINEERED_PREFIX)
         and not column.startswith(EXPECTED_STAT_DELTA_PREFIX)
+        and not column.startswith(LEAGUE_ADJUSTED_WOBA_PREFIX)
+        and not column.startswith("league_season_")
     ]
 
 
@@ -345,6 +376,42 @@ def add_expected_stat_delta_features(df: pd.DataFrame) -> pd.DataFrame:
     working["expected_delta_matchup_regression_pressure"] = (
         working["expected_delta_batter_positive_regression_index"]
         + working["expected_delta_pitcher_contact_regression_index"]
+    )
+
+    return working
+
+
+def add_league_adjusted_woba_features(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Adds leak-free league-context features for season wOBA/xwOBA.
+
+    League baselines are expected to be pregame season-to-date values. Positive batter
+    values mean the hitter is above league average. Positive pitcher values mean the
+    pitcher has allowed above-average damage, so they are vulnerability signals.
+    """
+    working = df.copy()
+
+    league_woba = _numeric(working, "league_season_woba_before")
+    league_xwoba = _numeric(working, "league_season_xwoba_before")
+
+    batter_woba_vs_lg = _numeric(working, "batter_season_woba_before") - league_woba
+    batter_xwoba_vs_lg = _numeric(working, "batter_season_xwoba_before") - league_xwoba
+    pitcher_woba_allowed_vs_lg = _numeric(working, "opp_pitcher_season_woba_allowed_before") - league_woba
+    pitcher_xwoba_allowed_vs_lg = _numeric(working, "opp_pitcher_season_xwoba_allowed_before") - league_xwoba
+
+    working["league_adjusted_batter_season_woba"] = batter_woba_vs_lg
+    working["league_adjusted_batter_season_xwoba"] = batter_xwoba_vs_lg
+    working["league_adjusted_batter_season_xwoba_minus_woba"] = batter_xwoba_vs_lg - batter_woba_vs_lg
+    working["league_adjusted_pitcher_season_woba_allowed"] = pitcher_woba_allowed_vs_lg
+    working["league_adjusted_pitcher_season_xwoba_allowed"] = pitcher_xwoba_allowed_vs_lg
+    working["league_adjusted_pitcher_season_xwoba_allowed_minus_woba"] = (
+        pitcher_xwoba_allowed_vs_lg - pitcher_woba_allowed_vs_lg
+    )
+    working["league_adjusted_matchup_woba_pressure"] = batter_woba_vs_lg + pitcher_woba_allowed_vs_lg
+    working["league_adjusted_matchup_xwoba_pressure"] = batter_xwoba_vs_lg + pitcher_xwoba_allowed_vs_lg
+    working["league_adjusted_matchup_regression_pressure"] = (
+        _positive_part(working["league_adjusted_batter_season_xwoba_minus_woba"])
+        + _positive_part(working["league_adjusted_pitcher_season_xwoba_allowed_minus_woba"])
     )
 
     return working

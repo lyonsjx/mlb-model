@@ -22,10 +22,13 @@ from backend.db import engine
 from backend.model_artifacts import persist_production_model_artifact
 from scripts.model_feature_engineering import (
     EXPECTED_STAT_DELTA_FEATURES,
+    LEAGUE_ADJUSTED_WOBA_FEATURES,
     PARK_WEATHER_INTERACTION_FEATURES,
     add_expected_stat_delta_features,
+    add_league_adjusted_woba_features,
     add_park_weather_interaction_features,
 )
+from scripts.league_baselines import add_league_woba_baselines
 
 
 parser = argparse.ArgumentParser()
@@ -56,6 +59,11 @@ parser.add_argument(
     "--include-expected-stat-deltas",
     action="store_true",
     help="Include expected-minus-actual regression delta features in the trained model.",
+)
+parser.add_argument(
+    "--include-league-adjusted-woba",
+    action="store_true",
+    help="Include league-adjusted season wOBA/xwOBA context features in the trained model.",
 )
 parser.add_argument(
     "--include-contact-profile-features",
@@ -562,14 +570,22 @@ if not args.include_contact_profile_features:
 if args.include_expected_stat_deltas:
     feature_columns.extend(EXPECTED_STAT_DELTA_FEATURES)
 
+if args.include_league_adjusted_woba:
+    feature_columns.extend(LEAGUE_ADJUSTED_WOBA_FEATURES)
+
 if args.include_park_weather_interactions:
     feature_columns.extend(PARK_WEATHER_INTERACTION_FEATURES)
+
+feature_columns = list(dict.fromkeys(feature_columns))
 
 target_column = "target_had_hit"
 
 df = df.sort_values(["game_date", "batter_id"]).reset_index(drop=True)
 if args.include_expected_stat_deltas:
     df = add_expected_stat_delta_features(df)
+if args.include_league_adjusted_woba:
+    df = add_league_woba_baselines(df, engine)
+    df = add_league_adjusted_woba_features(df)
 df = add_park_weather_interaction_features(df)
 
 X = df[feature_columns]

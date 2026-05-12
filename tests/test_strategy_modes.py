@@ -56,21 +56,21 @@ class StrategyModeTest(unittest.TestCase):
     def test_selective_strategy_uses_backtest_thresholds(self):
         thresholds = strategy_thresholds({"strategy_mode": "selective"})
 
-        self.assertEqual(thresholds["min_edge_pct"], 2.0)
+        self.assertEqual(thresholds["min_edge_pct"], 3.0)
         self.assertEqual(thresholds["min_probability_pct"], 62.0)
-        self.assertIsNone(thresholds["max_implied_probability_pct"])
-        self.assertEqual(thresholds["min_american_odds"], -190.0)
+        self.assertEqual(thresholds["max_implied_probability_pct"], 62.0)
+        self.assertIsNone(thresholds["min_american_odds"])
 
     def test_recommendation_builder_rejects_prices_worse_than_strategy_floor(self):
         source_df = pd.DataFrame(
             [
                 {
                     "batter_name": "Playable Price",
-                    "model_edge_pct": 1.5,
+                    "model_edge_pct": 2.0,
                     "blended_hit_probability_pct": 62.0,
                     "sportsbook_implied_probability_pct": 60.0,
                     "sportsbook": "betmgm",
-                    "american_odds": -190,
+                    "american_odds": -150,
                     "data_quality_flag": "complete_matchup",
                     "event_matchup_matches_prediction": True,
                     "missing_batter_features": False,
@@ -96,7 +96,7 @@ class StrategyModeTest(unittest.TestCase):
         self.assertEqual(filtered_df["batter_name"].tolist(), ["Playable Price"])
         self.assertEqual(
             row_recommendation_block_reason(source_df.iloc[1], {"strategy_mode": "balanced"}),
-            "Price worse than -190",
+            "Implied probability above 62%",
         )
 
     def test_price_blocked_rows_stay_available_as_watchlist_and_radar_price_targets(self):
@@ -128,7 +128,7 @@ class StrategyModeTest(unittest.TestCase):
 
         self.assertEqual(watchlist_df["batter_name"].tolist(), ["Wait For Better Price"])
         self.assertEqual(radar_rows[0]["radar_status"], "Wait for price")
-        self.assertEqual(radar_rows[0]["target_american_odds"], -190)
+        self.assertEqual(radar_rows[0]["target_american_odds"], -163)
 
     def test_watchlist_filters_stale_odds_rows(self):
         source_df = pd.DataFrame(
@@ -257,7 +257,7 @@ class StrategyModeTest(unittest.TestCase):
                     "line": 0.5,
                     "sportsbook": " draftkings ",
                     "american_odds": -118,
-                    "model_edge_pct": 1.8,
+                    "model_edge_pct": 2.1,
                     "blended_hit_probability_pct": 62.0,
                     "sportsbook_implied_probability_pct": 55.0,
                     "data_quality_flag": "complete_matchup",
@@ -275,7 +275,7 @@ class StrategyModeTest(unittest.TestCase):
                     "line": 0.5,
                     "sportsbook": "fanduel",
                     "american_odds": -115,
-                    "model_edge_pct": 1.9,
+                    "model_edge_pct": 2.05,
                     "blended_hit_probability_pct": 62.0,
                     "sportsbook_implied_probability_pct": 55.0,
                     "data_quality_flag": "complete_matchup",
@@ -291,16 +291,16 @@ class StrategyModeTest(unittest.TestCase):
         self.assertEqual(len(official_df), 1)
         self.assertEqual(str(official_df.iloc[0]["sportsbook"]).strip().lower(), "draftkings")
         self.assertEqual(int(official_df.iloc[0]["available_books_count"]), 2)
-        self.assertIn("fanduel -115 edge 1.9%", str(official_df.iloc[0]["other_books"]))
+        self.assertIn("fanduel -115 edge 2.0%", str(official_df.iloc[0]["other_books"]))
 
     def test_strategy_filter_applies_tuned_edge_and_probability_gates(self):
         source_df = pd.DataFrame(
             [
                 {
                     "batter_name": "Keep",
-                    "model_edge_pct": 2.1,
+                    "model_edge_pct": 3.1,
                     "blended_hit_probability_pct": 62.0,
-                    "sportsbook_implied_probability_pct": 70.0,
+                    "sportsbook_implied_probability_pct": 60.0,
                     "data_quality_flag": "complete_matchup",
                     "event_matchup_matches_prediction": True,
                     "missing_batter_features": False,
@@ -332,6 +332,89 @@ class StrategyModeTest(unittest.TestCase):
         filtered_df = build_recommendation_candidate_df(source_df, {"strategy_mode": "selective"})
 
         self.assertEqual(filtered_df["batter_name"].tolist(), ["Keep"])
+
+    def test_strategy_filter_uses_segment_calibrated_gate_metrics_when_available(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "batter_name": "Raw Edge Only",
+                    "model_edge_pct": 5.0,
+                    "blended_hit_probability_pct": 65.0,
+                    "segment_calibrated_edge_pct": 1.5,
+                    "segment_calibrated_probability_pct": 59.5,
+                    "sportsbook_implied_probability_pct": 60.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "batter_name": "Calibrated Keep",
+                    "model_edge_pct": 5.0,
+                    "blended_hit_probability_pct": 65.0,
+                    "segment_calibrated_edge_pct": 2.5,
+                    "segment_calibrated_probability_pct": 62.5,
+                    "sportsbook_implied_probability_pct": 60.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        filtered_df = build_recommendation_candidate_df(source_df, {"strategy_mode": "balanced"})
+
+        self.assertEqual(filtered_df["batter_name"].tolist(), ["Calibrated Keep"])
+
+    def test_high_probability_rows_need_extra_calibrated_edge_cushion(self):
+        row = pd.Series(
+            {
+                "model_edge_pct": 8.0,
+                "blended_hit_probability_pct": 76.0,
+                "segment_calibrated_edge_pct": 5.9,
+                "segment_calibrated_probability_pct": 75.0,
+                "sportsbook_implied_probability_pct": 60.0,
+                "american_odds": -150,
+            }
+        )
+
+        self.assertEqual(
+            row_recommendation_block_reason(row, {"strategy_mode": "balanced"}),
+            "75%+ probability needs 6.0%+ calibrated edge",
+        )
+
+    def test_lower_lineup_slots_need_edge_and_probability_together(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "batter_name": "Seventh Low Edge",
+                    "batting_order": 7,
+                    "model_edge_pct": 2.5,
+                    "blended_hit_probability_pct": 64.0,
+                    "sportsbook_implied_probability_pct": 60.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "batter_name": "Seventh Keep",
+                    "batting_order": 7,
+                    "model_edge_pct": 3.1,
+                    "blended_hit_probability_pct": 61.0,
+                    "sportsbook_implied_probability_pct": 58.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        filtered_df = build_recommendation_candidate_df(source_df, {"strategy_mode": "balanced"})
+
+        self.assertEqual(filtered_df["batter_name"].tolist(), ["Seventh Keep"])
 
     def test_missing_edge_column_does_not_break_empty_board_explainer(self):
         source_df = pd.DataFrame(
@@ -522,9 +605,9 @@ class StrategyModeTest(unittest.TestCase):
             [
                 {
                     "batter_name": "Near Miss",
-                    "model_edge_pct": 1.25,
+                    "model_edge_pct": 1.8,
                     "blended_hit_probability_pct": 60.0,
-                    "sportsbook_implied_probability_pct": 66.0,
+                    "sportsbook_implied_probability_pct": 60.0,
                     "sportsbook": "betmgm",
                     "american_odds": -150,
                     "data_quality_flag": "complete_matchup",
@@ -534,9 +617,9 @@ class StrategyModeTest(unittest.TestCase):
                 },
                 {
                     "batter_name": "Too Thin",
-                    "model_edge_pct": 1.0,
+                    "model_edge_pct": 1.6,
                     "blended_hit_probability_pct": 64.0,
-                    "sportsbook_implied_probability_pct": 63.5,
+                    "sportsbook_implied_probability_pct": 60.0,
                     "sportsbook": "betmgm",
                     "american_odds": -175,
                     "data_quality_flag": "complete_matchup",
@@ -550,7 +633,7 @@ class StrategyModeTest(unittest.TestCase):
         recommended_df = build_recommendation_candidate_df(source_df, {"strategy_mode": "balanced"})
         watchlist_df = build_watchlist_candidate_df(source_df, {"strategy_mode": "balanced"})
 
-        self.assertEqual(recommended_df["batter_name"].tolist(), [])
+        self.assertEqual(len(recommended_df), 0)
         self.assertEqual(watchlist_df["batter_name"].tolist(), ["Near Miss"])
 
     def test_existing_bet_logs_get_untracked_strategy(self):
@@ -659,9 +742,9 @@ class StrategyModeTest(unittest.TestCase):
                     "market": "over_hits",
                     "line": 0.5,
                     "sportsbook": "draftkings",
-                    "american_odds": -172,
-                    "sportsbook_implied_probability_pct": 63.2,
-                    "model_edge_pct": 1.5,
+                    "american_odds": -150,
+                    "sportsbook_implied_probability_pct": 60.0,
+                    "model_edge_pct": 2.0,
                     "blended_hit_probability_pct": 64.0,
                     "calibrated_hit_probability_pct": 66.3,
                     "data_quality_flag": "complete_matchup",

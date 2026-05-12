@@ -989,7 +989,7 @@ def write_odds_snapshot(odds_df, prediction_date):
     """
     snapshot_dir = project_root / "data" / "odds_snapshots"
     snapshot_dir.mkdir(parents=True, exist_ok=True)
-    imported_at = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    imported_at = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     snapshot_df = odds_df.copy()
     snapshot_df["snapshot_imported_at_utc"] = imported_at
     snapshot_path = snapshot_dir / f"batter_hit_odds_sgo_{prediction_date}_{imported_at}.csv"

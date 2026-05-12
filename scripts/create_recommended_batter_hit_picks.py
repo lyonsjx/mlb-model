@@ -15,6 +15,10 @@ from backend.project_paths import (
 )
 from backend.pick_evidence_columns import PICK_DRAWER_CONTEXT_COLUMNS, PICK_EVIDENCE_COLUMNS
 from backend.recommendation_rules import (
+    EXTREME_CONFIDENCE_MIN_EDGE_PCT,
+    EXTREME_CONFIDENCE_PROBABILITY_PCT,
+    HIGH_CONFIDENCE_MIN_EDGE_PCT,
+    HIGH_CONFIDENCE_PROBABILITY_PCT,
     LINEUP_SLOT_7_MIN_EDGE,
     LINEUP_SLOT_7_MIN_PROBABILITY,
     LINEUP_SLOT_8_9_MIN_EDGE,
@@ -22,6 +26,7 @@ from backend.recommendation_rules import (
     PORTFOLIO_MAX_OFFICIAL_PER_GAME,
     PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME,
     PORTFOLIO_THIRD_TEAM_GAME_STAKE_MULTIPLIER,
+    overconfidence_block_reason,
     strategy_thresholds,
 )
 from scripts.odds_quality import trusted_odds_mask
@@ -180,10 +185,11 @@ def build_other_books(group, best_index):
         return ""
 
     parts = []
-    for _, row in other_rows.sort_values("model_edge_pct", ascending=False).iterrows():
+    edge_metric_column = gate_edge_column(other_rows)
+    for _, row in other_rows.sort_values(edge_metric_column, ascending=False).iterrows():
         parts.append(
             f"{row['sportsbook']} {format_odds(row['american_odds'])} "
-            f"edge {format_pct(row['model_edge_pct'])}"
+            f"edge {format_pct(row.get(edge_metric_column))}"
         )
 
     return "; ".join(parts)
@@ -208,9 +214,10 @@ def dedupe_to_best_pick_rows(df):
     ]
     available_group_columns = [column for column in group_columns if column in df.columns]
     best_rows = []
+    edge_metric_column = gate_edge_column(df)
 
     for _, group in df.groupby(available_group_columns, dropna=False):
-        sorted_group = group.sort_values("model_edge_pct", ascending=False).copy()
+        sorted_group = group.sort_values(edge_metric_column, ascending=False).copy()
         if "sportsbook" in sorted_group.columns:
             sorted_group["_sportsbook_key"] = normalized_sportsbook_series(sorted_group)
             unique_book_group = (
@@ -220,7 +227,7 @@ def dedupe_to_best_pick_rows(df):
             )
         else:
             unique_book_group = sorted_group.copy()
-        best_index = unique_book_group["model_edge_pct"].idxmax()
+        best_index = unique_book_group[edge_metric_column].idxmax()
         best_row = unique_book_group.loc[best_index].copy()
         best_row["available_books_count"] = len(unique_book_group)
         best_row["other_books"] = build_other_books(unique_book_group, best_index)
@@ -229,7 +236,7 @@ def dedupe_to_best_pick_rows(df):
     if not best_rows:
         return pd.DataFrame()
 
-    return pd.DataFrame(best_rows).sort_values("model_edge_pct", ascending=False).reset_index(drop=True)
+    return pd.DataFrame(best_rows).sort_values(edge_metric_column, ascending=False).reset_index(drop=True)
 
 
 def portfolio_text(value):
@@ -278,10 +285,11 @@ def sort_portfolio_pick_rows(df):
         return df.copy()
 
     ranked_df = df.copy()
-    probability_metric_column = probability_column(ranked_df)
+    probability_metric_column = gate_probability_column(ranked_df)
+    edge_metric_column = gate_edge_column(ranked_df)
     empty_series = pd.Series([pd.NA] * len(ranked_df), index=ranked_df.index)
     ranked_df["_portfolio_sort_edge"] = pd.to_numeric(
-        ranked_df.get("model_edge_pct", empty_series),
+        ranked_df.get(edge_metric_column, empty_series),
         errors="coerce",
     ).fillna(-999)
     ranked_df["_portfolio_sort_probability"] = pd.to_numeric(
@@ -364,7 +372,33 @@ def probability_column(df):
     return "calibrated_hit_probability_pct"
 
 
-def lineup_slot_block_reason(row, probability_metric_column):
+def gate_probability_column(df):
+    if "segment_calibrated_probability_pct" in df.columns:
+        return "segment_calibrated_probability_pct"
+    return probability_column(df)
+
+
+def gate_edge_column(df):
+    if "segment_calibrated_edge_pct" in df.columns:
+        return "segment_calibrated_edge_pct"
+    return "model_edge_pct"
+
+
+def gate_probability_value(row):
+    if "segment_calibrated_probability_pct" in row.index:
+        return row.get("segment_calibrated_probability_pct")
+    if "blended_hit_probability_pct" in row.index:
+        return row.get("blended_hit_probability_pct")
+    return row.get("calibrated_hit_probability_pct")
+
+
+def gate_edge_value(row):
+    if "segment_calibrated_edge_pct" in row.index:
+        return row.get("segment_calibrated_edge_pct")
+    return row.get("model_edge_pct")
+
+
+def lineup_slot_block_reason(row, probability_metric_column=None):
     if "batting_order" not in row.index:
         return None
 
@@ -373,16 +407,20 @@ def lineup_slot_block_reason(row, probability_metric_column):
         return None
 
     batting_order = int(batting_order)
-    edge = pd.to_numeric(pd.Series([row.get("model_edge_pct")]), errors="coerce").iloc[0]
-    probability = pd.to_numeric(pd.Series([row.get(probability_metric_column)]), errors="coerce").iloc[0]
+    edge = pd.to_numeric(pd.Series([gate_edge_value(row)]), errors="coerce").iloc[0]
+    probability_source = row.get(probability_metric_column) if probability_metric_column else gate_probability_value(row)
+    probability = pd.to_numeric(pd.Series([probability_source]), errors="coerce").iloc[0]
 
     if batting_order == 7:
-        has_edge_boost = not pd.isna(edge) and float(edge) >= LINEUP_SLOT_7_MIN_EDGE
-        has_probability_boost = not pd.isna(probability) and float(probability) >= LINEUP_SLOT_7_MIN_PROBABILITY
-        if not (has_edge_boost or has_probability_boost):
+        if (
+            pd.isna(edge)
+            or float(edge) < LINEUP_SLOT_7_MIN_EDGE
+            or pd.isna(probability)
+            or float(probability) < LINEUP_SLOT_7_MIN_PROBABILITY
+        ):
             return (
                 f"Batting 7 needs {LINEUP_SLOT_7_MIN_EDGE:.1f}%+ edge "
-                f"or {LINEUP_SLOT_7_MIN_PROBABILITY:.1f}%+ probability"
+                f"and {LINEUP_SLOT_7_MIN_PROBABILITY:.1f}%+ probability"
             )
 
     if batting_order in {8, 9}:
@@ -411,9 +449,16 @@ def apply_lineup_slot_filters(df, probability_metric_column):
 
 def apply_recommended_filters(df, min_edge, min_probability, max_implied_probability, min_american_odds=None):
     filtered_df = df.copy()
-    min_probability_column = probability_column(filtered_df)
-    filtered_df = filtered_df[filtered_df["model_edge_pct"] >= min_edge].copy()
+    min_probability_column = gate_probability_column(filtered_df)
+    edge_metric_column = gate_edge_column(filtered_df)
+    filtered_df = filtered_df[filtered_df[edge_metric_column] >= min_edge].copy()
     filtered_df = filtered_df[filtered_df[min_probability_column] >= min_probability].copy()
+    filtered_df = filtered_df[
+        filtered_df.apply(
+            lambda row: overconfidence_block_reason(gate_edge_value(row), gate_probability_value(row)) is None,
+            axis=1,
+        )
+    ].copy()
 
     if max_implied_probability is not None:
         filtered_df = filtered_df[
@@ -455,8 +500,15 @@ def build_recommended_markdown(
     max_implied_probability,
     min_american_odds=None,
 ):
-    min_probability_label = "blended hit probability" if "blended_hit_probability_pct" in picks_df.columns else "calibrated hit probability"
-    probability_metric_column = probability_column(picks_df)
+    probability_metric_column = gate_probability_column(picks_df)
+    edge_metric_column = gate_edge_column(picks_df)
+    if probability_metric_column == "segment_calibrated_probability_pct":
+        min_probability_label = "segment-calibrated hit probability"
+    elif probability_metric_column == "blended_hit_probability_pct":
+        min_probability_label = "blended hit probability"
+    else:
+        min_probability_label = "calibrated hit probability"
+    edge_label = "segment-calibrated edge" if edge_metric_column == "segment_calibrated_edge_pct" else "blended edge"
     lines = [
         f"# Recommended Batter Hit Picks — {report_date}",
         "",
@@ -466,7 +518,7 @@ def build_recommended_markdown(
         "",
         "## Filters",
         "",
-        f"- Minimum blended edge: **{min_edge:.1f}%**",
+        f"- Minimum {edge_label}: **{min_edge:.1f}%**",
         f"- Minimum {min_probability_label}: **{min_probability:.1f}%**",
         f"- Maximum sportsbook implied probability: **{format_pct(max_implied_probability) if max_implied_probability is not None else 'None'}**",
         f"- Worst acceptable American odds: **{format_odds(min_american_odds) if min_american_odds is not None else 'None'}**",
@@ -475,7 +527,9 @@ def build_recommended_markdown(
         "- `odds_quality_flag == fresh_pregame`",
         "- No missing batter or pitcher features",
         "- Pitcher-split features may be missing if the overall matchup still shows a strong edge",
-        f"- Batting 7 needs {LINEUP_SLOT_7_MIN_EDGE:.1f}%+ edge or {LINEUP_SLOT_7_MIN_PROBABILITY:.1f}%+ probability",
+        f"- {HIGH_CONFIDENCE_PROBABILITY_PCT:.0f}%+ probability needs {HIGH_CONFIDENCE_MIN_EDGE_PCT:.1f}%+ calibrated edge",
+        f"- {EXTREME_CONFIDENCE_PROBABILITY_PCT:.0f}%+ probability needs {EXTREME_CONFIDENCE_MIN_EDGE_PCT:.1f}%+ calibrated edge",
+        f"- Batting 7 needs {LINEUP_SLOT_7_MIN_EDGE:.1f}%+ edge and {LINEUP_SLOT_7_MIN_PROBABILITY:.1f}%+ probability",
         f"- Batting 8-9 needs complete matchup data, {LINEUP_SLOT_8_9_MIN_EDGE:.1f}%+ edge, and {LINEUP_SLOT_8_9_MIN_PROBABILITY:.1f}%+ probability",
         "- One best sportsbook row per batter/market/line",
         f"- Portfolio cap: max {PORTFOLIO_MAX_OFFICIAL_PER_TEAM_GAME} official picks per team/game",
@@ -487,8 +541,8 @@ def build_recommended_markdown(
         f"- Source matched odds rows: **{source_rows}**",
         f"- Recommended pick rows: **{len(picks_df)}**",
         f"- Sportsbooks represented: **{picks_df['sportsbook'].nunique() if len(picks_df) and 'sportsbook' in picks_df.columns else 0}**",
-        f"- Max blended edge: **{format_pct(picks_df['model_edge_pct'].max()) if len(picks_df) else 'N/A'}**",
-        f"- Average blended edge: **{format_pct(picks_df['model_edge_pct'].mean()) if len(picks_df) else 'N/A'}**",
+        f"- Max {edge_label}: **{format_pct(picks_df[edge_metric_column].max()) if len(picks_df) else 'N/A'}**",
+        f"- Average {edge_label}: **{format_pct(picks_df[edge_metric_column].mean()) if len(picks_df) else 'N/A'}**",
         f"- Average {min_probability_label}: **{format_pct(picks_df[probability_metric_column].mean()) if len(picks_df) else 'N/A'}**",
         "",
     ]
@@ -560,6 +614,8 @@ def create_recommended_batter_hit_picks(
         "raw_model_edge_pct",
         "calibrated_hit_probability_pct",
         "blended_hit_probability_pct",
+        "segment_calibrated_probability_pct",
+        "segment_calibrated_edge_pct",
         "sportsbook_implied_probability_pct",
         "american_odds",
     ]:

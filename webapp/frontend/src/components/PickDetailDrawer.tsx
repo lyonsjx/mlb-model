@@ -344,10 +344,10 @@ function recommendationThresholds(pick: PickRow, rules?: RecommendationRulesPayl
   return rules?.strategy_profiles?.[mode] ?? rules?.strategy_profiles?.balanced ?? {
     label: 'Balanced',
     description: '',
-    min_edge_pct: 1.5,
+    min_edge_pct: 2,
     min_probability_pct: 60,
-    max_implied_probability_pct: null,
-    min_american_odds: -190,
+    max_implied_probability_pct: 62,
+    min_american_odds: null,
   }
 }
 
@@ -372,24 +372,26 @@ function lineupGateText(
     }
   }
 
-  const edge = numericValue(pick.model_edge_pct)
-  const probability = numericValue(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct)
+  const edge = numericValue(pick.segment_calibrated_edge_pct ?? pick.model_edge_pct)
+  const probability = numericValue(
+    pick.segment_calibrated_probability_pct ?? pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct,
+  )
   const slot7 = rules?.lineup_slot_rules?.slot_7
   const slot89 = rules?.lineup_slot_rules?.slots_8_9
 
   if (battingOrderValue === 7) {
-    const minEdge = slot7?.min_edge_pct ?? 1.5
-    const minProbability = slot7?.min_probability_pct ?? 58
-    const passed = (edge !== null && edge >= minEdge) || (probability !== null && probability >= minProbability)
+    const minEdge = slot7?.min_edge_pct ?? 3
+    const minProbability = slot7?.min_probability_pct ?? 60
+    const passed = edge !== null && edge >= minEdge && probability !== null && probability >= minProbability
     return {
       status: passed ? 'pass' as RationaleStatus : 'warn' as RationaleStatus,
       value: `Batting ${battingOrderValue}`,
-      detail: `Needs ${minEdge.toFixed(1)}%+ edge or ${minProbability.toFixed(0)}%+ model probability.`,
+      detail: `Needs ${minEdge.toFixed(1)}%+ edge and ${minProbability.toFixed(0)}%+ model probability.`,
     }
   }
 
-  const minEdge = slot89?.min_edge_pct ?? 2
-  const minProbability = slot89?.min_probability_pct ?? 58
+  const minEdge = slot89?.min_edge_pct ?? 4
+  const minProbability = slot89?.min_probability_pct ?? 60
   const passed = edge !== null && edge >= minEdge && probability !== null && probability >= minProbability
   return {
     status: passed ? 'pass' as RationaleStatus : 'warn' as RationaleStatus,
@@ -405,8 +407,10 @@ function buildRationaleItems(
   rules?: RecommendationRulesPayload | null,
 ) {
   const thresholds = recommendationThresholds(pick, rules)
-  const probability = numericValue(pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct)
-  const edge = numericValue(pick.model_edge_pct)
+  const probability = numericValue(
+    pick.segment_calibrated_probability_pct ?? pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct,
+  )
+  const edge = numericValue(pick.segment_calibrated_edge_pct ?? pick.model_edge_pct)
   const implied = numericValue(pick.sportsbook_implied_probability_pct)
   const americanOdds = numericValue(pick.american_odds)
   const maxImplied = thresholds.max_implied_probability_pct

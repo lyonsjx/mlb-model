@@ -2,13 +2,16 @@ from pathlib import Path
 import math
 import re
 import shutil
+import sys
 
 import pandas as pd
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.append(str(PROJECT_ROOT))
 
 from backend.model_artifacts import load_local_model_metadata
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
 REPORTS_PATH = PROJECT_ROOT / "reports"
 DATA_PATH = PROJECT_ROOT / "data"
 

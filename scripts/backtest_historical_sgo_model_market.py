@@ -26,9 +26,12 @@ sys.path.append(str(PROJECT_ROOT))
 from backend.db import engine
 from scripts.model_feature_engineering import (
     add_expected_stat_delta_features,
+    add_league_adjusted_woba_features,
     add_park_weather_interaction_features,
     direct_database_feature_columns,
+    uses_league_adjusted_woba_features,
 )
+from scripts.league_baselines import add_league_woba_baselines
 from scripts.add_odds_to_batter_hit_predictions import normalize_name, normalize_team
 from scripts.create_model_quality_audit import markdown_table
 
@@ -141,6 +144,9 @@ def load_matchup_rows(feature_columns: list[str]) -> pd.DataFrame:
     rows["join_opponent"] = rows["opponent"].apply(normalize_team)
     rows["target_had_hit"] = pd.to_numeric(rows["target_had_hit"], errors="coerce")
     rows = add_expected_stat_delta_features(rows)
+    if uses_league_adjusted_woba_features(feature_columns):
+        rows = add_league_woba_baselines(rows, engine)
+        rows = add_league_adjusted_woba_features(rows)
     rows = add_park_weather_interaction_features(rows)
     return rows.dropna(subset=["game_date", "target_had_hit"]).copy()
 
