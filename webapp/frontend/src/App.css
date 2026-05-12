@@ -3508,14 +3508,15 @@ h3 {
 
 .desktop-pick-table th:nth-child(10),
 .desktop-pick-table td:nth-child(10) {
-  width: 132px;
+  width: 124px;
 }
 
 .desktop-pick-table th:nth-child(11),
 .desktop-pick-table td:nth-child(11) {
-  width: 38px;
-  padding-left: 2px;
-  padding-right: 2px;
+  width: 52px;
+  padding-left: 4px;
+  padding-right: 6px;
+  text-align: center;
 }
 
 .desktop-pick-table .player-identity,
@@ -3526,8 +3527,12 @@ h3 {
 }
 
 .desktop-pick-table .row-action-button {
-  min-width: 30px;
-  width: 30px;
+  min-width: 32px;
+  width: 32px;
+}
+
+.desktop-pick-table .row-action-cell {
+  overflow: visible;
 }
 
 .desktop-pick-table td:nth-child(5) .status-badge {
