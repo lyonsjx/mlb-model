@@ -3443,7 +3443,7 @@ h3 {
 
 .desktop-pick-table {
   overflow-x: hidden;
-  padding-right: 12px;
+  padding-right: 16px;
 }
 
 .desktop-pick-table table {
@@ -3479,7 +3479,7 @@ h3 {
 
 .desktop-pick-table th:nth-child(4),
 .desktop-pick-table td:nth-child(4) {
-  width: 9%;
+  width: 10%;
 }
 
 .desktop-pick-table th:nth-child(5),
@@ -3499,24 +3499,24 @@ h3 {
 
 .desktop-pick-table th:nth-child(8),
 .desktop-pick-table td:nth-child(8) {
-  width: 13%;
+  width: 12%;
 }
 
 .desktop-pick-table th:nth-child(9),
 .desktop-pick-table td:nth-child(9) {
-  width: 96px;
+  width: 76px;
 }
 
 .desktop-pick-table th:nth-child(10),
 .desktop-pick-table td:nth-child(10) {
-  width: 124px;
+  width: 76px;
 }
 
 .desktop-pick-table th:nth-child(11),
 .desktop-pick-table td:nth-child(11) {
-  width: 52px;
-  padding-left: 4px;
-  padding-right: 6px;
+  width: 56px;
+  padding-left: 6px;
+  padding-right: 10px;
   text-align: center;
 }
 
@@ -3530,6 +3530,7 @@ h3 {
 .desktop-pick-table .row-action-button {
   min-width: 32px;
   width: 32px;
+  box-shadow: none;
 }
 
 .desktop-pick-table .row-action-cell {

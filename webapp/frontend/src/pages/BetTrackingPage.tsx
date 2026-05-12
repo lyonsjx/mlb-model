@@ -1566,7 +1566,7 @@ export default function BetTrackingPage({
                     </td>
                     <td data-label="Blend Edge">{formatPercent(pick.model_edge_pct)}</td>
                     <td data-label="Stake">
-                      {pick.suggested_units?.toFixed(2) ?? '0.00'}u · {formatCurrency(pick.suggested_stake_dollars)}
+                      {formatCurrency(pick.suggested_stake_dollars)}
                     </td>
                     <td className="row-action-cell" data-label="Actions">
                       <button
