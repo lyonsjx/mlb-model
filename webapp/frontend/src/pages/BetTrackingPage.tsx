@@ -185,6 +185,14 @@ function pickCandidateScore(pick: PickRow) {
   )
 }
 
+function pickCanBeAddedToBetSlip(pick: PickRow) {
+  return (
+    safeNumber(pick.american_odds, 0) !== 0 &&
+    safeNumber(pick.suggested_units, 0) > 0 &&
+    safeNumber(pick.suggested_stake_dollars, 0) > 0
+  )
+}
+
 function dedupePickCandidates(picks: PickRow[]) {
   const byCandidate = new Map<string, PickRow>()
 
@@ -432,7 +440,10 @@ export default function BetTrackingPage({
     () => [...loggedPicks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
     [loggedPicks],
   )
-  const availablePickKeys = useMemo(() => new Set(addablePicks.map((pick) => pickKey(pick))), [addablePicks])
+  const availablePickKeys = useMemo(
+    () => new Set(addablePicks.filter(pickCanBeAddedToBetSlip).map((pick) => pickKey(pick))),
+    [addablePicks],
+  )
   const activeSelectedKeys = useMemo(
     () => selectedKeys.filter((key) => availablePickKeys.has(key)),
     [availablePickKeys, selectedKeys],
@@ -558,6 +569,8 @@ export default function BetTrackingPage({
   }, [manualPlayerSearch, playerOptions])
 
   function togglePick(key: string) {
+    if (!availablePickKeys.has(key)) return
+
     setSelectedKeys((currentKeys) =>
       currentKeys.includes(key)
         ? currentKeys.filter((currentKey) => currentKey !== key && availablePickKeys.has(currentKey))
@@ -584,7 +597,7 @@ export default function BetTrackingPage({
     }
 
     const watchlistNote = `Watchlist: ${pick.watchlist_reason ?? 'Manual review'}`
-    return [watchlistNote, portfolioNote, notes].filter(Boolean).join(' | ')
+    return [watchlistNote, pick.price_target, portfolioNote, notes].filter(Boolean).join(' | ')
   }
 
   function modelSnapshotForPick(pick: PickRow) {
@@ -794,7 +807,7 @@ export default function BetTrackingPage({
     try {
       const rows = addablePicks
         .map((pick) => ({ pick, key: pickKey(pick) }))
-        .filter((item) => activeSelectedKeys.includes(item.key))
+        .filter((item) => activeSelectedKeys.includes(item.key) && pickCanBeAddedToBetSlip(item.pick))
         .map(({ pick }) => ({
           bet_date: betDate,
           game_date: pick.game_date ?? '',
@@ -1181,7 +1194,7 @@ export default function BetTrackingPage({
           <div>
             <h2>Add Bets from Picks</h2>
             <p>
-              Official recommendations are shown by default. Watchlist and radar rows stay hidden unless you deliberately review them.
+              Official recommendations are shown by default. Watchlist, radar, and price-target rows stay hidden unless you deliberately review them.
               {officialPickCount ? ` ${officialPickCount} official play(s) available.` : ''}
               {hiddenReviewPickCount ? ` ${hiddenReviewPickCount} review-only row(s) hidden.` : ''}
               {hiddenLoggedPickCount ? ` ${hiddenLoggedPickCount} already logged.` : ''}
@@ -1391,14 +1404,27 @@ export default function BetTrackingPage({
               const key = pickKey(pick)
               const isSelected = activeSelectedKeys.includes(key)
               const confidence = getPickConfidence(pick)
+              const canAddPick = pickCanBeAddedToBetSlip(pick)
               return (
-                <article className={isSelected ? 'mobile-pick-row is-selected' : 'mobile-pick-row'} key={key}>
+                <article
+                  className={[
+                    'mobile-pick-row',
+                    isSelected ? 'is-selected' : '',
+                    canAddPick ? '' : 'is-review-only',
+                  ].filter(Boolean).join(' ')}
+                  key={key}
+                >
                   <button
                     className="mobile-pick-toggle"
                     onClick={() => togglePick(key)}
                     type="button"
-                    aria-label={`${isSelected ? 'Remove' : 'Add'} ${pick.batter_name ?? 'pick'}`}
+                    aria-label={
+                      canAddPick
+                        ? `${isSelected ? 'Remove' : 'Add'} ${pick.batter_name ?? 'pick'}`
+                        : `${pick.batter_name ?? 'Pick'} is a price target, not a sized bet yet`
+                    }
                     aria-pressed={isSelected}
+                    disabled={!canAddPick}
                   >
                     {isSelected ? <Check size={17} /> : <Plus size={17} />}
                   </button>
@@ -1430,6 +1456,8 @@ export default function BetTrackingPage({
                       <span className={confidence.className}>{confidence.label}</span>
                       {pick.recommendation_tier === 'Watchlist' ? <span>Review only</span> : null}
                       {pick.recommendation_tier === 'Radar' ? <span>{pick.price_target ?? 'Radar row'}</span> : null}
+                      {pick.recommendation_tier !== 'Radar' && pick.price_target ? <span>{pick.price_target}</span> : null}
+                      {!canAddPick ? <span>Target only</span> : null}
                       <span>{pick.sportsbook ?? 'Book'} {formatOdds(pick.american_odds)}</span>
                       <span>{pick.suggested_units?.toFixed(2) ?? '0.00'}u</span>
                       <span>{formatCurrency(pick.suggested_stake_dollars)}</span>
@@ -1542,10 +1570,17 @@ export default function BetTrackingPage({
             <tbody>
               {addablePicks.map((pick) => {
                 const key = pickKey(pick)
+                const canAddPick = pickCanBeAddedToBetSlip(pick)
                 return (
-                  <tr key={key}>
+                  <tr className={canAddPick ? undefined : 'is-review-only'} key={key}>
                     <td data-label="Add">
-                      <input checked={activeSelectedKeys.includes(key)} onChange={() => togglePick(key)} type="checkbox" />
+                      <input
+                        checked={activeSelectedKeys.includes(key)}
+                        disabled={!canAddPick}
+                        onChange={() => togglePick(key)}
+                        title={canAddPick ? 'Add to bet slip' : 'Price target only. Add manually once the price is playable.'}
+                        type="checkbox"
+                      />
                     </td>
                     <td data-label="Batter"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
                     <td data-label="Team"><TeamBadge team={pick.team} /></td>
@@ -1566,7 +1601,7 @@ export default function BetTrackingPage({
                     </td>
                     <td data-label="Blend Edge">{formatPercent(pick.model_edge_pct)}</td>
                     <td data-label="Stake">
-                      {formatCurrency(pick.suggested_stake_dollars)}
+                      {canAddPick ? formatCurrency(pick.suggested_stake_dollars) : 'Target only'}
                     </td>
                     <td className="row-action-cell" data-label="Actions">
                       <button

@@ -3389,6 +3389,14 @@ h3 {
   max-width: 190px;
 }
 
+.desktop-pick-table tr.is-review-only td {
+  color: var(--text-muted);
+}
+
+.desktop-pick-table tr.is-review-only input[type='checkbox'] {
+  cursor: not-allowed;
+}
+
 .bet-log-table-card.is-compact-log table {
   table-layout: fixed;
 }
@@ -8246,6 +8254,11 @@ input[type='range']::-moz-range-thumb {
     background: #f5fbff;
   }
 
+  .mobile-pick-row.is-review-only {
+    background: #fbfcff;
+    border-style: dashed;
+  }
+
   .mobile-pick-main {
     grid-column: 1;
     grid-row: 1;
@@ -8394,6 +8407,13 @@ input[type='range']::-moz-range-thumb {
     border-color: var(--accent);
     background: var(--accent);
     color: #ffffff;
+  }
+
+  .mobile-pick-toggle:disabled {
+    background: var(--bg-subtle);
+    box-shadow: none;
+    color: var(--text-muted);
+    cursor: not-allowed;
   }
 
   .mobile-bet-slip {

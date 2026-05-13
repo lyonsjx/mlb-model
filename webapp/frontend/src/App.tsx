@@ -10,6 +10,7 @@ import LoginPage from './components/LoginPage'
 import ToastStack from './components/ToastStack'
 import { apiFetch } from './lib/api'
 import { formatDateTime } from './lib/formatters'
+import { radarTargetToPickRow } from './lib/pickRows'
 import type {
   AuthStatus,
   AlertsPayload,
@@ -108,13 +109,32 @@ function pickRowIdentity(pick: PickRow) {
 }
 
 function dedupePickRows(rows: PickRow[]) {
-  const seen = new Set<string>()
-  return rows.filter((row) => {
+  const rowsByKey = new Map<string, PickRow>()
+
+  rows.forEach((row) => {
     const key = pickRowIdentity(row)
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
+    const existingRow = rowsByKey.get(key)
+    if (!existingRow) {
+      rowsByKey.set(key, row)
+      return
+    }
+
+    rowsByKey.set(key, {
+      ...existingRow,
+      radar_status: existingRow.radar_status ?? row.radar_status,
+      radar_reason: existingRow.radar_reason ?? row.radar_reason,
+      price_target: existingRow.price_target ?? row.price_target,
+      target_american_odds: existingRow.target_american_odds ?? row.target_american_odds,
+      target_implied_probability_pct: existingRow.target_implied_probability_pct ?? row.target_implied_probability_pct,
+      best_book: existingRow.best_book ?? row.best_book,
+      best_odds: existingRow.best_odds ?? row.best_odds,
+      worst_book: existingRow.worst_book ?? row.worst_book,
+      worst_odds: existingRow.worst_odds ?? row.worst_odds,
+      book_implied_spread_pct: existingRow.book_implied_spread_pct ?? row.book_implied_spread_pct,
+    })
   })
+
+  return Array.from(rowsByKey.values())
 }
 
 function hasAnyPickPayload(payload: {
@@ -263,9 +283,10 @@ function App() {
   const [runningPipelineEndpoint, setRunningPipelineEndpoint] = useState<string | null>(null)
   const [activePipelineJob, setActivePipelineJob] = useState<PipelineJob | null>(null)
   const [pipelineActionNotice, setPipelineActionNotice] = useState<string | null>(null)
+  const radarTargetPicks = useMemo(() => pickRadarRows.map(radarTargetToPickRow), [pickRadarRows])
   const betTrackingPicks = useMemo(
-    () => dedupePickRows([...recommendedPicks, ...watchlistPicks, ...radarBetPicks]),
-    [recommendedPicks, watchlistPicks, radarBetPicks],
+    () => dedupePickRows([...recommendedPicks, ...watchlistPicks, ...radarBetPicks, ...radarTargetPicks]),
+    [recommendedPicks, watchlistPicks, radarBetPicks, radarTargetPicks],
   )
   const [pipelineActionError, setPipelineActionError] = useState<string | null>(null)
   const refreshGuardRef = useRef({

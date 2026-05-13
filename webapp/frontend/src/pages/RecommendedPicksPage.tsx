@@ -11,6 +11,7 @@ import TeamBadge from '../components/TeamBadge'
 import ToastStack, { type ToastMessage } from '../components/ToastStack'
 import { apiFetch } from '../lib/api'
 import { formatCurrency, formatOdds, formatPercent } from '../lib/formatters'
+import { radarTargetToPickRow } from '../lib/pickRows'
 import type {
   DashboardPreferences,
   LeagueBenchmarksPayload,
@@ -309,13 +310,26 @@ export default function RecommendedPicksPage({
     () => new Set([...recommendedContexts, ...watchlistContexts]),
     [recommendedContexts, watchlistContexts],
   )
+  const normalizedRadarTargetPicks = useMemo(
+    () => pickRadarRows.map(radarTargetToPickRow),
+    [pickRadarRows],
+  )
   const displayRadarBetPicks = useMemo(
     () => filterLowerTierDuplicates(radarBetPicks, lowerTierExcludedContexts),
     [radarBetPicks, lowerTierExcludedContexts],
   )
+  const radarBetContexts = useMemo(() => pickBoardContextSet(displayRadarBetPicks), [displayRadarBetPicks])
+  const radarTargetExcludedContexts = useMemo(
+    () => new Set([...lowerTierExcludedContexts, ...radarBetContexts]),
+    [lowerTierExcludedContexts, radarBetContexts],
+  )
+  const displayRadarTargetPicks = useMemo(
+    () => filterLowerTierDuplicates(normalizedRadarTargetPicks, radarTargetExcludedContexts),
+    [normalizedRadarTargetPicks, radarTargetExcludedContexts],
+  )
   const allPickRows = useMemo(
-    () => [...picks, ...displayWatchlistPicks, ...displayRadarBetPicks],
-    [picks, displayWatchlistPicks, displayRadarBetPicks],
+    () => [...picks, ...displayWatchlistPicks, ...displayRadarBetPicks, ...displayRadarTargetPicks],
+    [picks, displayWatchlistPicks, displayRadarBetPicks, displayRadarTargetPicks],
   )
   const teamOptions = Array.from(new Set(allPickRows.map((pick) => pick.team).filter(Boolean))).sort()
   const sportsbookOptions = Array.from(new Set(allPickRows.map((pick) => pick.sportsbook).filter(Boolean))).sort()
@@ -379,7 +393,7 @@ export default function RecommendedPicksPage({
   const radarEmptyBody = displayRadarBetPicks.length
     ? 'The current filters are hiding radar rows. Reset filters to review price targets and near-misses.'
     : 'No radar rows are tracked. Radar fills when a row needs a better price or one additional validation check.'
-  const topRadarRows = pickRadarRows.slice(0, 8)
+  const topRadarRows = normalizedRadarTargetPicks.slice(0, 8)
   const allFilteredPicks = [...filteredPicks, ...filteredWatchlist, ...filteredRadarBets]
     .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
 
@@ -409,10 +423,15 @@ export default function RecommendedPicksPage({
   useEffect(() => {
     if (!selectedPick) return
 
-    const latestPick = allPickRows.find((pick) => rowRefreshKey(pick) === rowRefreshKey(selectedPick))
+    const refreshRows =
+      selectedPick.radar_status || selectedPick.price_target
+        ? [...normalizedRadarTargetPicks, ...allPickRows]
+        : allPickRows
+    const latestPick = refreshRows.find((pick) => rowRefreshKey(pick) === rowRefreshKey(selectedPick))
+    if (!latestPick || latestPick === selectedPick) return
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSelectedPick(latestPick ?? null)
-  }, [allPickRows, selectedPick])
+    setSelectedPick(latestPick)
+  }, [allPickRows, normalizedRadarTargetPicks, selectedPick])
 
   const strategyLabel = preferences?.strategy_mode
     ? preferences.strategy_mode.charAt(0).toUpperCase() + preferences.strategy_mode.slice(1)
@@ -787,7 +806,7 @@ export default function RecommendedPicksPage({
             <h2>Price Targets</h2>
             <p>Near-misses and better-price candidates from the radar.</p>
           </div>
-          <span className="status-badge">{pickRadarRows.length} tracked</span>
+          <span className="status-badge">{normalizedRadarTargetPicks.length} tracked</span>
         </div>
 
         {topRadarRows.length ? (
@@ -796,7 +815,7 @@ export default function RecommendedPicksPage({
               <button
                 className="compact-radar-row"
                 key={`${row.batter_id ?? row.batter_name}-${row.team}-${row.sportsbook}-${index}`}
-                onClick={() => setSelectedPick(row as PickRow)}
+                onClick={() => setSelectedPick(row)}
                 type="button"
               >
                 <PlayerIdentity playerId={row.batter_id} name={row.batter_name} />
