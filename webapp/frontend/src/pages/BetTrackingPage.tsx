@@ -44,6 +44,8 @@ type BetIdentityInput = {
 
 type SmartSlipMode = 'conservative' | 'balanced' | 'aggressive'
 
+const REVIEW_TIER_ROW_LIMIT = 6
+
 function normalizeIdentityText(value?: string | number | null, options: { upper?: boolean; lower?: boolean } = {}) {
   const text = String(value ?? '').trim()
   if (options.upper) return text.toUpperCase()
@@ -445,11 +447,25 @@ export default function BetTrackingPage({
     () => priceTargetPicks.slice(0, 6),
     [priceTargetPicks],
   )
+  const officialAddablePicks = useMemo(
+    () => slipCandidatePicks.filter((pick) => pick.recommendation_tier === 'Recommended'),
+    [slipCandidatePicks],
+  )
+  const reviewTierAddablePicks = useMemo(
+    () =>
+      applySmartSlipPortfolioCaps(
+        slipCandidatePicks.filter((pick) => pick.recommendation_tier !== 'Recommended'),
+        REVIEW_TIER_ROW_LIMIT,
+        2,
+        4,
+      ),
+    [slipCandidatePicks],
+  )
   const addablePicks = useMemo(
     () => showReviewTiers
-      ? slipCandidatePicks
-      : slipCandidatePicks.filter((pick) => pick.recommendation_tier === 'Recommended'),
-    [showReviewTiers, slipCandidatePicks],
+      ? [...officialAddablePicks, ...reviewTierAddablePicks]
+      : officialAddablePicks,
+    [officialAddablePicks, reviewTierAddablePicks, showReviewTiers],
   )
   const sortedLoggedPicks = useMemo(
     () => [...loggedPicks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
@@ -468,15 +484,19 @@ export default function BetTrackingPage({
     if (!selectedPick) return
 
     const latestPick = picks.find((pick) => pickRefreshIdentity(pick) === pickRefreshIdentity(selectedPick))
+    if (!latestPick || latestPick === selectedPick) return
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSelectedPick(latestPick ?? null)
+    setSelectedPick(latestPick)
   }, [picks, selectedPick])
 
   const hiddenLoggedPickCount = loggedPicks.length
   const watchlistPickCount = slipCandidatePicks.filter((pick) => pick.recommendation_tier === 'Watchlist').length
   const radarPickCount = slipCandidatePicks.filter((pick) => pick.recommendation_tier === 'Radar').length
-  const officialPickCount = slipCandidatePicks.filter((pick) => pick.recommendation_tier === 'Recommended').length
-  const hiddenReviewPickCount = showReviewTiers ? 0 : watchlistPickCount + radarPickCount + priceTargetPicks.length
+  const officialPickCount = officialAddablePicks.length
+  const reviewSlipPickCount = watchlistPickCount + radarPickCount
+  const hiddenReviewPickCount = showReviewTiers
+    ? Math.max(0, reviewSlipPickCount - reviewTierAddablePicks.length) + Math.max(0, priceTargetPicks.length - visiblePriceTargetPicks.length)
+    : reviewSlipPickCount + priceTargetPicks.length
   const selectedDeleteCount = deleteIndexes.length
 
   const selectedPickItems = addablePicks
@@ -1209,9 +1229,9 @@ export default function BetTrackingPage({
           <div>
             <h2>Add Bets from Picks</h2>
             <p>
-              Official recommendations are shown by default. Show review tiers adds sized watchlist and radar bets; price targets are summarized separately.
+              Official recommendations are shown by default. Review tiers adds a capped shortlist of sized watchlist and radar rows; price targets stay summarized below.
               {officialPickCount ? ` ${officialPickCount} official play(s) available.` : ''}
-              {hiddenReviewPickCount ? ` ${hiddenReviewPickCount} review-only row(s) hidden.` : ''}
+              {hiddenReviewPickCount ? ` ${hiddenReviewPickCount} lower-priority row(s) summarized.` : ''}
               {hiddenLoggedPickCount ? ` ${hiddenLoggedPickCount} already logged.` : ''}
             </p>
           </div>
@@ -1221,7 +1241,7 @@ export default function BetTrackingPage({
               onClick={() => setShowReviewTiers((current) => !current)}
               type="button"
             >
-              {showReviewTiers ? 'Hide review tiers' : 'Show review tiers'}
+              {showReviewTiers ? 'Hide review tiers' : 'Show review shortlist'}
             </button>
           ) : null}
         </div>
