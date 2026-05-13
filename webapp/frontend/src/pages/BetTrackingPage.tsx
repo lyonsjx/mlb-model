@@ -430,11 +430,26 @@ export default function BetTrackingPage({
     () => [...visiblePicks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
     [visiblePicks],
   )
+  const slipCandidatePicks = useMemo(
+    () => sortedPicks.filter(pickCanBeAddedToBetSlip),
+    [sortedPicks],
+  )
+  const priceTargetPicks = useMemo(
+    () =>
+      sortedPicks
+        .filter((pick) => !pickCanBeAddedToBetSlip(pick))
+        .filter((pick) => pick.price_target || pick.radar_status || pick.recommendation_tier === 'Radar'),
+    [sortedPicks],
+  )
+  const visiblePriceTargetPicks = useMemo(
+    () => priceTargetPicks.slice(0, 6),
+    [priceTargetPicks],
+  )
   const addablePicks = useMemo(
     () => showReviewTiers
-      ? sortedPicks
-      : sortedPicks.filter((pick) => pick.recommendation_tier === 'Recommended'),
-    [showReviewTiers, sortedPicks],
+      ? slipCandidatePicks
+      : slipCandidatePicks.filter((pick) => pick.recommendation_tier === 'Recommended'),
+    [showReviewTiers, slipCandidatePicks],
   )
   const sortedLoggedPicks = useMemo(
     () => [...loggedPicks].sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999)),
@@ -458,10 +473,10 @@ export default function BetTrackingPage({
   }, [picks, selectedPick])
 
   const hiddenLoggedPickCount = loggedPicks.length
-  const watchlistPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Watchlist').length
-  const radarPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Radar').length
-  const officialPickCount = sortedPicks.filter((pick) => pick.recommendation_tier === 'Recommended').length
-  const hiddenReviewPickCount = showReviewTiers ? 0 : watchlistPickCount + radarPickCount
+  const watchlistPickCount = slipCandidatePicks.filter((pick) => pick.recommendation_tier === 'Watchlist').length
+  const radarPickCount = slipCandidatePicks.filter((pick) => pick.recommendation_tier === 'Radar').length
+  const officialPickCount = slipCandidatePicks.filter((pick) => pick.recommendation_tier === 'Recommended').length
+  const hiddenReviewPickCount = showReviewTiers ? 0 : watchlistPickCount + radarPickCount + priceTargetPicks.length
   const selectedDeleteCount = deleteIndexes.length
 
   const selectedPickItems = addablePicks
@@ -1194,13 +1209,13 @@ export default function BetTrackingPage({
           <div>
             <h2>Add Bets from Picks</h2>
             <p>
-              Official recommendations are shown by default. Watchlist, radar, and price-target rows stay hidden unless you deliberately review them.
+              Official recommendations are shown by default. Show review tiers adds sized watchlist and radar bets; price targets are summarized separately.
               {officialPickCount ? ` ${officialPickCount} official play(s) available.` : ''}
               {hiddenReviewPickCount ? ` ${hiddenReviewPickCount} review-only row(s) hidden.` : ''}
               {hiddenLoggedPickCount ? ` ${hiddenLoggedPickCount} already logged.` : ''}
             </p>
           </div>
-          {watchlistPickCount + radarPickCount > 0 ? (
+          {watchlistPickCount + radarPickCount + priceTargetPicks.length > 0 ? (
             <button
               className="secondary-button compact-button"
               onClick={() => setShowReviewTiers((current) => !current)}
@@ -1391,6 +1406,39 @@ export default function BetTrackingPage({
           </div>
         ) : null}
 
+        {showReviewTiers && priceTargetPicks.length ? (
+          <div className="price-target-review-panel">
+            <div>
+              <strong>Price Targets</strong>
+              <p>Useful to monitor, but not sized as bets yet. Open one for context or use Manual Bet if the price becomes playable.</p>
+            </div>
+            <div className="price-target-review-list">
+              {visiblePriceTargetPicks.map((pick, index) => (
+                <button
+                  className="price-target-review-row"
+                  key={`${pick.batter_id ?? pick.batter_name}-${pick.team}-${pick.sportsbook}-${index}`}
+                  onClick={() => setSelectedPick(pick)}
+                  type="button"
+                >
+                  <PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} />
+                  <span className="price-target-review-matchup">
+                    <TeamBadge team={pick.team} />
+                    <span>vs</span>
+                    <TeamBadge team={pick.opponent} />
+                  </span>
+                  <strong>{formatOdds(pick.american_odds)}</strong>
+                  <span>{pick.price_target ?? pick.radar_reason ?? 'Watch price'}</span>
+                </button>
+              ))}
+            </div>
+            {priceTargetPicks.length > visiblePriceTargetPicks.length ? (
+              <p className="price-target-review-more">
+                Showing the top {visiblePriceTargetPicks.length} of {priceTargetPicks.length}. The full target list lives on Recommended Picks.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
         <div
           className={[
             'mobile-pick-selector',
@@ -1404,27 +1452,14 @@ export default function BetTrackingPage({
               const key = pickKey(pick)
               const isSelected = activeSelectedKeys.includes(key)
               const confidence = getPickConfidence(pick)
-              const canAddPick = pickCanBeAddedToBetSlip(pick)
               return (
-                <article
-                  className={[
-                    'mobile-pick-row',
-                    isSelected ? 'is-selected' : '',
-                    canAddPick ? '' : 'is-review-only',
-                  ].filter(Boolean).join(' ')}
-                  key={key}
-                >
+                <article className={isSelected ? 'mobile-pick-row is-selected' : 'mobile-pick-row'} key={key}>
                   <button
                     className="mobile-pick-toggle"
                     onClick={() => togglePick(key)}
                     type="button"
-                    aria-label={
-                      canAddPick
-                        ? `${isSelected ? 'Remove' : 'Add'} ${pick.batter_name ?? 'pick'}`
-                        : `${pick.batter_name ?? 'Pick'} is a price target, not a sized bet yet`
-                    }
+                    aria-label={`${isSelected ? 'Remove' : 'Add'} ${pick.batter_name ?? 'pick'}`}
                     aria-pressed={isSelected}
-                    disabled={!canAddPick}
                   >
                     {isSelected ? <Check size={17} /> : <Plus size={17} />}
                   </button>
@@ -1457,7 +1492,6 @@ export default function BetTrackingPage({
                       {pick.recommendation_tier === 'Watchlist' ? <span>Review only</span> : null}
                       {pick.recommendation_tier === 'Radar' ? <span>{pick.price_target ?? 'Radar row'}</span> : null}
                       {pick.recommendation_tier !== 'Radar' && pick.price_target ? <span>{pick.price_target}</span> : null}
-                      {!canAddPick ? <span>Target only</span> : null}
                       <span>{pick.sportsbook ?? 'Book'} {formatOdds(pick.american_odds)}</span>
                       <span>{pick.suggested_units?.toFixed(2) ?? '0.00'}u</span>
                       <span>{formatCurrency(pick.suggested_stake_dollars)}</span>
@@ -1484,6 +1518,8 @@ export default function BetTrackingPage({
                 picks.length
                   ? hiddenReviewPickCount
                     ? 'Only review-only rows are left hidden. Show review tiers if you intentionally want to log a watchlist or radar bet.'
+                    : showReviewTiers && priceTargetPicks.length
+                      ? 'No sized review bets are available. Price targets are listed below for monitoring.'
                     : 'All current picks are already in the bet log. Use Manual Bet for anything you placed outside this list.'
                   : 'Generate picks after lineups and odds are ready, then available bets will appear here.'
               }
@@ -1550,76 +1586,82 @@ export default function BetTrackingPage({
           </div>
         </div>
 
-        <div className="table-card raw-table-card desktop-pick-table">
-          <table>
-            <thead>
-              <tr>
-                <th aria-label="Select pick"></th>
-                <th>Batter</th>
-                <th>Team</th>
-                <th>Opponent</th>
-                <th>Tier</th>
-                <th>Book</th>
-                <th>Odds</th>
-                <th>Confidence</th>
-                <th>Edge</th>
-                <th>Stake</th>
-                <th aria-label="Actions"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {addablePicks.map((pick) => {
-                const key = pickKey(pick)
-                const canAddPick = pickCanBeAddedToBetSlip(pick)
-                return (
-                  <tr className={canAddPick ? undefined : 'is-review-only'} key={key}>
-                    <td data-label="Add">
-                      <input
-                        checked={activeSelectedKeys.includes(key)}
-                        disabled={!canAddPick}
-                        onChange={() => togglePick(key)}
-                        title={canAddPick ? 'Add to bet slip' : 'Price target only. Add manually once the price is playable.'}
-                        type="checkbox"
-                      />
-                    </td>
-                    <td data-label="Batter"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
-                    <td data-label="Team"><TeamBadge team={pick.team} /></td>
-                    <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
-                    <td data-label="Tier">
-                      {pick.recommendation_tier === 'Watchlist' ? (
-                        <span className="status-badge warn">Watchlist</span>
-                      ) : pick.recommendation_tier === 'Radar' ? (
-                        <span className="status-badge">Radar</span>
-                      ) : (
-                        <span className="status-badge ok">Recommended</span>
-                      )}
-                    </td>
-                    <td data-label="Book">{pick.sportsbook ?? 'Unknown book'}</td>
-                    <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
-                    <td data-label="Confidence">
-                      <span className={`pill ${getPickConfidence(pick).className}`}>{getPickConfidence(pick).label}</span>
-                    </td>
-                    <td data-label="Blend Edge">{formatPercent(pick.model_edge_pct)}</td>
-                    <td data-label="Stake">
-                      {canAddPick ? formatCurrency(pick.suggested_stake_dollars) : 'Target only'}
-                    </td>
-                    <td className="row-action-cell" data-label="Actions">
-                      <button
-                        aria-label={`Open pick details for ${pick.batter_name || 'pick'}`}
-                        className="secondary-button compact-button icon-button row-action-button"
-                        onClick={() => setSelectedPick(pick)}
-                        title="Details"
-                      >
-                        <MoreVertical size={17} />
-                        <span className="row-action-label">Details</span>
-                      </button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        {addablePicks.length ? (
+          <div className="table-card raw-table-card desktop-pick-table">
+            <table>
+              <thead>
+                <tr>
+                  <th aria-label="Select pick"></th>
+                  <th>Batter</th>
+                  <th>Team</th>
+                  <th>Opponent</th>
+                  <th>Tier</th>
+                  <th>Book</th>
+                  <th>Odds</th>
+                  <th>Confidence</th>
+                  <th>Edge</th>
+                  <th>Stake</th>
+                  <th aria-label="Actions"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {addablePicks.map((pick) => {
+                  const key = pickKey(pick)
+                  return (
+                    <tr key={key}>
+                      <td data-label="Add">
+                        <input checked={activeSelectedKeys.includes(key)} onChange={() => togglePick(key)} type="checkbox" />
+                      </td>
+                      <td data-label="Batter"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
+                      <td data-label="Team"><TeamBadge team={pick.team} /></td>
+                      <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
+                      <td data-label="Tier">
+                        {pick.recommendation_tier === 'Watchlist' ? (
+                          <span className="status-badge warn">Watchlist</span>
+                        ) : pick.recommendation_tier === 'Radar' ? (
+                          <span className="status-badge">Radar</span>
+                        ) : (
+                          <span className="status-badge ok">Recommended</span>
+                        )}
+                      </td>
+                      <td data-label="Book">{pick.sportsbook ?? 'Unknown book'}</td>
+                      <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
+                      <td data-label="Confidence">
+                        <span className={`pill ${getPickConfidence(pick).className}`}>{getPickConfidence(pick).label}</span>
+                      </td>
+                      <td data-label="Blend Edge">{formatPercent(pick.model_edge_pct)}</td>
+                      <td data-label="Stake">
+                        {formatCurrency(pick.suggested_stake_dollars)}
+                      </td>
+                      <td className="row-action-cell" data-label="Actions">
+                        <button
+                          aria-label={`Open pick details for ${pick.batter_name || 'pick'}`}
+                          className="secondary-button compact-button icon-button row-action-button"
+                          onClick={() => setSelectedPick(pick)}
+                          title="Details"
+                        >
+                          <MoreVertical size={17} />
+                          <span className="row-action-label">Details</span>
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="desktop-pick-empty">
+            <EmptyState
+              title="No sized bets to add"
+              body={
+                showReviewTiers && priceTargetPicks.length
+                  ? 'Price targets are summarized above. They are not sized as bet-slip rows until the price is playable.'
+                  : 'All current picks are already logged, hidden by review settings, or waiting on a refreshed board.'
+              }
+            />
+          </div>
+        )}
       </section>
 
       <section className="panel">

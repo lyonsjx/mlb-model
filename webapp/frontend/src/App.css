@@ -3389,14 +3389,6 @@ h3 {
   max-width: 190px;
 }
 
-.desktop-pick-table tr.is-review-only td {
-  color: var(--text-muted);
-}
-
-.desktop-pick-table tr.is-review-only input[type='checkbox'] {
-  cursor: not-allowed;
-}
-
 .bet-log-table-card.is-compact-log table {
   table-layout: fixed;
 }
@@ -6772,7 +6764,8 @@ h3 {
 }
 
 .already-logged-panel,
-.manual-bet-panel {
+.manual-bet-panel,
+.price-target-review-panel {
   display: grid;
   gap: 12px;
   margin: 14px 0;
@@ -6785,10 +6778,66 @@ h3 {
 }
 
 .already-logged-panel p,
-.manual-bet-panel p {
+.manual-bet-panel p,
+.price-target-review-panel p {
   margin: 3px 0 0;
   color: var(--text-muted);
   font-size: 0.82rem;
+}
+
+.price-target-review-list {
+  display: grid;
+  gap: 8px;
+}
+
+.price-target-review-row {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  color: inherit;
+  cursor: pointer;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(170px, 1fr) minmax(105px, 0.7fr) 70px minmax(200px, 1.2fr);
+  min-height: 50px;
+  padding: 9px 11px;
+  text-align: left;
+}
+
+.price-target-review-row:hover,
+.price-target-review-row:focus-visible {
+  border-color: var(--border-mid);
+  box-shadow: var(--shadow-subtle);
+}
+
+.price-target-review-matchup {
+  align-items: center;
+  color: var(--text-muted);
+  display: inline-flex;
+  gap: 5px;
+  min-width: 0;
+}
+
+.price-target-review-row strong {
+  color: var(--text-strong);
+  font-weight: 850;
+}
+
+.price-target-review-row > span:last-child {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 720;
+  line-height: 1.35;
+}
+
+.price-target-review-more {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 10px;
+}
+
+.desktop-pick-empty {
+  margin-top: 10px;
 }
 
 .manual-bet-grid {
@@ -8233,6 +8282,15 @@ input[type='range']::-moz-range-thumb {
     align-items: start;
   }
 
+  .price-target-review-row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .price-target-review-matchup {
+    flex-wrap: wrap;
+  }
+
   .desktop-pick-table {
     display: none;
   }
@@ -8252,11 +8310,6 @@ input[type='range']::-moz-range-thumb {
   .mobile-pick-row.is-selected {
     border-color: #84caff;
     background: #f5fbff;
-  }
-
-  .mobile-pick-row.is-review-only {
-    background: #fbfcff;
-    border-style: dashed;
   }
 
   .mobile-pick-main {
@@ -8407,13 +8460,6 @@ input[type='range']::-moz-range-thumb {
     border-color: var(--accent);
     background: var(--accent);
     color: #ffffff;
-  }
-
-  .mobile-pick-toggle:disabled {
-    background: var(--bg-subtle);
-    box-shadow: none;
-    color: var(--text-muted);
-    cursor: not-allowed;
   }
 
   .mobile-bet-slip {
