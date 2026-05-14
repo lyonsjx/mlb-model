@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import inspect
 import os
 import unittest
 from datetime import datetime
@@ -414,6 +415,34 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertGreater(len(feature_backtest_report["markdown"]), 0)
         self.assertIn("markdown", portfolio_rule_report)
         self.assertGreater(len(portfolio_rule_report["markdown"]), 0)
+
+    def test_guardrail_report_refresh_commands_use_pregame_odds(self):
+        source = inspect.getsource(api.report_markdown)
+
+        self.assertIn(
+            '"high-confidence-calibration": ".venv/bin/python scripts/create_high_confidence_calibration_report.py"',
+            source,
+        )
+        self.assertIn(
+            '"threshold-tuning": ".venv/bin/python scripts/tune_recommendation_thresholds.py"',
+            source,
+        )
+        self.assertIn(
+            '"dynamic-gates": ".venv/bin/python scripts/tune_dynamic_recommendation_gates.py"',
+            source,
+        )
+        self.assertNotIn(
+            '"high-confidence-calibration": ".venv/bin/python scripts/create_high_confidence_calibration_report.py --include-live-odds"',
+            source,
+        )
+        self.assertNotIn(
+            '"threshold-tuning": ".venv/bin/python scripts/tune_recommendation_thresholds.py --include-live-odds"',
+            source,
+        )
+        self.assertNotIn(
+            '"dynamic-gates": ".venv/bin/python scripts/tune_dynamic_recommendation_gates.py --include-live-odds"',
+            source,
+        )
 
     def test_recommended_picks_endpoint_fails_soft(self):
         original_builder = api.build_recommended_picks_payload
