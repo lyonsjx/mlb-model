@@ -395,6 +395,7 @@ function App() {
     const activePageForLoad = refreshGuardRef.current.activePage
     const shouldLoadPerformance = ['performance', 'bankroll', 'bet-tracking'].includes(activePageForLoad)
     const shouldLoadPlayerOptions = activePageForLoad === 'bet-tracking'
+    let shellHasLoaded = hasExistingOverview
 
     if (showFullScreen) {
       setIsLoading(true)
@@ -453,6 +454,7 @@ function App() {
           setError(null)
           setIsLoading(false)
           setIsRefreshing(true)
+          shellHasLoaded = true
           void loadRecommendedPicks({ preservePicksOnEmpty })
         } else {
           throw new Error(overviewResult.error ?? 'Overview API failed')
@@ -557,7 +559,7 @@ function App() {
       }
     } catch (loadError) {
       const message = loadError instanceof Error ? loadError.message : 'Unknown error'
-      if (showFullScreen || !hasExistingOverview) {
+      if (showFullScreen && !shellHasLoaded) {
         setError(message)
       } else {
         console.error(message)
