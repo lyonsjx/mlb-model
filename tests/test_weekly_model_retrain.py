@@ -78,6 +78,13 @@ class WeeklyModelRetrainTest(unittest.TestCase):
         )
         self.assertNotIn("scripts/sync_dashboard_artifacts.py", scripts)
 
+    def test_post_retrain_strategy_tuners_use_pregame_odds(self):
+        commands = weekly.post_retrain_report_commands("hist_gradient_boosting")
+        command_args = {script_path: script_args for _, script_path, script_args in commands}
+
+        self.assertNotIn("--include-live-odds", command_args["scripts/tune_portfolio_rules.py"])
+        self.assertNotIn("--include-live-odds", command_args["scripts/tune_dynamic_recommendation_gates.py"])
+
     def test_load_model_metadata_handles_missing_or_legacy_model(self):
         self.assertEqual(weekly.load_model_metadata(Path("/tmp/not-a-real-model.joblib")), {})
 

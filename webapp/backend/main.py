@@ -228,6 +228,33 @@ LATEST_FILES = {
     "lineup_coverage_csv": REPORTS_PATH / "latest_lineup_coverage.csv",
 }
 
+REPORT_REFRESH_COMMANDS = {
+    "model-market-blend": ".venv/bin/python scripts/backtest_model_market_blends.py --include-live-odds",
+    "historical-betting-strategies": ".venv/bin/python scripts/backtest_historical_betting_strategies.py",
+    "segment-calibration": ".venv/bin/python scripts/create_historical_segment_calibration_report.py --min-rows 200",
+    "high-confidence-calibration": ".venv/bin/python scripts/create_high_confidence_calibration_report.py",
+    "threshold-tuning": ".venv/bin/python scripts/tune_recommendation_thresholds.py",
+    "walk-forward-strategy": ".venv/bin/python scripts/walk_forward_strategy_backtest.py",
+    "portfolio-rule-tuning": ".venv/bin/python scripts/tune_portfolio_rules.py",
+    "odds-quality-timing": ".venv/bin/python scripts/create_odds_quality_timing_report.py --include-live-odds",
+    "pa-adjusted-model": ".venv/bin/python scripts/backtest_plate_appearance_adjusted_model.py",
+    "model-family-comparison": ".venv/bin/python scripts/compare_batter_hit_model_families.py",
+    "lineup-bucket-models": ".venv/bin/python scripts/compare_lineup_bucket_models.py",
+    "feature-audit": ".venv/bin/python scripts/create_batter_hit_feature_audit.py --max-permutation-rows 1000",
+    "closing-line-value": ".venv/bin/python scripts/create_closing_line_value_report.py",
+    "loss-attribution": ".venv/bin/python scripts/create_loss_attribution_report.py",
+    "segmented-clv": ".venv/bin/python scripts/create_segmented_clv_audit.py",
+    "dynamic-gates": ".venv/bin/python scripts/tune_dynamic_recommendation_gates.py",
+    "shadow-daily-monitor": ".venv/bin/python scripts/create_shadow_candidate_daily_monitor.py",
+    "artifact-validation": ".venv/bin/python scripts/validate_dashboard_artifacts.py",
+    "stats-audit": ".venv/bin/python scripts/create_dashboard_stats_audit.py",
+    "model-granular-audit": ".venv/bin/python scripts/audit_batter_hit_model_granular.py",
+    "model-candidate-check": ".venv/bin/python scripts/run_batter_hit_model_candidate_check.py",
+    "model-candidate-strategy": ".venv/bin/python scripts/backtest_model_candidate_strategy.py",
+    "shadow-candidate-training": ".venv/bin/python scripts/train_batter_hit_shadow_candidate.py",
+    "shadow-candidate-picks": ".venv/bin/python scripts/run_daily_predictions_with_sgo_odds.py --skip-db-update --include-shadow-candidate",
+}
+
 EVIDENCE_ENRICHMENT_CACHE_TTL_SECONDS = 10 * 60
 _evidence_enrichment_cache: dict[str, tuple[float, pd.DataFrame]] = {}
 _evidence_enrichment_cache_lock = threading.Lock()
@@ -8333,38 +8360,12 @@ def report_markdown(report_name: str):
         "artifact-validation": LATEST_FILES["artifact_validation_md"],
         "stats-audit": LATEST_FILES["stats_audit_md"],
     }
-    report_commands = {
-        "model-market-blend": ".venv/bin/python scripts/backtest_model_market_blends.py --include-live-odds",
-        "historical-betting-strategies": ".venv/bin/python scripts/backtest_historical_betting_strategies.py",
-        "segment-calibration": ".venv/bin/python scripts/create_historical_segment_calibration_report.py --min-rows 200",
-        "high-confidence-calibration": ".venv/bin/python scripts/create_high_confidence_calibration_report.py",
-        "threshold-tuning": ".venv/bin/python scripts/tune_recommendation_thresholds.py",
-        "walk-forward-strategy": ".venv/bin/python scripts/walk_forward_strategy_backtest.py",
-        "portfolio-rule-tuning": ".venv/bin/python scripts/tune_portfolio_rules.py --include-live-odds",
-        "odds-quality-timing": ".venv/bin/python scripts/create_odds_quality_timing_report.py --include-live-odds",
-        "pa-adjusted-model": ".venv/bin/python scripts/backtest_plate_appearance_adjusted_model.py",
-        "model-family-comparison": ".venv/bin/python scripts/compare_batter_hit_model_families.py",
-        "lineup-bucket-models": ".venv/bin/python scripts/compare_lineup_bucket_models.py",
-        "feature-audit": ".venv/bin/python scripts/create_batter_hit_feature_audit.py --max-permutation-rows 1000",
-        "closing-line-value": ".venv/bin/python scripts/create_closing_line_value_report.py",
-        "loss-attribution": ".venv/bin/python scripts/create_loss_attribution_report.py",
-        "segmented-clv": ".venv/bin/python scripts/create_segmented_clv_audit.py",
-        "dynamic-gates": ".venv/bin/python scripts/tune_dynamic_recommendation_gates.py",
-        "shadow-daily-monitor": ".venv/bin/python scripts/create_shadow_candidate_daily_monitor.py",
-        "artifact-validation": ".venv/bin/python scripts/validate_dashboard_artifacts.py",
-        "stats-audit": ".venv/bin/python scripts/create_dashboard_stats_audit.py",
-        "model-granular-audit": ".venv/bin/python scripts/audit_batter_hit_model_granular.py",
-        "model-candidate-check": ".venv/bin/python scripts/run_batter_hit_model_candidate_check.py",
-        "model-candidate-strategy": ".venv/bin/python scripts/backtest_model_candidate_strategy.py",
-        "shadow-candidate-training": ".venv/bin/python scripts/train_batter_hit_shadow_candidate.py",
-        "shadow-candidate-picks": ".venv/bin/python scripts/run_daily_predictions_with_sgo_odds.py --skip-db-update --include-shadow-candidate",
-    }
     if report_name not in allowed_reports:
         raise HTTPException(status_code=404, detail="Unknown report")
 
     markdown = read_markdown(allowed_reports[report_name])
     if not str(markdown or "").strip():
-        command = report_commands.get(report_name)
+        command = REPORT_REFRESH_COMMANDS.get(report_name)
         fallback_lines = [
             "# Report Not Generated Yet",
             "",

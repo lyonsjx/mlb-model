@@ -40,7 +40,7 @@ def post_retrain_report_commands(model_family: str) -> list[tuple[str, str, list
         (
             "Portfolio rule tuning",
             "scripts/tune_portfolio_rules.py",
-            ["--include-live-odds"],
+            [],
         ),
         (
             "Model candidate strategy backtest",
@@ -55,7 +55,7 @@ def post_retrain_report_commands(model_family: str) -> list[tuple[str, str, list
         (
             "Dynamic recommendation gates",
             "scripts/tune_dynamic_recommendation_gates.py",
-            ["--include-live-odds"],
+            [],
         ),
         (
             "Loss attribution",
