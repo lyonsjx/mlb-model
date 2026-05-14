@@ -67,6 +67,60 @@ def home_away_label(value) -> str:
     return "unknown"
 
 
+def text_series(rows: pd.DataFrame, column: str) -> pd.Series:
+    return column_series(rows, column, "").astype(str).str.strip().str.upper()
+
+
+def home_away_series(rows: pd.DataFrame) -> pd.Series:
+    labels = column_series(rows, "is_home_batter").apply(home_away_label)
+    unknown_mask = labels.eq("unknown")
+    if not unknown_mask.any():
+        return labels
+
+    team = text_series(rows, "team")
+    home_team = text_series(rows, "join_home_team")
+    away_team = text_series(rows, "join_away_team")
+    has_home_away = team.ne("") & (home_team.ne("") | away_team.ne(""))
+    labels = labels.copy()
+    labels.loc[unknown_mask & has_home_away & team.eq(home_team)] = "home"
+    labels.loc[unknown_mask & has_home_away & team.eq(away_team)] = "away"
+    return labels
+
+
+def normalize_probability_pct(values: pd.Series) -> pd.Series:
+    numeric = pd.to_numeric(values, errors="coerce")
+    non_null = numeric.dropna()
+    if len(non_null) and non_null.max() <= 1.5:
+        numeric = numeric * 100
+    return numeric
+
+
+def coalesced_probability_pct(rows: pd.DataFrame) -> pd.Series:
+    probability = pd.Series(pd.NA, index=rows.index, dtype="Float64")
+    for column in [
+        "blended_hit_probability_pct",
+        "calibrated_hit_probability_pct",
+        "model_probability_pct",
+        "model_probability",
+    ]:
+        if column not in rows.columns:
+            continue
+        candidate = normalize_probability_pct(rows[column])
+        probability = probability.where(probability.notna(), candidate)
+    return probability
+
+
+def probability_bucket_series(rows: pd.DataFrame) -> pd.Series:
+    existing = column_series(rows, "probability_bucket", pd.NA).replace("", pd.NA).replace("unknown", pd.NA)
+    derived = pd.cut(
+        coalesced_probability_pct(rows),
+        bins=[-float("inf"), 55, 60, 65, 70, 75, float("inf")],
+        labels=["<55", "55-60", "60-65", "65-70", "70-75", "75+"],
+        include_lowest=True,
+    ).astype(object)
+    return existing.fillna(derived).fillna("unknown")
+
+
 def load_result_rows() -> pd.DataFrame:
     frames = []
     for path in sorted(REPORTS_PATH.glob("batter_hit_prediction_results_*.csv")):
@@ -142,8 +196,9 @@ def add_segments(rows: pd.DataFrame) -> pd.DataFrame:
         labels=["below_-200", "-200_to_-175", "-175_to_-150", "-150_to_-125", "-125_to_-100", "plus_or_even"],
         include_lowest=True,
     )
-    output["home_away"] = column_series(output, "is_home_batter").apply(home_away_label)
-    for column in ["data_quality_flag", "probability_bucket", "odds_quality_flag"]:
+    output["home_away"] = home_away_series(output)
+    output["probability_bucket"] = probability_bucket_series(output)
+    for column in ["data_quality_flag", "odds_quality_flag"]:
         if column in output.columns:
             output[column] = output[column].replace("", pd.NA).fillna("unknown")
     return output
