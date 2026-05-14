@@ -1,14 +1,5 @@
 import { useMemo, useState } from 'react'
 import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
-import {
   CalendarDays,
   CheckCircle2,
   Clock3,
@@ -170,37 +161,6 @@ function shortDate(value?: string | null) {
   return value
 }
 
-type MiniProfitTooltipProps = {
-  active?: boolean
-  label?: string | number
-  payload?: Array<{
-    payload?: {
-      date?: string
-      dailyProfit?: number
-      cumulativeProfit?: number
-    }
-  }>
-}
-
-function MiniProfitTooltip({ active, payload }: MiniProfitTooltipProps) {
-  if (!active || !payload?.length) return null
-
-  const point = payload[0]?.payload as { date?: string; dailyProfit?: number; cumulativeProfit?: number } | undefined
-
-  return (
-    <div className="mini-chart-tooltip">
-      <div className="mini-chart-tooltip-row">
-        <span>Daily P/L</span>
-        <strong>{formatCurrency(point?.dailyProfit)}</strong>
-      </div>
-      <div className="mini-chart-tooltip-row">
-        <span>Cumulative P/L</span>
-        <strong>{formatCurrency(point?.cumulativeProfit)}</strong>
-      </div>
-    </div>
-  )
-}
-
 function buildProfitTrend(rows: BetLogRow[]) {
   const byDate = new Map<string, number>()
   rows
@@ -245,37 +205,98 @@ function buildBetPulseStats(rows: BetLogRow[]) {
 }
 
 function BankrollProfitChart({ rows }: { rows: BetLogRow[] }) {
+  const [activePoint, setActivePoint] = useState<ReturnType<typeof buildProfitTrend>[number] & { x: number; y: number } | null>(null)
   const data = buildProfitTrend(rows)
 
   if (!data.length) {
     return <span className="chart-empty">Settled P/L trend will appear here</span>
   }
 
+  const width = 360
+  const height = 112
+  const padX = 10
+  const padTop = 10
+  const padBottom = 22
+  const values = data.map((row) => row.cumulativeProfit)
+  const low = Math.min(0, ...values)
+  const high = Math.max(0, ...values)
+  const padding = Math.max(8, (high - low) * 0.16)
+  const minY = low - padding
+  const maxY = high + padding
+  const plotWidth = width - padX * 2
+  const plotHeight = height - padTop - padBottom
+  const xFor = (index: number) => padX + (data.length === 1 ? plotWidth : (index / (data.length - 1)) * plotWidth)
+  const yFor = (value: number) => padTop + ((maxY - value) / (maxY - minY || 1)) * plotHeight
+  const points = data.map((row, index) => ({ ...row, x: xFor(index), y: yFor(row.cumulativeProfit) }))
+  const linePoints = points.map((point) => `${point.x},${point.y}`).join(' ')
+  const baselineY = yFor(0)
+  const tooltipClassName = activePoint
+    ? [
+        'mini-chart-tooltip',
+        'overview-mini-chart-tooltip',
+        activePoint.x < 72 ? 'is-left' : '',
+        activePoint.x > width - 72 ? 'is-right' : '',
+      ].filter(Boolean).join(' ')
+    : ''
+
   return (
-    <ResponsiveContainer width="100%" height={112}>
-      <LineChart data={data} margin={{ top: 10, right: 8, bottom: 0, left: 8 }}>
-        <CartesianGrid stroke="#eef2f6" vertical={false} strokeDasharray="3 5" />
-        <XAxis dataKey="shortDate" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} minTickGap={20} />
-        <YAxis hide domain={['dataMin - 15', 'dataMax + 15']} />
-        <Tooltip
-          allowEscapeViewBox={{ y: true }}
-          content={<MiniProfitTooltip />}
-          cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3' }}
-          offset={8}
-          wrapperStyle={{ outline: 'none' }}
-        />
-        <Line
-          connectNulls
-          type="monotone"
-          dataKey="cumulativeProfit"
-          name="Cumulative P/L"
-          stroke="#175cd3"
-          strokeWidth={2.4}
-          dot={{ r: 3, strokeWidth: 2, fill: '#ffffff' }}
-          activeDot={{ r: 5 }}
-        />
-      </LineChart>
-    </ResponsiveContainer>
+    <div className="overview-mini-chart-shell" onMouseLeave={() => setActivePoint(null)}>
+      <svg className="overview-mini-chart-svg" role="img" viewBox={`0 0 ${width} ${height}`}>
+        <title>Settled profit and loss trend</title>
+        {[0.25, 0.5, 0.75].map((tick) => (
+          <line
+            className="overview-mini-chart-gridline"
+            key={tick}
+            x1={padX}
+            x2={width - padX}
+            y1={padTop + plotHeight * tick}
+            y2={padTop + plotHeight * tick}
+          />
+        ))}
+        <line className="overview-mini-chart-baseline" x1={padX} x2={width - padX} y1={baselineY} y2={baselineY} />
+        <polyline className="overview-mini-chart-line" points={linePoints} />
+        {points.map((point, index) => (
+          <g key={`${point.date}-${index}`}>
+            <circle
+              aria-label={`${point.date}: ${formatCurrency(point.cumulativeProfit)} cumulative P/L`}
+              className="overview-mini-chart-hit-target"
+              cx={point.x}
+              cy={point.y}
+              onBlur={() => setActivePoint(null)}
+              onFocus={() => setActivePoint(point)}
+              onMouseEnter={() => setActivePoint(point)}
+              onPointerDown={() => setActivePoint(point)}
+              onPointerEnter={() => setActivePoint(point)}
+              r="12"
+              tabIndex={0}
+            />
+            <circle className={activePoint?.date === point.date ? 'overview-mini-chart-dot is-active' : 'overview-mini-chart-dot'} cx={point.x} cy={point.y} r="3.2" />
+            {index === 0 || index === points.length - 1 || index % 2 === 1 ? (
+              <text className="overview-mini-chart-label" x={point.x} y={height - 4} textAnchor="middle">{point.shortDate}</text>
+            ) : null}
+          </g>
+        ))}
+      </svg>
+      {activePoint ? (
+        <div
+          className={tooltipClassName}
+          role="status"
+          style={{
+            left: `${(activePoint.x / width) * 100}%`,
+            top: `${Math.max(12, activePoint.y - 6)}px`,
+          }}
+        >
+          <div className="mini-chart-tooltip-row">
+            <span>Daily P/L</span>
+            <strong>{formatCurrency(activePoint.dailyProfit)}</strong>
+          </div>
+          <div className="mini-chart-tooltip-row">
+            <span>Cumulative P/L</span>
+            <strong>{formatCurrency(activePoint.cumulativeProfit)}</strong>
+          </div>
+        </div>
+      ) : null}
+    </div>
   )
 }
 

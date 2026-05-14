@@ -6399,9 +6399,72 @@ code {
   min-height: 112px;
 }
 
-.overview-profit-chart .recharts-cartesian-axis-tick-value {
+.overview-mini-chart-shell {
+  height: 112px;
+  position: relative;
+}
+
+.overview-mini-chart-svg {
+  display: block;
+  height: 112px;
+  overflow: visible;
+  width: 100%;
+}
+
+.overview-mini-chart-gridline {
+  stroke: #eef2f6;
+  stroke-dasharray: 3 5;
+  stroke-width: 1;
+}
+
+.overview-mini-chart-baseline {
+  stroke: #d8e4f0;
+  stroke-width: 1;
+}
+
+.overview-mini-chart-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.4;
+}
+
+.overview-mini-chart-hit-target {
+  cursor: pointer;
+  fill: transparent;
+  outline: none;
+}
+
+.overview-mini-chart-dot {
+  fill: #ffffff;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.overview-mini-chart-dot.is-active {
+  fill: var(--accent);
+  stroke: #ffffff;
+}
+
+.overview-mini-chart-label {
   fill: var(--text-muted);
-  font-weight: 650;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.overview-mini-chart-tooltip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 8px));
+  z-index: 4;
+}
+
+.overview-mini-chart-tooltip.is-left {
+  transform: translate(0, calc(-100% - 8px));
+}
+
+.overview-mini-chart-tooltip.is-right {
+  transform: translate(-100%, calc(-100% - 8px));
 }
 
 .mini-chart-tooltip {

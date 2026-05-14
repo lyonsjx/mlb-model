@@ -413,22 +413,21 @@ function App() {
         return
       }
 
-      const [
-        overviewResult,
-        statusResult,
-        betLogResult,
-        lineupCoverageResult,
-        lineupWatchResult,
-        alertsResult,
-        automationStatusResult,
-        deploymentResult,
-        pipelineJobsResult,
-        fileStatusResult,
-        preferencesResult,
-        performanceResult,
-        playerOptionsResult,
-      ] = await Promise.all([
-        loadJson<OverviewPayload>('/api/overview', 'Overview'),
+      let overviewResult: LoadResult<OverviewPayload>
+      let statusResult: LoadResult<PipelineStatus>
+      let betLogResult: LoadResult<BetLogPayload>
+      let lineupCoverageResult: LoadResult<LineupCoveragePayload>
+      let lineupWatchResult: LoadResult<LineupWatchPayload>
+      let alertsResult: LoadResult<AlertsPayload>
+      let automationStatusResult: LoadResult<AutomationStatusPayload>
+      let deploymentResult: LoadResult<DeploymentPayload>
+      let pipelineJobsResult: LoadResult<PipelineJobsPayload>
+      let fileStatusResult: LoadResult<FileStatusPayload>
+      let preferencesResult: LoadResult<PreferencesPayload>
+      let performanceResult: LoadResult<PerformancePayload>
+      let playerOptionsResult: LoadResult<PlayerOptionsPayload>
+
+      const secondaryPayloadPromises = () => [
         loadJson<PipelineStatus>('/api/pipeline/status', 'Pipeline status'),
         loadJson<BetLogPayload>('/api/bet-log', 'Bet log'),
         loadJson<LineupCoveragePayload>('/api/lineup-coverage', 'Lineup coverage'),
@@ -445,7 +444,54 @@ function App() {
         shouldLoadPlayerOptions
           ? loadJson<PlayerOptionsPayload>('/api/player-options', 'Player options')
           : Promise.resolve({} as LoadResult<PlayerOptionsPayload>),
-      ])
+      ] as const
+
+      if (showFullScreen) {
+        overviewResult = await loadJson<OverviewPayload>('/api/overview', 'Overview')
+        if (overviewResult.data) {
+          setOverview(overviewResult.data)
+          setError(null)
+          setIsLoading(false)
+          setIsRefreshing(true)
+          void loadRecommendedPicks({ preservePicksOnEmpty })
+        } else {
+          throw new Error(overviewResult.error ?? 'Overview API failed')
+        }
+
+        [
+          statusResult,
+          betLogResult,
+          lineupCoverageResult,
+          lineupWatchResult,
+          alertsResult,
+          automationStatusResult,
+          deploymentResult,
+          pipelineJobsResult,
+          fileStatusResult,
+          preferencesResult,
+          performanceResult,
+          playerOptionsResult,
+        ] = await Promise.all(secondaryPayloadPromises())
+      } else {
+        [
+          overviewResult,
+          statusResult,
+          betLogResult,
+          lineupCoverageResult,
+          lineupWatchResult,
+          alertsResult,
+          automationStatusResult,
+          deploymentResult,
+          pipelineJobsResult,
+          fileStatusResult,
+          preferencesResult,
+          performanceResult,
+          playerOptionsResult,
+        ] = await Promise.all([
+          loadJson<OverviewPayload>('/api/overview', 'Overview'),
+          ...secondaryPayloadPromises(),
+        ])
+      }
 
       const loadFailures = [
         statusResult.error,
@@ -506,7 +552,9 @@ function App() {
 
       setRefreshError(summarizeLoadFailures(loadFailures))
 
-      void loadRecommendedPicks({ preservePicksOnEmpty })
+      if (!showFullScreen) {
+        void loadRecommendedPicks({ preservePicksOnEmpty })
+      }
     } catch (loadError) {
       const message = loadError instanceof Error ? loadError.message : 'Unknown error'
       if (showFullScreen || !hasExistingOverview) {
