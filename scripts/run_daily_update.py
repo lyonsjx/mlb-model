@@ -36,6 +36,10 @@ def optional_report_steps():
             ["scripts/tune_dynamic_recommendation_gates.py"],
         ),
         (
+            "Updating portfolio rule tuning",
+            ["scripts/tune_portfolio_rules.py"],
+        ),
+        (
             "Updating model quality audit",
             ["scripts/create_model_quality_audit.py"],
         ),

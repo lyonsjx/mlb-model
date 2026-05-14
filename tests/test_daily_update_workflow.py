@@ -11,10 +11,15 @@ class DailyUpdateWorkflowTest(unittest.TestCase):
         self.assertIn("scripts/create_high_confidence_calibration_report.py", step_scripts)
         self.assertIn("scripts/tune_recommendation_thresholds.py", step_scripts)
         self.assertIn("scripts/tune_dynamic_recommendation_gates.py", step_scripts)
+        self.assertIn("scripts/tune_portfolio_rules.py", step_scripts)
         self.assertIn("scripts/create_loss_attribution_report.py", step_scripts)
         self.assertIn("scripts/create_model_quality_audit.py", step_scripts)
         self.assertLess(
             step_scripts.index("scripts/tune_dynamic_recommendation_gates.py"),
+            step_scripts.index("scripts/tune_portfolio_rules.py"),
+        )
+        self.assertLess(
+            step_scripts.index("scripts/tune_portfolio_rules.py"),
             step_scripts.index("scripts/create_model_quality_audit.py"),
         )
 
@@ -23,6 +28,7 @@ class DailyUpdateWorkflowTest(unittest.TestCase):
             "scripts/create_high_confidence_calibration_report.py",
             "scripts/tune_recommendation_thresholds.py",
             "scripts/tune_dynamic_recommendation_gates.py",
+            "scripts/tune_portfolio_rules.py",
         }
         guardrail_steps = [
             script_args
