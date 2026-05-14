@@ -137,6 +137,50 @@ class HistoricalSgoBackfillTest(unittest.TestCase):
         self.assertEqual(captured_kwargs["starts_after"], "2026-05-04T04:00:00Z")
         self.assertEqual(captured_kwargs["starts_before"], "2026-05-05T04:00:00Z")
 
+    def test_odds_quality_report_explains_event_team_fallback(self):
+        with TemporaryDirectory() as temp_dir:
+            original_project_root = live_sgo_import.project_root
+            try:
+                live_sgo_import.project_root = Path(temp_dir)
+                odds_df = pd.DataFrame(
+                    [
+                        {
+                            "game_date": "2026-05-04",
+                            "batter_name": "Fallback Hitter",
+                            "sgo_player_id": "player-1",
+                            "team": None,
+                            "market": "over_hits",
+                            "line": 0.5,
+                            "american_odds": -120,
+                            "sportsbook": "betmgm",
+                            "home_team": "NYM",
+                            "away_team": "COL",
+                            "event_id": "mets-rockies",
+                            "commence_time": "2026-05-04T23:10:00Z",
+                            "last_update": "2026-05-04T18:00:00Z",
+                            "is_pregame_odds": True,
+                            "event_started": False,
+                            "event_ended": False,
+                            "side": "over",
+                            "sportsbook_implied_probability_pct": 54.5,
+                        }
+                    ]
+                )
+
+                report_path = live_sgo_import.create_odds_quality_report(
+                    odds_df=odds_df,
+                    prediction_date="2026-05-04",
+                    output_path=Path(temp_dir) / "data" / "test_sgo.csv",
+                    notices=[],
+                )
+                report_text = report_path.read_text()
+            finally:
+                live_sgo_import.project_root = original_project_root
+
+        self.assertIn("Rows where SGO did not provide player team: **1**", report_text)
+        self.assertIn("Rows protected by event home/away fallback: **1**", report_text)
+        self.assertIn("event fallback available", report_text)
+
     def test_live_import_carries_forward_still_pregame_cached_odds(self):
         with TemporaryDirectory() as temp_dir:
             original_project_root = live_sgo_import.project_root

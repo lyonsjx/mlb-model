@@ -779,6 +779,15 @@ def create_odds_quality_report(odds_df, prediction_date, output_path, notices):
     quality_df = odds_df.copy()
     quality_df["line"] = pd.to_numeric(quality_df["line"], errors="coerce")
     quality_df["team_is_blank"] = quality_df["team"].isna() | (quality_df["team"].astype(str).str.strip() == "")
+    quality_df["event_teams_available"] = (
+        quality_df["home_team"].notna()
+        & (quality_df["home_team"].astype(str).str.strip() != "")
+        & quality_df["away_team"].notna()
+        & (quality_df["away_team"].astype(str).str.strip() != "")
+    )
+    quality_df["event_matchup_fallback_available"] = (
+        quality_df["team_is_blank"] & quality_df["event_teams_available"]
+    )
     quality_df["team_not_in_event"] = (
         ~quality_df["team_is_blank"]
         & (quality_df["team"] != quality_df["home_team"])
@@ -791,7 +800,8 @@ def create_odds_quality_report(odds_df, prediction_date, output_path, notices):
             "",
             f"- Rows with over 0.5 hits line: **{int((quality_df['line'] == 0.5).sum())}**",
             f"- Rows with non-0.5 line: **{int((quality_df['line'] != 0.5).sum())}**",
-            f"- Rows with blank team: **{int(quality_df['team_is_blank'].sum())}**",
+            f"- Rows where SGO did not provide player team: **{int(quality_df['team_is_blank'].sum())}**",
+            f"- Rows protected by event home/away fallback: **{int(quality_df['event_matchup_fallback_available'].sum())}**",
             f"- Rows where team is not home_team or away_team: **{int(quality_df['team_not_in_event'].sum())}**",
             f"- Rows where event_started is True: **{int(quality_df['event_started'].sum())}**",
             f"- Rows where is_pregame_odds is False: **{int((~quality_df['is_pregame_odds']).sum())}**",
@@ -826,17 +836,23 @@ def create_odds_quality_report(odds_df, prediction_date, output_path, notices):
     ].copy()
 
     if len(suspicious_rows) > 0:
+        suspicious_rows["mapping_status"] = "team mismatch"
+        suspicious_rows.loc[
+            suspicious_rows["event_matchup_fallback_available"],
+            "mapping_status",
+        ] = "event fallback available"
         sample_columns = [
             "batter_name",
             "sgo_player_id",
             "team",
             "home_team",
             "away_team",
+            "mapping_status",
             "line",
             "sportsbook",
             "event_id",
         ]
-        lines.append("## Sample Team-Mapping Issues")
+        lines.append("## Sample Team Mapping Fallbacks / Issues")
         lines.append("")
         lines.append(
             markdown_table_from_dataframe(
