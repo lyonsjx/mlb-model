@@ -1,15 +1,10 @@
 from datetime import date, timedelta
 from pathlib import Path
-import json
 import subprocess
 import sys
 
-import pandas as pd
-
 
 project_root = Path(__file__).resolve().parents[1]
-config_path = project_root / "config"
-data_path = project_root / "data"
 
 REQUIRED_DAILY_SCRIPTS = [
     "scripts/create_import_logs_table.py",
@@ -81,35 +76,6 @@ def optional_report_steps():
 
 def python_command(script_args):
     return [sys.executable, str(project_root / script_args[0]), *script_args[1:]]
-
-
-def sync_bankroll_from_settled_bets():
-    """
-    Updates current bankroll from starting bankroll plus settled bet P/L.
-    """
-    settings_path = config_path / "bankroll_settings.json"
-    bet_log_path = data_path / "bet_log.csv"
-
-    if not settings_path.exists():
-        print(f"Skipping bankroll sync. Settings file not found: {settings_path}")
-        return
-
-    if not bet_log_path.exists():
-        print(f"Skipping bankroll sync. Bet log not found: {bet_log_path}")
-        return
-
-    settings = json.loads(settings_path.read_text())
-    bet_log_df = pd.read_csv(bet_log_path)
-
-    if len(bet_log_df) == 0 or "status" not in bet_log_df.columns or "profit_loss_dollars" not in bet_log_df.columns:
-        settled_profit_loss = 0.0
-    else:
-        settled_df = bet_log_df[bet_log_df["status"] == "Settled"].copy()
-        settled_profit_loss = float(pd.to_numeric(settled_df["profit_loss_dollars"], errors="coerce").fillna(0).sum())
-
-    settings["current_bankroll"] = round(float(settings.get("starting_bankroll", 0)) + settled_profit_loss, 2)
-    settings_path.write_text(json.dumps(settings, indent=2) + "\n")
-    print(f"Synced current bankroll to ${settings['current_bankroll']:.2f} from settled bet P/L.")
 
 
 def run_optional_step(step_name, command):
