@@ -1821,17 +1821,17 @@ export default function BetTrackingPage({
                 ) : null}
                 <thead>
                   <tr>
-                    {isEditMode ? <th>Delete</th> : null}
+                    {isEditMode ? <th style={{ width: '40px' }}>Delete</th> : null}
                     <th>Batter</th>
-                    <th>Team</th>
-                    <th>Strategy</th>
+                    <th style={{ width: isEditMode ? '50px' : 'auto' }}>Team</th>
+                    <th style={{ width: isEditMode ? '110px' : 'auto' }}>Strategy</th>
                     {!isEditMode ? <th>Book</th> : null}
-                    <th>Odds</th>
-                    <th>Units</th>
-                    <th>Stake $</th>
-                    <th>Status</th>
-                    <th>Result</th>
-                    <th>P/L</th>
+                    <th style={{ width: isEditMode ? '70px' : 'auto' }}>Odds</th>
+                    <th style={{ width: isEditMode ? '70px' : 'auto' }}>Units</th>
+                    <th style={{ width: isEditMode ? '85px' : 'auto' }}>Stake $</th>
+                    <th style={{ width: isEditMode ? '130px' : 'auto' }}>Status</th>
+                    <th style={{ width: isEditMode ? '130px' : 'auto' }}>Result</th>
+                    <th style={{ width: isEditMode ? '80px' : 'auto' }}>P/L</th>
                     {!isEditMode ? <th aria-label="Actions" className="row-action-column" /> : null}
                   </tr>
                 </thead>
@@ -1901,7 +1901,7 @@ export default function BetTrackingPage({
                             className="table-input small-input"
                             type="number"
                             step="1"
-                            value={Number(bet.stake_dollars)}
+                            value={Math.round(Number(bet.stake_dollars) * 100) / 100}
                             onChange={(event) => updateBetRow(index, 'stake_dollars', Number(event.target.value))}
                           />
                         ) : (
