@@ -1802,7 +1802,7 @@ export default function BetTrackingPage({
               </div>
             </div>
 
-            <div className={`table-card raw-table-card bet-log-table-card table-container-scroll ${isEditMode ? '' : 'is-compact-log'}`}>
+            <div className={`table-card raw-table-card bet-log-table-card ${isEditMode ? '' : 'is-compact-log'}`}>
               <table>
                 {!isEditMode ? (
                   <colgroup>
@@ -1822,11 +1822,10 @@ export default function BetTrackingPage({
                 <thead>
                   <tr>
                     {isEditMode ? <th>Delete</th> : null}
-                    {isEditMode ? <th>Bet Date</th> : null}
                     <th>Batter</th>
                     <th>Team</th>
                     <th>Strategy</th>
-                    <th>Book</th>
+                    {!isEditMode ? <th>Book</th> : null}
                     <th>Odds</th>
                     <th>Units</th>
                     <th>Stake $</th>
@@ -1845,15 +1844,6 @@ export default function BetTrackingPage({
                             checked={deleteIndexes.includes(index)}
                             onChange={() => toggleDeleteIndex(index)}
                             type="checkbox"
-                          />
-                        </td>
-                      ) : null}
-                      {isEditMode ? (
-                        <td data-label="Bet Date">
-                          <input
-                            className="table-input"
-                            value={bet.bet_date ?? ''}
-                            onChange={(event) => updateBetRow(index, 'bet_date', event.target.value)}
                           />
                         </td>
                       ) : null}
@@ -1879,7 +1869,7 @@ export default function BetTrackingPage({
                           <span className="status-badge">{strategyLabel(bet.strategy_mode)}</span>
                         )}
                       </td>
-                      <td data-label="Book">{bet.sportsbook}</td>
+                      {!isEditMode ? <td data-label="Book">{bet.sportsbook}</td> : null}
                       <td data-label="Odds">
                         {isEditMode ? (
                           <input
