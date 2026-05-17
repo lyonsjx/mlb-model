@@ -1,7 +1,7 @@
 
 
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, BarChart3, CalendarDays, MoreHorizontal, RefreshCw, RotateCcw, ShieldCheck, Table2, Target } from 'lucide-react'
+import { Activity, BarChart3, CalendarDays, RefreshCw, RotateCcw, ShieldCheck, Table2, Target } from 'lucide-react'
 import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
 import PickDetailDrawer from '../components/PickDetailDrawer'
@@ -702,18 +702,6 @@ export default function RecommendedPicksPage({
                     </div>
 
                     <div className="pick-board-actions">
-                      <button
-                        aria-label={`Open pick details for ${pick.batter_name}`}
-                        className="secondary-button compact-button icon-button row-action-button"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          setSelectedPick(pick)
-                        }}
-                        title="Details"
-                        type="button"
-                      >
-                        <MoreHorizontal size={17} />
-                      </button>
                       {tierLabel(pick).toLowerCase().includes('recommended') ? (
                         <button
                           className="secondary-button compact-button"

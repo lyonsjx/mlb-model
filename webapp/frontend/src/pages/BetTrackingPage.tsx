@@ -30,6 +30,12 @@ import { formatCurrency, formatOdds, formatPercent, getLocalDateString } from '.
 import { getPickConfidence } from '../lib/pickConfidence'
 import type { BetLogRow, BetSummary, LeagueBenchmarksPayload, PickRow, PlayerOption, RecommendationRulesPayload } from '../types/dashboard'
 
+function edgeBadgeClass(edgePct: number | null | undefined) {
+  const edge = edgePct ?? -999;
+  if (edge > 5) return 'edge-badge edge-high';
+  if (edge >= 2) return 'edge-badge edge-medium';
+  return 'edge-badge edge-low';
+}
 type BetIdentityInput = {
   gameDate?: string | null
   batterId?: string | number | null
@@ -1607,35 +1613,23 @@ export default function BetTrackingPage({
         </div>
 
         {addablePicks.length ? (
-          <div className="table-card raw-table-card desktop-pick-table">
-            <table>
-              <thead>
-                <tr>
-                  <th aria-label="Select pick"></th>
-                  <th>Batter</th>
-                  <th>Team</th>
-                  <th>Opponent</th>
-                  <th>Tier</th>
-                  <th>Book</th>
-                  <th>Odds</th>
-                  <th>Confidence</th>
-                  <th>Edge</th>
-                  <th>Stake</th>
-                  <th aria-label="Actions"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {addablePicks.map((pick) => {
-                  const key = pickKey(pick)
-                  return (
-                    <tr key={key}>
-                      <td data-label="Add">
-                        <input checked={activeSelectedKeys.includes(key)} onChange={() => togglePick(key)} type="checkbox" />
-                      </td>
-                      <td data-label="Batter"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
-                      <td data-label="Team"><TeamBadge team={pick.team} /></td>
-                      <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
-                      <td data-label="Tier">
+          <div className="pick-board-list desktop-pick-table">
+            {addablePicks.map((pick) => {
+              const key = pickKey(pick)
+              const isSelected = activeSelectedKeys.includes(key)
+              const confidence = getPickConfidence(pick)
+              return (
+                <article
+                  className={`pick-board-row ${isSelected ? 'is-selected' : ''}`}
+                  key={key}
+                  onClick={() => togglePick(key)}
+                  style={{ cursor: 'pointer', border: isSelected ? '2px solid var(--brand-primary)' : undefined }}
+                >
+                  <div className="pick-board-player">
+                    <PlayerHeadshot playerId={pick.batter_id} name={pick.batter_name} size="md" />
+                    <div>
+                      <div className="pick-board-name-row">
+                        <h3>{pick.batter_name ?? 'Unknown batter'}</h3>
                         {pick.recommendation_tier === 'Watchlist' ? (
                           <span className="status-badge warn">Watchlist</span>
                         ) : pick.recommendation_tier === 'Radar' ? (
@@ -1643,32 +1637,58 @@ export default function BetTrackingPage({
                         ) : (
                           <span className="status-badge ok">Recommended</span>
                         )}
-                      </td>
-                      <td data-label="Book">{pick.sportsbook ?? 'Unknown book'}</td>
-                      <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
-                      <td data-label="Confidence">
-                        <span className={`pill ${getPickConfidence(pick).className}`}>{getPickConfidence(pick).label}</span>
-                      </td>
-                      <td data-label="Blend Edge">{formatPercent(pick.model_edge_pct)}</td>
-                      <td data-label="Stake">
-                        {formatCurrency(pick.suggested_stake_dollars)}
-                      </td>
-                      <td className="row-action-cell" data-label="Actions">
-                        <button
-                          aria-label={`Open pick details for ${pick.batter_name || 'pick'}`}
-                          className="secondary-button compact-button icon-button row-action-button"
-                          onClick={() => setSelectedPick(pick)}
-                          title="Details"
-                        >
-                          <MoreVertical size={17} />
-                          <span className="row-action-label">Details</span>
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+                      </div>
+                      <div className="pick-board-matchup">
+                        <TeamBadge team={pick.team} />
+                        <span>vs</span>
+                        <TeamBadge team={pick.opponent} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pick-board-price">
+                    <span>{pick.sportsbook ?? 'Unknown book'}</span>
+                    <strong>{formatOdds(pick.american_odds)}</strong>
+                    <small>{pick.suggested_units?.toFixed(2) ?? '0.00'}u · {formatCurrency(pick.suggested_stake_dollars)}</small>
+                  </div>
+
+                  <div className="pick-board-metrics">
+                    <div>
+                      <span>Confidence</span>
+                      <strong className={`pill ${confidence.className}`}>{confidence.label}</strong>
+                    </div>
+                    <div>
+                      <span>Edge</span>
+                      <strong className={edgeBadgeClass(pick.model_edge_pct)}>
+                        {formatPercent(pick.model_edge_pct)}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="pick-board-actions">
+                    <button
+                      className={isSelected ? 'primary-button compact-button' : 'secondary-button compact-button'}
+                      type="button"
+                    >
+                      {isSelected ? <Check size={16} /> : <Plus size={16} />}
+                      {isSelected ? 'Selected' : 'Select'}
+                    </button>
+                    <button
+                      aria-label={`Open pick details for ${pick.batter_name || 'pick'}`}
+                      className="secondary-button compact-button icon-button row-action-button"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setSelectedPick(pick)
+                      }}
+                      title="Details"
+                      type="button"
+                    >
+                      <MoreVertical size={17} />
+                    </button>
+                  </div>
+                </article>
+              )
+            })}
           </div>
         ) : (
           <div className="desktop-pick-empty">
