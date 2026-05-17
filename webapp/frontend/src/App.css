@@ -9639,3 +9639,60 @@ input[type='range']::-moz-range-thumb {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* Custom UI/UX Improvements */
+.edge-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  border-radius: 12px;
+  font-size: 0.85em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.edge-high {
+  background-color: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+}
+.edge-medium {
+  background-color: rgba(245, 158, 11, 0.15);
+  color: #d97706;
+}
+.edge-low {
+  background-color: rgba(107, 114, 128, 0.15);
+  color: #6b7280;
+}
+.table-container-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.table-container-scroll table {
+  min-width: 900px;
+}
+.sticky-col {
+  position: sticky;
+  left: 0;
+  background-color: #ffffff;
+  z-index: 2;
+  border-right: 1px solid var(--border-soft);
+}
+
+/* Micro-Animations for Page Entry */
+.app-shell > section, 
+.app-shell > .recommended-board-layout,
+.app-shell > .metric-grid,
+.app-shell > .table-card {
+  animation: pageEnter 0.4s ease-out forwards;
+}
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

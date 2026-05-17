@@ -26,6 +26,13 @@ function pickProbability(pick: PickRow) {
   return pick.blended_hit_probability_pct ?? pick.calibrated_hit_probability_pct
 }
 
+function edgeBadgeClass(edgePct: number | null | undefined) {
+  const edge = edgePct ?? -999;
+  if (edge > 5) return 'edge-badge edge-high';
+  if (edge >= 2) return 'edge-badge edge-medium';
+  return 'edge-badge edge-low';
+}
+
 function radarStatusClass(status?: string) {
   if (status === 'Green light') return 'status-badge ok'
   if (status === 'Wait for price') return 'status-badge warn'
@@ -255,7 +262,7 @@ function NoPicksExplainer({
                 <span>vs</span>
                 <TeamBadge team={row.opponent ?? undefined} />
               </span>
-              <strong>{formatPercent(row.model_edge_pct)}</strong>
+              <strong className={edgeBadgeClass(row.model_edge_pct)}>{formatPercent(row.model_edge_pct)}</strong>
               <span>{row.block_reason ?? 'Needs review'}</span>
             </div>
           ))}
@@ -385,14 +392,14 @@ export default function RecommendedPicksPage({
     : null
 
   const recommendedEmptyBody = picks.length
-    ? 'The current filters are hiding the official plays. Reset filters or loosen the edge and probability settings.'
-    : 'No official plays are on the board right now. Recommended rows only show when every edge, probability, lineup, and price gate passes together.'
+    ? 'Check your filters—official plays are hidden.'
+    : 'No official plays right now. A row must pass all edge, probability, and price gates to appear here.'
   const watchlistEmptyBody = displayWatchlistPicks.length
-    ? 'The current filters are hiding watchlist rows. Reset filters to review candidates that need manual review.'
-    : 'No watchlist candidates are available. Watchlist only holds near-miss rows that failed one key gate.'
+    ? 'Check your filters—watchlist rows are hidden.'
+    : 'No watchlist candidates. Watchlist rows are near-misses that just barely failed a gate.'
   const radarEmptyBody = displayRadarBetPicks.length
-    ? 'The current filters are hiding radar rows. Reset filters to review price targets and near-misses.'
-    : 'No radar rows are tracked. Radar fills when a row needs a better price or one additional validation check.'
+    ? 'Check your filters—radar rows are hidden.'
+    : 'No radar rows. These appear when a row just needs a better price.'
   const topRadarRows = normalizedRadarTargetPicks.slice(0, 8)
   const allFilteredPicks = [...filteredPicks, ...filteredWatchlist, ...filteredRadarBets]
     .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
@@ -437,9 +444,6 @@ export default function RecommendedPicksPage({
     ? preferences.strategy_mode.charAt(0).toUpperCase() + preferences.strategy_mode.slice(1)
     : 'Balanced'
   const activeStrategyRules = recommendationRules?.strategy_profiles?.[preferences?.strategy_mode ?? 'balanced']
-  const activeMaxImplied = activeStrategyRules?.max_implied_probability_pct
-  const activeMinAmericanOdds = activeStrategyRules?.min_american_odds
-  const watchlistFloor = recommendationRules?.watchlist?.min_edge_floor_pct
   const watchlistRelaxation = recommendationRules?.watchlist?.edge_relaxation_pct
   const slot7Rules = recommendationRules?.lineup_slot_rules?.slot_7
   const slot89Rules = recommendationRules?.lineup_slot_rules?.slots_8_9
@@ -526,21 +530,19 @@ export default function RecommendedPicksPage({
           <div>
             <span>Ready to bet</span>
             <strong>
-              Needs {activeStrategyRules.min_edge_pct.toFixed(2)}%+ edge and {activeStrategyRules.min_probability_pct.toFixed(0)}%+ model probability
-              {activeMaxImplied === null || activeMaxImplied === undefined ? '' : `, with market probability under ${activeMaxImplied.toFixed(0)}%`}
-              {activeMinAmericanOdds === null || activeMinAmericanOdds === undefined ? '.' : ` and price ${formatOdds(activeMinAmericanOdds)} or better.`}
+              Requires {activeStrategyRules.min_edge_pct.toFixed(2)}%+ edge and {activeStrategyRules.min_probability_pct.toFixed(0)}%+ model probability.
             </strong>
           </div>
           <div>
             <span>Needs review</span>
             <strong>
-              Close misses stay here when they are within {watchlistRelaxation?.toFixed(2) ?? '0.50'} pts of the edge cut, down to {watchlistFloor?.toFixed(2) ?? '0.25'}%.
+              Close misses within {watchlistRelaxation?.toFixed(2) ?? '0.50'} pts of the edge cut.
             </strong>
           </div>
           <div>
-            <span>Bottom-order tax</span>
+            <span>Bottom-order</span>
             <strong>
-              Batting 7th needs {slot7Rules?.min_edge_pct.toFixed(1) ?? '3.0'}% edge and {slot7Rules?.min_probability_pct.toFixed(0) ?? '60'}% model. Spots 8-9 need {slot89Rules?.min_edge_pct.toFixed(1) ?? '4.0'}% and {slot89Rules?.min_probability_pct.toFixed(0) ?? '60'}%.
+              Batting 7th: {slot7Rules?.min_edge_pct.toFixed(1) ?? '3.0'}% edge. Spots 8-9: {slot89Rules?.min_edge_pct.toFixed(1) ?? '4.0'}% edge.
             </strong>
           </div>
         </section>
@@ -693,7 +695,7 @@ export default function RecommendedPicksPage({
                       </div>
                       <div>
                         <span>Edge</span>
-                        <strong className={(pick.model_edge_pct ?? 0) >= 0 ? 'positive-number' : 'negative-number'}>
+                        <strong className={edgeBadgeClass(pick.model_edge_pct)}>
                           {formatPercent(pick.model_edge_pct)}
                         </strong>
                       </div>
@@ -756,11 +758,11 @@ export default function RecommendedPicksPage({
           {statusMessage ? <p className="action-message">{statusMessage}</p> : null}
 
             {showRawTable ? (
-              <div className="table-card raw-table-card recommended-advanced-table">
+              <div className="table-card raw-table-card recommended-advanced-table table-container-scroll">
                 <table>
                   <thead>
                     <tr>
-                      <th>Batter</th>
+                      <th className="sticky-col">Batter</th>
                       <th>Tier</th>
                       <th>Team</th>
                       <th>Opponent</th>
@@ -777,7 +779,7 @@ export default function RecommendedPicksPage({
                   <tbody>
                     {allFilteredPicks.map((pick, index) => (
                       <tr key={`${pick.batter_name}-raw-${index}`}>
-                        <td data-label="Batter"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
+                        <td data-label="Batter" className="sticky-col"><PlayerIdentity playerId={pick.batter_id} name={pick.batter_name} /></td>
                         <td data-label="Tier">{tierLabel(pick)}</td>
                         <td data-label="Team"><TeamBadge team={pick.team} /></td>
                         <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
@@ -786,7 +788,7 @@ export default function RecommendedPicksPage({
                         <td data-label="Blended">{formatPercent(pickProbability(pick))}</td>
                         <td data-label="Model">{formatPercent(pick.calibrated_hit_probability_pct)}</td>
                         <td data-label="Implied">{formatPercent(pick.sportsbook_implied_probability_pct)}</td>
-                        <td data-label="Blend Edge">{formatPercent(pick.model_edge_pct)}</td>
+                        <td data-label="Blend Edge"><span className={edgeBadgeClass(pick.model_edge_pct)}>{formatPercent(pick.model_edge_pct)}</span></td>
                         <td data-label="Why this tier">{tierRationale(pick)}</td>
                         <td data-label="Stake">{formatCurrency(pick.suggested_stake_dollars)}</td>
                       </tr>

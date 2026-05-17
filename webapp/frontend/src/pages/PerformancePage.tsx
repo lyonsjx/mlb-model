@@ -151,7 +151,7 @@ function PerformanceProfitChart({ rows, bets }: { rows: PerformanceGroupRow[]; b
     : ''
 
   return (
-    <div className="performance-curve-shell" onMouseLeave={() => setActivePoint(null)}>
+    <div className="performance-curve-shell" onMouseLeave={() => setActivePoint(null)} onPointerDown={() => setActivePoint(null)}>
       <svg className="performance-curve-svg" role="img" viewBox={`0 0 ${width} ${height}`}>
         {ticks.map((tick, index) => {
           const y = yFor(tick)
@@ -172,7 +172,10 @@ function PerformanceProfitChart({ rows, bets }: { rows: PerformanceGroupRow[]; b
               height={height - padY * 2}
               onFocus={() => setActivePoint(point)}
               onMouseEnter={() => setActivePoint(point)}
-              onPointerDown={() => setActivePoint(point)}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                setActivePoint(activePoint?.date === point.date ? null : point);
+              }}
               onPointerEnter={() => setActivePoint(point)}
               tabIndex={0}
               width={Math.max(24, (width - padX * 2) / Math.max(1, points.length))}

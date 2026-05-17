@@ -331,6 +331,7 @@ function SprayChart({
                   onMouseLeave={() => onActivePlateAppearanceChange?.(null)}
                   onFocus={() => onActivePlateAppearanceChange?.(point.index)}
                   onBlur={() => onActivePlateAppearanceChange?.(null)}
+                  onClick={() => onActivePlateAppearanceChange?.(isActive ? null : point.index)}
                   tabIndex={0}
                 >
                   <circle cx={x} cy={y} r="5.5" className="spray-point-halo" />
@@ -665,6 +666,7 @@ export default function BetDetailDrawer({
                   key={`${pa.index}-${pa.at_bat_number}`}
                   onMouseEnter={() => setActivePlateAppearanceIndex(pa.index)}
                   onMouseLeave={() => setActivePlateAppearanceIndex(null)}
+                  onClick={() => setActivePlateAppearanceIndex(isSamePlateAppearance(pa.index, activePlateAppearanceIndex) ? null : pa.index)}
                 >
                   <span>{ordinalInning(pa.inning)}</span>
                   <strong>{pa.abbreviation}</strong>
@@ -703,6 +705,7 @@ export default function BetDetailDrawer({
                     key={`${pa.index}-${pa.event}`}
                     onMouseEnter={() => setActivePlateAppearanceIndex(pa.index)}
                     onMouseLeave={() => setActivePlateAppearanceIndex(null)}
+                    onClick={() => setActivePlateAppearanceIndex(isSamePlateAppearance(pa.index, activePlateAppearanceIndex) ? null : pa.index)}
                   >
                     <strong className="at-bat-inning">{compactInning(pa.inning)}</strong>
                     <span className={pa.is_hit ? 'at-bat-result-code hit' : 'at-bat-result-code'}>{pa.abbreviation}</span>

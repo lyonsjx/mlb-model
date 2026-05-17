@@ -1228,16 +1228,16 @@ export default function BetTrackingPage({
         <div className="panel-header">
           <div>
             <h2>Add Bets from Picks</h2>
-            <p>
-              Official recommendations are shown by default. Review tiers adds a capped shortlist of sized watchlist and radar rows; price targets stay summarized below.
-              {officialPickCount ? ` ${officialPickCount} official play(s) available.` : ''}
-              {hiddenReviewPickCount ? ` ${hiddenReviewPickCount} lower-priority row(s) summarized.` : ''}
+            <p className="muted-copy">
+              Official plays are ready to bet. Expand the review shortlist for borderline rows.
+              {officialPickCount ? ` ${officialPickCount} official plays.` : ''}
+              {hiddenReviewPickCount ? ` ${hiddenReviewPickCount} rows in review.` : ''}
               {hiddenLoggedPickCount ? ` ${hiddenLoggedPickCount} already logged.` : ''}
             </p>
           </div>
           {watchlistPickCount + radarPickCount + priceTargetPicks.length > 0 ? (
             <button
-              className="secondary-button compact-button"
+              className="primary-button compact-button"
               onClick={() => setShowReviewTiers((current) => !current)}
               type="button"
             >
@@ -1802,7 +1802,7 @@ export default function BetTrackingPage({
               </div>
             </div>
 
-            <div className={`table-card raw-table-card bet-log-table-card ${isEditMode ? '' : 'is-compact-log'}`}>
+            <div className={`table-card raw-table-card bet-log-table-card table-container-scroll ${isEditMode ? '' : 'is-compact-log'}`}>
               <table>
                 {!isEditMode ? (
                   <colgroup>
