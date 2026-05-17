@@ -8398,9 +8398,9 @@ input[type='range']::-moz-range-thumb {
   .mobile-pick-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 44px;
-    gap: 10px;
+    gap: 6px;
     align-items: center;
-    padding: 10px;
+    padding: 8px 10px;
     border: 1px solid var(--border-soft);
     border-radius: var(--radius);
     background: #ffffff;
@@ -9117,17 +9117,17 @@ input[type='range']::-moz-range-thumb {
 
   th,
   td {
-    padding: 8px 10px;
+    padding: 6px 10px;
     white-space: normal;
   }
 
   .table-card td {
     display: grid;
     grid-template-columns: minmax(96px, 0.42fr) minmax(0, 1fr);
-    gap: 10px;
+    gap: 8px;
     align-items: center;
     border-bottom: 1px solid var(--border-soft);
-    min-height: 38px;
+    min-height: 28px;
     font-size: 0.83rem;
   }
 
@@ -9530,11 +9530,43 @@ input[type='range']::-moz-range-thumb {
 
   .pick-board-row,
   .pick-board-near-miss-row,
-  .compact-radar-row,
-  .slate-game-row,
   .slate-attention-row {
     grid-template-columns: 1fr;
+    gap: 6px;
+    padding: 10px;
   }
+
+  .compact-radar-row {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "player status"
+      "matchup odds"
+      "reason reason";
+    gap: 4px 8px;
+    padding: 8px 10px;
+  }
+
+  .compact-radar-row > *:nth-child(1) { grid-area: player; }
+  .compact-radar-row > *:nth-child(2) { grid-area: matchup; }
+  .compact-radar-row > *:nth-child(3) { grid-area: odds; justify-self: end; }
+  .compact-radar-row > *:nth-child(4) { grid-area: reason; padding-top: 4px; }
+  .compact-radar-row > *:nth-child(5) { grid-area: status; justify-self: end; }
+
+  .slate-game-row {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "matchup lineup"
+      "venue venue"
+      "model pick";
+    gap: 4px 8px;
+    padding: 8px 10px;
+  }
+
+  .slate-game-row > *:nth-child(1) { grid-area: matchup; }
+  .slate-game-row > *:nth-child(2) { grid-area: venue; }
+  .slate-game-row > *:nth-child(3) { grid-area: lineup; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; justify-self: end; }
+  .slate-game-row > *:nth-child(4) { grid-area: model; }
+  .slate-game-row > *:nth-child(5) { grid-area: pick; justify-self: end; text-align: right; }
 
   .slate-game-header-row {
     display: none;
