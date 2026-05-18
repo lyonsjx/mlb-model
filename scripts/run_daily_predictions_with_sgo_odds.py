@@ -448,6 +448,16 @@ def run_daily_predictions_with_sgo_odds(
     )
 
     run_step(
+        "11b. Check prediction distribution sanity",
+        [
+            python_executable,
+            "scripts/check_prediction_distribution.py",
+            "--date",
+            args.date,
+        ],
+    )
+
+    run_step(
         "12. Persist latest dashboard artifacts to Postgres",
         [
             python_executable,

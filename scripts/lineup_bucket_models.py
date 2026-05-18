@@ -34,9 +34,18 @@ def add_lineup_bucket(df: pd.DataFrame) -> pd.DataFrame:
     return rows
 
 
-def build_estimator(model_family: str = "logistic_regression"):
+def build_estimator(
+    model_family: str = "logistic_regression",
+    calibration_method: str = "isotonic",
+):
+    """
+    Construct a fresh per-bucket estimator. For HGB, wraps the base classifier
+    in CalibratedClassifierCV when calibration_method is isotonic/sigmoid so
+    the same calibration policy applies to both families. calibration_method
+    defaults to isotonic (matches scripts/train_batter_hit_matchup_model.py).
+    """
     if model_family == "hist_gradient_boosting":
-        return Pipeline(
+        base = Pipeline(
             steps=[
                 ("imputer", SimpleImputer(strategy="median")),
                 (
@@ -49,6 +58,11 @@ def build_estimator(model_family: str = "logistic_regression"):
                 ),
             ]
         )
+        if calibration_method == "none":
+            return base
+        return CalibratedClassifierCV(
+            estimator=base, method=calibration_method, cv=5
+        )
 
     base = Pipeline(
         steps=[
@@ -57,7 +71,11 @@ def build_estimator(model_family: str = "logistic_regression"):
             ("classifier", LogisticRegression(max_iter=1000)),
         ]
     )
-    return CalibratedClassifierCV(estimator=base, method="sigmoid", cv=5)
+    if calibration_method == "none":
+        return base
+    return CalibratedClassifierCV(
+        estimator=base, method=calibration_method, cv=5
+    )
 
 
 def train_lineup_bucket_bundle(
@@ -66,10 +84,11 @@ def train_lineup_bucket_bundle(
     target_column: str = "target_had_hit",
     model_family: str = "logistic_regression",
     min_train_rows: int = 1000,
+    calibration_method: str = "isotonic",
 ) -> dict:
     rows = add_lineup_bucket(training_rows)
 
-    global_model = build_estimator(model_family)
+    global_model = build_estimator(model_family, calibration_method)
     global_model.fit(rows[feature_columns], rows[target_column])
 
     bucket_models = {}
@@ -84,7 +103,7 @@ def train_lineup_bucket_bundle(
             }
             continue
 
-        model = build_estimator(model_family)
+        model = build_estimator(model_family, calibration_method)
         model.fit(bucket_rows[feature_columns], bucket_rows[target_column])
         bucket_models[bucket] = model
         bucket_metadata[bucket] = {
@@ -97,6 +116,7 @@ def train_lineup_bucket_bundle(
         "trained_at_utc": datetime.now(timezone.utc).isoformat(),
         "model_type": "lineup_bucket_specialists",
         "model_family": model_family,
+        "calibration_method": calibration_method,
         "training_row_count": int(len(rows)),
         "training_min_game_date": str(rows["game_date"].min()) if "game_date" in rows else None,
         "training_max_game_date": str(rows["game_date"].max()) if "game_date" in rows else None,

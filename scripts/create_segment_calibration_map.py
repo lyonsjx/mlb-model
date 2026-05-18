@@ -99,7 +99,16 @@ def parse_args():
     parser.add_argument("--holdout-start", default=DEFAULT_HOLDOUT_START)
     parser.add_argument("--include-live-odds", action="store_true")
     parser.add_argument("--use-current-model", action="store_true")
-    parser.add_argument("--min-rows", type=int, default=75)
+    parser.add_argument(
+        "--min-rows",
+        type=int,
+        default=500,
+        help=(
+            "Minimum sample size for a segment cell to be stored. Raised from "
+            "75 to 500 (2026-05); cells that miss the bar are excluded so the "
+            "live apply step falls back to coarser, better-supported scopes."
+        ),
+    )
     parser.add_argument("--output-path", default=str(DEFAULT_SEGMENT_CALIBRATION_MAP_PATH))
     return parser.parse_args()
 

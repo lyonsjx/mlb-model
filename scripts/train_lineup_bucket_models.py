@@ -24,6 +24,7 @@ def run(args) -> None:
         feature_columns=feature_columns,
         model_family=args.model_family,
         min_train_rows=args.min_train_rows,
+        calibration_method=args.calibration_method,
     )
 
     output_path = Path(args.output_path)
@@ -48,6 +49,15 @@ def parse_args():
     parser.add_argument("--source-model-path", default=str(DEFAULT_MODEL_PATH))
     parser.add_argument("--output-path", default=str(DEFAULT_LINEUP_BUCKET_MODEL_PATH))
     parser.add_argument("--model-family", choices=["logistic_regression", "hist_gradient_boosting"], default="logistic_regression")
+    parser.add_argument(
+        "--calibration-method",
+        choices=["isotonic", "sigmoid", "none"],
+        default="isotonic",
+        help=(
+            "Probability calibration applied to each bucket model. "
+            "Defaults to isotonic to match the production matchup trainer."
+        ),
+    )
     parser.add_argument("--min-train-rows", type=int, default=1000)
     return parser.parse_args()
 

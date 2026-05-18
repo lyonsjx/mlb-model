@@ -75,6 +75,10 @@ def optional_report_steps():
             "Auditing dashboard stat sources",
             ["scripts/create_dashboard_stats_audit.py"],
         ),
+        (
+            "Checking prediction distribution sanity",
+            ["scripts/check_prediction_distribution.py"],
+        ),
     ]
 
 

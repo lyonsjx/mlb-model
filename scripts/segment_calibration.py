@@ -76,8 +76,12 @@ def build_segment_calibration_map(
     df: pd.DataFrame,
     probability_column: str = "blended_probability_pct",
     actual_column: str = "actual_hit",
-    min_rows: int = 75,
+    min_rows: int = 500,
 ) -> pd.DataFrame:
+    # Default min_rows raised from 75 to 500 (2026-05): small-sample cells with
+    # large adjustments (e.g. bottom_7_9|<45 at 92 rows showing +9.09 pp) were
+    # overpowering the live calibration step. With a 500-row floor, fine-grained
+    # cells that miss the bar fall back to their parent scope at apply time.
     rows = add_segment_columns(df, probability_column=probability_column)
     rows["_probability"] = pd.to_numeric(rows[probability_column], errors="coerce") / 100.0
     rows["_actual"] = pd.to_numeric(rows[actual_column], errors="coerce")
@@ -136,9 +140,13 @@ def apply_segment_calibration(
     df: pd.DataFrame,
     calibration_map: pd.DataFrame | None = None,
     probability_column: str = "blended_hit_probability_pct",
-    min_rows: int = 75,
+    min_rows: int = 500,
     shrink_rows: int = 250,
 ) -> pd.DataFrame:
+    # min_rows raised from 75 to 500 (2026-05): if a segment cell has fewer
+    # than min_rows samples in the stored map, the row falls back to a coarser
+    # parent scope via SEGMENT_COLUMN_LEVELS. This caps the influence of
+    # noisy small-sample buckets on live picks.
     rows = add_segment_columns(df, probability_column=probability_column)
     if calibration_map is None:
         calibration_map = load_segment_calibration_map()

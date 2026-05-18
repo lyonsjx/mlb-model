@@ -281,6 +281,7 @@ def write_report(
                 "## Current Model Metadata",
                 "",
                 f"- Model family: {latest_metadata.get('model_family', 'Unknown')}",
+                f"- Calibration method: {latest_metadata.get('calibration_method', 'Unknown')}",
                 f"- Trained through: {latest_metadata.get('training_max_game_date', 'Unknown')}",
                 f"- Training rows: {latest_metadata.get('training_row_count', 'Unknown')}",
                 f"- Holdout accuracy: {format_metric(latest_metadata.get('holdout_accuracy'))}",
@@ -357,7 +358,23 @@ def main() -> int:
     parser.add_argument(
         "--model-family",
         choices=["hist_gradient_boosting", "logistic_regression"],
-        default="hist_gradient_boosting",
+        default="logistic_regression",
+        help=(
+            "Production model family for the weekly retrain. Default flipped "
+            "from hist_gradient_boosting to logistic_regression on 2026-05 "
+            "based on candidate-strategy and walk-forward backtests "
+            "(logistic +3.4 ROI points, lower drawdown)."
+        ),
+    )
+    parser.add_argument(
+        "--calibration-method",
+        choices=["isotonic", "sigmoid", "none"],
+        default="isotonic",
+        help=(
+            "Probability calibration applied on top of the base classifier "
+            "(default: isotonic). Passed through to "
+            "train_batter_hit_matchup_model.py and train_lineup_bucket_models.py."
+        ),
     )
     parser.add_argument("--skip-derived-rebuild", action="store_true")
     parser.add_argument("--skip-post-reports", action="store_true")
@@ -404,11 +421,17 @@ def main() -> int:
         backup_path = backup_model()
         run_python_script(
             "scripts/train_batter_hit_matchup_model.py",
-            ["--model-family", args.model_family],
+            [
+                "--model-family", args.model_family,
+                "--calibration-method", args.calibration_method,
+            ],
         )
         run_python_script(
             "scripts/train_lineup_bucket_models.py",
-            ["--model-family", args.model_family],
+            [
+                "--model-family", args.model_family,
+                "--calibration-method", args.calibration_method,
+            ],
         )
 
         if not args.skip_post_reports:

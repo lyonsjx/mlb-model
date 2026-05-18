@@ -2273,6 +2273,10 @@ def settle_bet_log_for_user(username: str, use_all_results: bool = True) -> dict
     else:
         settled_df = current_df
 
+    # Enrich settled rows with model-context fields (probabilities, edges,
+    # lineup_bucket, portfolio rules, opposing pitcher, etc.) so the on-disk
+    # CSV is the source of truth for downstream audits.
+    settled_df = enrich_bet_log_model_context(settled_df)
     save_bet_log(settled_df, username)
     settings = sync_bankroll_from_bet_log(username, settled_df)
 
@@ -8040,6 +8044,10 @@ def update_bet_log(payload: BetLogUpdate, request: Request = None):
         axis=1,
     )
 
+    # Enrich with model-context fields before persisting so the on-disk CSV
+    # is the source of truth for downstream audits (loss attribution, CLV,
+    # model quality, etc. read the file directly, not the API).
+    df = enrich_bet_log_model_context(df)
     save_bet_log(df, username)
     return {"status": "saved", "summary": summarize_bet_log(df), "rows": dataframe_to_records(df)}
 
@@ -8063,6 +8071,11 @@ def add_bets(payload: BetLogUpdate, request: Request = None):
 
     filtered_new_df = pd.DataFrame(rows_to_add, columns=BET_LOG_COLUMNS)
     combined_df = normalize_bet_log_df(pd.concat([existing_df, filtered_new_df], ignore_index=True))
+    # Enrich with model-context fields before persisting. Rows that already
+    # have context are skipped by enrich_bet_log_model_context(); rows without
+    # are backfilled from reports/batter_hit_predictions_with_odds_<date>.csv
+    # when the source data is still on disk.
+    combined_df = enrich_bet_log_model_context(combined_df)
     save_bet_log(combined_df, username)
     return {
         "status": "saved",
