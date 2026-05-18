@@ -3769,7 +3769,33 @@ def clear_bet_log_enrichment_cache() -> None:
         _bet_log_enrichment_cache.clear()
 
 
+def _row_missing_context_columns(row: pd.Series, columns: list[str]) -> list[str]:
+    """
+    Returns the subset of model-context columns that are unfilled on this row.
+    Empty list means the row already has every desired field populated.
+    """
+    missing: list[str] = []
+    for column in columns:
+        value = clean_value(row.get(column))
+        if value in (None, ""):
+            missing.append(column)
+    return missing
+
+
 def enrich_bet_log_model_context(bet_log_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Fills missing model-context fields on each bet row by looking up the
+    matching prediction in reports/batter_hit_predictions_with_odds_<date>.csv
+    (and fall-back files).
+
+    Semantics: rows are NOT skipped just because they have some context. We
+    always look up the source and fill columns that are currently null/empty
+    on the row, preserving any values already present. This avoids the
+    "partial fill wins forever" trap where a row enriched mid-pipeline-tick
+    against a not-yet-segment-calibrated CSV would never get topped up later.
+    Rows whose model-context columns are all already populated short-circuit
+    before the source-frame load.
+    """
     if len(bet_log_df) == 0:
         return normalize_bet_log_df(bet_log_df)
 
@@ -3781,8 +3807,10 @@ def enrich_bet_log_model_context(bet_log_df: pd.DataFrame) -> pd.DataFrame:
 
     enriched_df = normalized_df.copy().astype(object)
     source_frames_by_date: dict[str, list[pd.DataFrame]] = {}
+    context_columns = list(BET_LOG_MODEL_CONTEXT_COLUMNS)
     for index, row in enriched_df.iterrows():
-        if bet_row_has_model_context(row):
+        missing_columns = _row_missing_context_columns(row, context_columns)
+        if not missing_columns:
             continue
 
         lookup_date = normalize_date_string(row.get("game_date")) or normalize_date_string(row.get("bet_date"))
@@ -3806,9 +3834,13 @@ def enrich_bet_log_model_context(bet_log_df: pd.DataFrame) -> pd.DataFrame:
         if not context:
             continue
 
-        for column in BET_LOG_MODEL_CONTEXT_COLUMNS:
-            if column in context:
-                enriched_df.at[index, column] = context[column]
+        for column in missing_columns:
+            if column not in context:
+                continue
+            value = context[column]
+            if value in (None, ""):
+                continue
+            enriched_df.at[index, column] = value
 
     enriched_df = normalize_bet_log_df(enriched_df)
     set_cached_bet_log_enrichment(cache_key, enriched_df)
