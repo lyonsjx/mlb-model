@@ -231,6 +231,36 @@ class RecommendedPickFiltersTest(unittest.TestCase):
 
         self.assertEqual(filtered_df["batter_name"].tolist(), ["Blended Keep"])
 
+    def test_apply_recommended_filters_preserves_columns_when_probability_filter_empties_rows(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "batter_name": "Near Miss",
+                    "model_edge_pct": 5.0,
+                    "segment_calibrated_edge_pct": 5.0,
+                    "calibrated_hit_probability_pct": 59.0,
+                    "blended_hit_probability_pct": 59.0,
+                    "segment_calibrated_probability_pct": 59.0,
+                    "sportsbook_implied_probability_pct": 52.0,
+                    "odds_quality_flag": "fresh_pregame",
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                }
+            ]
+        )
+
+        filtered_df = apply_recommended_filters(
+            source_df,
+            min_edge=2.0,
+            min_probability=60.0,
+            max_implied_probability=62.0,
+        )
+
+        self.assertEqual(len(filtered_df), 0)
+        self.assertIn("sportsbook_implied_probability_pct", filtered_df.columns)
+
     def test_apply_recommended_filters_rejects_untrusted_odds(self):
         source_df = pd.DataFrame(
             [

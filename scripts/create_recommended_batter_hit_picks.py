@@ -439,11 +439,12 @@ def apply_lineup_slot_filters(df, probability_metric_column):
     if len(df) == 0 or "batting_order" not in df.columns:
         return df
 
+    keep_mask = df.apply(
+        lambda row: lineup_slot_block_reason(row, probability_metric_column) is None,
+        axis=1,
+    ).astype(bool)
     return df[
-        df.apply(
-            lambda row: lineup_slot_block_reason(row, probability_metric_column) is None,
-            axis=1,
-        )
+        keep_mask
     ].copy()
 
 
@@ -453,11 +454,16 @@ def apply_recommended_filters(df, min_edge, min_probability, max_implied_probabi
     edge_metric_column = gate_edge_column(filtered_df)
     filtered_df = filtered_df[filtered_df[edge_metric_column] >= min_edge].copy()
     filtered_df = filtered_df[filtered_df[min_probability_column] >= min_probability].copy()
+
+    if len(filtered_df) == 0:
+        return filtered_df
+
+    keep_mask = filtered_df.apply(
+        lambda row: overconfidence_block_reason(gate_edge_value(row), gate_probability_value(row)) is None,
+        axis=1,
+    ).astype(bool)
     filtered_df = filtered_df[
-        filtered_df.apply(
-            lambda row: overconfidence_block_reason(gate_edge_value(row), gate_probability_value(row)) is None,
-            axis=1,
-        )
+        keep_mask
     ].copy()
 
     if max_implied_probability is not None:
