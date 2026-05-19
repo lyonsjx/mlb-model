@@ -1,14 +1,20 @@
 import unittest
+import json
 from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import pandas as pd
 
+import scripts.run_if_ready as run_if_ready
 from scripts.run_if_ready import (
     estimate_sgo_objects_for_games,
     get_late_odds_refresh_games,
     get_lineup_workflow_games,
     get_newly_complete_games,
     get_sgo_target_time_window,
+    load_lineup_state,
     is_sgo_rate_limit_error,
     parse_sgo_event_objects_from_output,
     record_sgo_object_usage,
@@ -221,6 +227,55 @@ class RunIfReadyStatefulTriggerTest(unittest.TestCase):
         self.assertTrue(is_sgo_rate_limit_error('SportsGameOdds request failed with HTTP 429'))
         self.assertTrue(is_sgo_rate_limit_error('{"error":"Rate limit exceeded"}'))
         self.assertFalse(is_sgo_rate_limit_error("Prediction report not found"))
+
+    def test_lineup_state_loads_from_durable_artifact(self):
+        durable_state = {
+            "version": 1,
+            "game_date": "2026-05-19",
+            "games": {"1": {"lineups_posted": True}},
+            "sgo_rate_limited_until_utc": "2026-05-19T18:00:00+00:00",
+        }
+
+        with patch.object(run_if_ready, "read_durable_artifact_text", return_value=json.dumps(durable_state)):
+            state = load_lineup_state("2026-05-19")
+
+        self.assertEqual(state["games"]["1"]["lineups_posted"], True)
+        self.assertEqual(state["sgo_rate_limited_until_utc"], "2026-05-19T18:00:00+00:00")
+
+    def test_lineup_state_save_writes_durable_artifact(self):
+        df = readiness_df(
+            [
+                {
+                    "game_pk": 1,
+                    "away_batting_order_count": 9,
+                    "home_batting_order_count": 9,
+                    "lineups_posted": True,
+                    "recommended_action": "LINEUPS_POSTED",
+                }
+            ]
+        )
+
+        with TemporaryDirectory() as temp_dir:
+            original_project_root = run_if_ready.project_root
+            try:
+                run_if_ready.project_root = Path(temp_dir)
+                with patch.object(run_if_ready, "write_durable_artifact_text") as write_mock:
+                    run_if_ready.save_lineup_state(
+                        game_date="2026-05-19",
+                        readiness_df=df,
+                        state={"games": {}, "sgo_rate_limited_until_utc": "2026-05-19T18:00:00+00:00"},
+                        checked_at_utc="2026-05-19T17:45:00+00:00",
+                        workflow_completed_game_pks=[1],
+                    )
+            finally:
+                run_if_ready.project_root = original_project_root
+
+        artifact_key, artifact_type, content_text = write_mock.call_args.args[:3]
+        self.assertEqual(artifact_key, "lineup_state_2026-05-19_json")
+        self.assertEqual(artifact_type, "json")
+        saved_state = json.loads(content_text)
+        self.assertEqual(saved_state["games"]["1"]["lineup_workflow_completed_at_utc"], "2026-05-19T17:45:00+00:00")
+        self.assertEqual(saved_state["sgo_rate_limited_until_utc"], "2026-05-19T18:00:00+00:00")
 
 
 if __name__ == "__main__":

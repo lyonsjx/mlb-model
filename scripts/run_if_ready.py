@@ -22,6 +22,7 @@ SGO_DAILY_OBJECT_WARNING_LIMIT = int(os.getenv("SGO_DAILY_OBJECT_WARNING_LIMIT",
 SGO_DAILY_OBJECT_HARD_LIMIT = int(os.getenv("SGO_DAILY_OBJECT_HARD_LIMIT", "85"))
 SGO_TARGET_WINDOW_PADDING_MINUTES = int(os.getenv("SGO_TARGET_WINDOW_PADDING_MINUTES", "2"))
 SGO_FINAL_REFRESH_STALE_MINUTES = int(os.getenv("SGO_FINAL_REFRESH_STALE_MINUTES", "30"))
+LINEUP_STATE_ARTIFACT_PREFIX = "lineup_state"
 
 
 def is_sgo_rate_limit_error(error_text):
@@ -332,27 +333,91 @@ def get_lineup_state_path(game_date):
     return project_root / "logs" / f"lineup_state_{game_date}.json"
 
 
-def load_lineup_state(game_date):
-    """
-    Loads the persisted lineup state used to avoid duplicate workflow runs.
-    """
-    state_path = get_lineup_state_path(game_date)
+def lineup_state_artifact_key(game_date):
+    return f"{LINEUP_STATE_ARTIFACT_PREFIX}_{game_date}_json"
 
-    if not state_path.exists():
-        return {
-            "version": LINEUP_STATE_VERSION,
-            "game_date": game_date,
-            "games": {},
-        }
 
-    with state_path.open("r", encoding="utf-8") as state_file:
-        state = json.load(state_file)
+def empty_lineup_state(game_date):
+    return {
+        "version": LINEUP_STATE_VERSION,
+        "game_date": game_date,
+        "games": {},
+    }
+
+
+def normalize_lineup_state(state, game_date):
+    if not isinstance(state, dict):
+        return empty_lineup_state(game_date)
 
     state.setdefault("version", LINEUP_STATE_VERSION)
     state.setdefault("game_date", game_date)
     state.setdefault("games", {})
-
     return state
+
+
+def read_durable_artifact_text(artifact_key):
+    from backend.dashboard_store import read_artifact_text
+
+    return read_artifact_text(artifact_key)
+
+
+def write_durable_artifact_text(artifact_key, artifact_type, content_text, source_path=None):
+    from backend.dashboard_store import upsert_artifact_text
+
+    upsert_artifact_text(
+        artifact_key=artifact_key,
+        artifact_type=artifact_type,
+        content_text=content_text,
+        source_path=source_path,
+    )
+
+
+def load_durable_lineup_state(game_date):
+    try:
+        content_text = read_durable_artifact_text(lineup_state_artifact_key(game_date))
+    except Exception as error:
+        print(f"Durable lineup state read skipped: {error}")
+        return None
+
+    if not content_text:
+        return None
+
+    try:
+        return normalize_lineup_state(json.loads(content_text), game_date)
+    except (TypeError, json.JSONDecodeError) as error:
+        print(f"Durable lineup state ignored because it is invalid JSON: {error}")
+        return None
+
+
+def save_durable_lineup_state(game_date, state_text, state_path):
+    try:
+        write_durable_artifact_text(
+            lineup_state_artifact_key(game_date),
+            "json",
+            state_text,
+            source_path=state_path,
+        )
+    except Exception as error:
+        print(f"Durable lineup state sync skipped: {error}")
+
+
+def load_lineup_state(game_date):
+    """
+    Loads the persisted lineup state used to avoid duplicate workflow runs.
+    """
+    durable_state = load_durable_lineup_state(game_date)
+    if durable_state is not None:
+        return durable_state
+
+    state_path = get_lineup_state_path(game_date)
+
+    if not state_path.exists():
+        return empty_lineup_state(game_date)
+
+    with state_path.open("r", encoding="utf-8") as state_file:
+        state = json.load(state_file)
+
+    return normalize_lineup_state(state, game_date)
 
 
 def save_lineup_state(
@@ -407,9 +472,11 @@ def save_lineup_state(
     state_path = get_lineup_state_path(game_date)
     state_path.parent.mkdir(exist_ok=True)
 
+    state_text = json.dumps(state, indent=2, sort_keys=True) + "\n"
     with state_path.open("w", encoding="utf-8") as state_file:
-        json.dump(state, state_file, indent=2, sort_keys=True)
-        state_file.write("\n")
+        state_file.write(state_text)
+
+    save_durable_lineup_state(game_date, state_text, state_path)
 
 
 def format_game_label(row):

@@ -304,6 +304,28 @@ class HistoricalSgoBackfillTest(unittest.TestCase):
 
         self.assertEqual(len(merged_df), 0)
 
+    def test_sgo_event_fetch_retries_rate_limit_with_retry_after(self):
+        rate_limit_error = live_sgo_import.SportsGameOddsRateLimitError(
+            "SportsGameOdds request failed with HTTP 429: rate limit exceeded",
+            retry_after_seconds=2,
+        )
+        success_payload = {"success": True, "data": [{"eventID": "game-1"}], "nextCursor": None}
+
+        with patch.object(live_sgo_import, "fetch_events", side_effect=[rate_limit_error, success_payload]):
+            with patch.object(live_sgo_import.time, "sleep") as sleep_mock:
+                events, notices = live_sgo_import.get_all_events(
+                    api_key="test-key",
+                    league="MLB",
+                    odd_id="batting_hits-PLAYER_ID-game-ou-over",
+                    limit=100,
+                    max_pages=1,
+                    sleep_seconds=0,
+                )
+
+        self.assertEqual(events, [{"eventID": "game-1"}])
+        self.assertEqual(notices, [])
+        sleep_mock.assert_called_once_with(2)
+
 
 if __name__ == "__main__":
     unittest.main()

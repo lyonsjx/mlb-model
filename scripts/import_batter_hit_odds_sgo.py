@@ -1,6 +1,7 @@
 
 
 from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 import argparse
 import os
@@ -19,7 +20,7 @@ DEFAULT_LEAGUE = "MLB"
 DEFAULT_ODD_ID = "batting_hits-PLAYER_ID-game-ou-over"
 DEFAULT_MARKET = "over_hits"
 DEFAULT_USER_AGENT = "mlb-model/1.0 requests"
-DEFAULT_RATE_LIMIT_RETRIES = int(os.getenv("SGO_RATE_LIMIT_RETRIES", "1"))
+DEFAULT_RATE_LIMIT_RETRIES = int(os.getenv("SGO_RATE_LIMIT_RETRIES", "3"))
 DEFAULT_RATE_LIMIT_SLEEP_SECONDS = float(os.getenv("SGO_RATE_LIMIT_SLEEP_SECONDS", "65"))
 DEFAULT_MLB_SCHEDULE_TIMEZONE = os.getenv("MLB_SCHEDULE_TIMEZONE", "America/Toronto")
 
@@ -87,6 +88,32 @@ TEAM_NAME_TO_ABBR = {
     "Toronto Blue Jays": "TOR",
     "Washington Nationals": "WSN",
 }
+
+
+class SportsGameOddsRateLimitError(RuntimeError):
+    def __init__(self, message, retry_after_seconds=None):
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
+def parse_retry_after_seconds(value):
+    if not value:
+        return None
+
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        pass
+
+    try:
+        retry_at = parsedate_to_datetime(str(value))
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+
+    if retry_at.tzinfo is None:
+        retry_at = retry_at.replace(tzinfo=timezone.utc)
+
+    return max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
 
 
 def one_day_window(game_date: str) -> tuple[str, str]:
@@ -481,6 +508,12 @@ def fetch_events(
         timeout=30,
     )
 
+    if response.status_code == 429:
+        raise SportsGameOddsRateLimitError(
+            f"SportsGameOdds request failed with HTTP {response.status_code}: {response.text[:1000]}",
+            retry_after_seconds=parse_retry_after_seconds(response.headers.get("Retry-After")),
+        )
+
     if response.status_code != 200:
         raise RuntimeError(
             f"SportsGameOdds request failed with HTTP {response.status_code}: {response.text[:1000]}"
@@ -534,18 +567,27 @@ def get_all_events(
                 break
             except RuntimeError as error:
                 error_text = str(error).lower()
-                is_rate_limited = "http 429" in error_text or "rate limit exceeded" in error_text
+                is_rate_limited = (
+                    isinstance(error, SportsGameOddsRateLimitError)
+                    or "http 429" in error_text
+                    or "rate limit exceeded" in error_text
+                )
 
                 if not is_rate_limited or rate_limit_attempt >= DEFAULT_RATE_LIMIT_RETRIES:
                     raise
 
                 rate_limit_attempt += 1
+                retry_sleep_seconds = (
+                    error.retry_after_seconds
+                    if isinstance(error, SportsGameOddsRateLimitError) and error.retry_after_seconds is not None
+                    else DEFAULT_RATE_LIMIT_SLEEP_SECONDS
+                )
                 print(
                     "SportsGameOdds rate limit hit. "
-                    f"Sleeping {DEFAULT_RATE_LIMIT_SLEEP_SECONDS:g} seconds before retry "
+                    f"Sleeping {retry_sleep_seconds:g} seconds before retry "
                     f"{rate_limit_attempt}/{DEFAULT_RATE_LIMIT_RETRIES}."
                 )
-                time.sleep(DEFAULT_RATE_LIMIT_SLEEP_SECONDS)
+                time.sleep(retry_sleep_seconds)
 
         if payload.get("notice"):
             notices.append(payload.get("notice"))
