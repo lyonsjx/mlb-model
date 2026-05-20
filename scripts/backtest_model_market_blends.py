@@ -29,6 +29,25 @@ MIN_TRAIN_DATES = 3
 DEFAULT_VALIDATION_START = "2026-03-18"
 
 
+SKIP_REASON_MARKERS = [
+    "no historical odds rows",
+    "no historical odds",
+    "no usable rows",
+    "no odds rows",
+    "no rows found",
+    "no historical odds rows matched",
+]
+
+LIVE_ODDS_TRANSIENT_MARKERS = [
+    "429",
+    "rate limit",
+    "rate-limit",
+    "cooldown",
+    "sportsgameodds",
+    "sgo",
+]
+
+
 def safe_log_loss(probability: pd.Series, actual: pd.Series) -> float:
     clipped_probability = probability.clip(lower=1e-6, upper=1 - 1e-6)
     return -(
@@ -501,18 +520,98 @@ def copy_latest_report(source_path: Path, latest_path: Path) -> None:
         shutil.copy2(source_path, latest_path)
 
 
-def load_source_rows(args) -> tuple[pd.DataFrame, str | None, str]:
-    if args.source == "historical":
-        matched_rows, model_label = load_historical_model_market_rows(
-            odds_dir=Path(args.odds_dir),
-            model_path=Path(args.model_path),
-            holdout_start=args.holdout_start,
-            include_live_odds=args.include_live_odds,
-            use_current_model=args.use_current_model,
-        )
-        return matched_rows, model_label, "historical_sgo_holdout"
+def is_skip_reason(error: Exception) -> bool:
+    message = str(error).lower()
+    return any(marker in message for marker in SKIP_REASON_MARKERS)
 
-    return load_evaluation_rows(), None, "settled_daily_evaluation_files"
+
+def is_live_odds_transient_error(error: Exception) -> bool:
+    message = str(error).lower()
+    return any(marker in message for marker in LIVE_ODDS_TRANSIENT_MARKERS)
+
+
+def write_skipped_report(
+    *,
+    reason: str,
+    source_label: str,
+    model_label: str | None,
+    validation_start: str,
+    warnings: list[str] | None = None,
+) -> None:
+    summary_csv_path = REPORTS_PATH / "model_market_blend_backtest.csv"
+    report_md_path = REPORTS_PATH / "model_market_blend_backtest.md"
+    latest_report_md_path = REPORTS_PATH / "latest_model_market_blend_backtest.md"
+
+    pd.DataFrame(
+        [
+            {
+                "summary_type": "skipped",
+                "source": source_label,
+                "model": model_label or "N/A",
+                "rows": 0,
+                "reason": reason,
+            }
+        ]
+    ).to_csv(summary_csv_path, index=False)
+
+    lines = [
+        "# Model vs Market Blend Backtest",
+        "",
+        "Status: skipped",
+        "",
+        "## Executive Read",
+        "",
+        "- No usable rows were available, so the model/market blend backtest was skipped without failing the retrain.",
+        f"- Reason: {reason}",
+        "",
+        "## Data Scanned",
+        "",
+        f"- Source: **{source_label}**",
+        f"- Model mode: **{model_label or 'N/A'}**",
+        f"- Validation start: **{validation_start}**",
+        "- Evaluated odds rows: **0**",
+        f"- Output CSV: `{summary_csv_path.relative_to(PROJECT_ROOT)}`",
+    ]
+
+    if warnings:
+        lines.extend(["", "## Warnings", ""])
+        lines.extend(f"- {warning}" for warning in warnings)
+
+    report_md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    copy_latest_report(report_md_path, latest_report_md_path)
+    print(f"Skipping model-market blend backtest: {reason}")
+    print(f"Wrote skip CSV: {summary_csv_path}")
+    print(f"Wrote skip report: {report_md_path}")
+
+
+def load_source_rows(args) -> tuple[pd.DataFrame, str | None, str, list[str]]:
+    warnings: list[str] = []
+    if args.source == "historical":
+        try:
+            matched_rows, model_label = load_historical_model_market_rows(
+                odds_dir=Path(args.odds_dir),
+                model_path=Path(args.model_path),
+                holdout_start=args.holdout_start,
+                include_live_odds=args.include_live_odds,
+                use_current_model=args.use_current_model,
+            )
+        except Exception as error:
+            if args.include_live_odds and is_live_odds_transient_error(error):
+                warnings.append(
+                    "Live odds were unavailable or rate-limited; retried with saved pregame historical odds only."
+                )
+                matched_rows, model_label = load_historical_model_market_rows(
+                    odds_dir=Path(args.odds_dir),
+                    model_path=Path(args.model_path),
+                    holdout_start=args.holdout_start,
+                    include_live_odds=False,
+                    use_current_model=args.use_current_model,
+                )
+            else:
+                raise
+        return matched_rows, model_label, "historical_sgo_holdout", warnings
+
+    return load_evaluation_rows(), None, "settled_daily_evaluation_files", warnings
 
 
 def create_model_market_blend_backtest(args=None) -> None:
@@ -521,8 +620,40 @@ def create_model_market_blend_backtest(args=None) -> None:
 
     REPORTS_PATH.mkdir(exist_ok=True)
 
-    raw_rows, model_label, source_label = load_source_rows(args)
+    try:
+        raw_rows, model_label, source_label, warnings = load_source_rows(args)
+    except Exception as error:
+        if is_skip_reason(error) or (args.include_live_odds and is_live_odds_transient_error(error)):
+            write_skipped_report(
+                reason=str(error),
+                source_label="historical_sgo_holdout" if args.source == "historical" else "settled_daily_evaluation_files",
+                model_label=None,
+                validation_start=args.validation_start,
+            )
+            return
+        raise
+
+    if len(raw_rows) == 0:
+        write_skipped_report(
+            reason="No model/market rows were produced from the selected source.",
+            source_label=source_label,
+            model_label=model_label,
+            validation_start=args.validation_start,
+            warnings=warnings,
+        )
+        return
+
     source_df = prepare_backtest_rows(raw_rows)
+    if len(source_df) == 0:
+        write_skipped_report(
+            reason="The model/market merge produced zero usable rows after required fields were cleaned.",
+            source_label=source_label,
+            model_label=model_label,
+            validation_start=args.validation_start,
+            warnings=warnings,
+        )
+        return
+
     source_df = add_blend_columns(source_df)
     if args.source == "evaluation":
         rolling_test_df, daily_rolling_df = rolling_blend_backtest(source_df)
@@ -563,6 +694,9 @@ def create_model_market_blend_backtest(args=None) -> None:
         model_label=model_label,
         validation_start=args.validation_start,
     )
+    if warnings:
+        lines.extend(["", "## Warnings", ""])
+        lines.extend(f"- {warning}" for warning in warnings)
     report_md_path.write_text("\n".join(lines), encoding="utf-8")
     copy_latest_report(report_md_path, latest_report_md_path)
 

@@ -211,6 +211,31 @@ def run_python_script(script_path: str, args: list[str] | None = None) -> subpro
     return result
 
 
+def called_process_error_message(error: subprocess.CalledProcessError) -> str:
+    lines = [str(error)]
+    if error.stderr:
+        lines.extend(["", "stderr:", error.stderr.strip()])
+    if error.output:
+        lines.extend(["", "stdout:", str(error.output).strip()])
+    return "\n".join(lines).strip()
+
+
+def run_post_retrain_reports(
+    post_report_commands: list[tuple[str, str, list[str]]],
+) -> list[tuple[str, str, str]]:
+    failures: list[tuple[str, str, str]] = []
+
+    for step_name, script_path, script_args in post_report_commands:
+        try:
+            run_python_script(script_path, script_args)
+        except subprocess.CalledProcessError as error:
+            message = called_process_error_message(error)
+            failures.append((step_name, script_path, message))
+            print(f"WARN: post-retrain step failed (continuing): {step_name}: {error}")
+
+    return failures
+
+
 def backup_model(model_path: Path = DEFAULT_MODEL_PATH) -> Path | None:
     if not model_path.exists():
         return None
@@ -237,6 +262,7 @@ def write_report(
     previous_metadata: dict,
     backup_path: Path | None,
     post_report_commands: list[tuple[str, str, list[str]]] | None = None,
+    post_report_failures: list[tuple[str, str, str]] | None = None,
     error_message: str | None = None,
 ) -> None:
     REPORTS_PATH.mkdir(parents=True, exist_ok=True)
@@ -290,8 +316,26 @@ def write_report(
             ]
         )
 
+    if error_message or post_report_failures:
+        lines.extend(["", "## Errors", ""])
+
     if error_message:
-        lines.extend(["", "## Error", "", error_message.strip()])
+        lines.extend(["### Training failure", "", error_message.strip(), ""])
+
+    if post_report_failures:
+        for step_name, script_path, failure_message in post_report_failures:
+            lines.extend(
+                [
+                    f"### {step_name}",
+                    "",
+                    f"- Script: `{script_path}`",
+                    "",
+                    "```text",
+                    failure_message.strip(),
+                    "```",
+                    "",
+                ]
+            )
 
     LATEST_REPORT_PATH.write_text("\n".join(lines) + "\n")
     append_history_row(run_date, status_label, reason, training_status, previous_training_date, latest_metadata)
@@ -384,6 +428,8 @@ def main() -> int:
     previous_metadata = load_model_metadata()
     backup_path = None
     post_report_commands: list[tuple[str, str, list[str]]] = []
+    post_report_failures: list[tuple[str, str, str]] = []
+    training_status: TrainingStatus | None = None
 
     if not args.force and not is_monday(run_date):
         reason = "Weekly retraining only runs automatically on Mondays."
@@ -433,25 +479,6 @@ def main() -> int:
                 "--calibration-method", args.calibration_method,
             ],
         )
-
-        if not args.skip_post_reports:
-            post_report_commands = post_retrain_report_commands(args.model_family)
-            for _, script_path, script_args in post_report_commands:
-                run_python_script(script_path, script_args)
-
-        write_report(
-            run_date=run_date,
-            status_label="trained",
-            reason=reason,
-            training_status=training_status,
-            previous_metadata=previous_metadata,
-            backup_path=backup_path,
-            post_report_commands=post_report_commands,
-        )
-        if not args.skip_post_reports:
-            run_python_script("scripts/sync_dashboard_artifacts.py")
-        print(f"Weekly retrain report written to: {LATEST_REPORT_PATH}")
-        return 0
     except Exception as exc:
         restore_model_backup(backup_path)
         error_message = str(exc)
@@ -459,13 +486,50 @@ def main() -> int:
             run_date=run_date,
             status_label="failed",
             reason="Weekly retrain failed; previous model was restored.",
-            training_status=None,
+            training_status=training_status,
             previous_metadata=previous_metadata,
             backup_path=backup_path,
             error_message=error_message,
         )
         print(error_message, file=sys.stderr)
         return 1
+
+    if not args.skip_post_reports:
+        post_report_commands = post_retrain_report_commands(args.model_family)
+        post_report_failures = run_post_retrain_reports(post_report_commands)
+
+    status_label = "partial_success" if post_report_failures else "trained"
+    write_report(
+        run_date=run_date,
+        status_label=status_label,
+        reason=reason,
+        training_status=training_status,
+        previous_metadata=previous_metadata,
+        backup_path=backup_path,
+        post_report_commands=post_report_commands,
+        post_report_failures=post_report_failures,
+    )
+    if not args.skip_post_reports:
+        try:
+            run_python_script("scripts/sync_dashboard_artifacts.py")
+        except subprocess.CalledProcessError as error:
+            sync_failure = ("Dashboard artifact sync", "scripts/sync_dashboard_artifacts.py", called_process_error_message(error))
+            post_report_failures.append(sync_failure)
+            status_label = "partial_success"
+            write_report(
+                run_date=run_date,
+                status_label=status_label,
+                reason=reason,
+                training_status=training_status,
+                previous_metadata=previous_metadata,
+                backup_path=backup_path,
+                post_report_commands=post_report_commands,
+                post_report_failures=post_report_failures,
+            )
+            print(f"WARN: post-retrain artifact sync failed (continuing): {error}")
+
+    print(f"Weekly retrain report written to: {LATEST_REPORT_PATH}")
+    return 0
 
 
 if __name__ == "__main__":
