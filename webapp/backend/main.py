@@ -451,6 +451,15 @@ WEEKLY_MODEL_RETRAIN_SCHEDULER_STATE: dict[str, Any] = {
     "model_retrain_last_run_week": None,
     "model_retrain_last_error": None,
 }
+RESULTS_CATCHUP_SCHEDULER_LOCK = threading.Lock()
+RESULTS_CATCHUP_SCHEDULER_STATE: dict[str, Any] = {
+    "results_catchup_enabled": False,
+    "results_catchup_running": False,
+    "results_catchup_interval_seconds": None,
+    "results_catchup_last_started_at_utc": None,
+    "results_catchup_last_skipped_at_utc": None,
+    "results_catchup_last_error": None,
+}
 PUBLIC_API_PATHS = {
     "/api/health",
     "/api/auth/status",
@@ -487,6 +496,7 @@ def run_startup_migrations():
 
     maybe_start_lineup_scheduler()
     maybe_start_weekly_model_retrain_scheduler()
+    maybe_start_results_catchup_scheduler()
 
 
 def get_allowed_origins():
@@ -1894,6 +1904,96 @@ def maybe_start_lineup_scheduler() -> None:
         target=lineup_scheduler_loop,
         args=(interval_seconds, max(0, initial_delay_seconds)),
         name="lineup-readiness-scheduler",
+        daemon=True,
+    )
+    thread.start()
+
+
+def get_results_catchup_interval_seconds() -> int:
+    configured_value = os.getenv("RESULTS_CATCHUP_INTERVAL_SECONDS", "3600")
+
+    try:
+        interval_seconds = int(configured_value)
+    except ValueError:
+        interval_seconds = 3600
+
+    return max(900, interval_seconds)
+
+
+def results_catchup_should_run() -> bool:
+    default_enabled = bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
+    return env_flag_enabled("ENABLE_RESULTS_CATCHUP_SCHEDULER", default_enabled)
+
+
+def update_results_catchup_scheduler_state(**updates: Any) -> None:
+    with RESULTS_CATCHUP_SCHEDULER_LOCK:
+        RESULTS_CATCHUP_SCHEDULER_STATE.update(updates)
+
+
+def get_results_catchup_scheduler_state() -> dict[str, Any]:
+    with RESULTS_CATCHUP_SCHEDULER_LOCK:
+        return RESULTS_CATCHUP_SCHEDULER_STATE.copy()
+
+
+def results_catchup_scheduler_loop(interval_seconds: int, initial_delay_seconds: int) -> None:
+    if initial_delay_seconds > 0:
+        time.sleep(initial_delay_seconds)
+
+    watched_scripts = {
+        "scripts/catch_up_missing_results.py",
+        "scripts/run_daily_update.py",
+        "scripts/rebuild_derived_tables.py",
+        "scripts/run_daily_predictions_with_sgo_odds.py",
+    }
+
+    while True:
+        try:
+            if pipeline_job_is_running(watched_scripts):
+                update_results_catchup_scheduler_state(
+                    results_catchup_last_skipped_at_utc=format_utc_datetime(datetime.now(timezone.utc)),
+                    results_catchup_last_error=None,
+                )
+            else:
+                job = start_pipeline_job(
+                    "Completed results catch-up",
+                    "scripts/catch_up_missing_results.py",
+                    ["--only-if-missing-results"],
+                    {"scheduled": True},
+                )
+                update_results_catchup_scheduler_state(
+                    results_catchup_last_started_at_utc=job.get("started_at_utc"),
+                    results_catchup_last_error=None,
+                )
+        except Exception as error:
+            update_results_catchup_scheduler_state(results_catchup_last_error=str(error))
+
+        time.sleep(interval_seconds)
+
+
+def maybe_start_results_catchup_scheduler() -> None:
+    enabled = results_catchup_should_run()
+    interval_seconds = get_results_catchup_interval_seconds()
+    update_results_catchup_scheduler_state(
+        results_catchup_enabled=enabled,
+        results_catchup_interval_seconds=interval_seconds,
+    )
+
+    if not enabled:
+        return
+
+    if get_results_catchup_scheduler_state().get("results_catchup_running"):
+        return
+
+    try:
+        initial_delay_seconds = int(os.getenv("RESULTS_CATCHUP_INITIAL_DELAY_SECONDS", "180"))
+    except ValueError:
+        initial_delay_seconds = 180
+
+    update_results_catchup_scheduler_state(results_catchup_running=True, results_catchup_last_error=None)
+    thread = threading.Thread(
+        target=results_catchup_scheduler_loop,
+        args=(interval_seconds, max(0, initial_delay_seconds)),
+        name="completed-results-catchup-scheduler",
         daemon=True,
     )
     thread.start()
@@ -7847,6 +7947,7 @@ def automation_status():
     run_log_df = read_csv(LOGS_PATH / "run_if_ready_log.csv")
     scheduler_state = get_lineup_scheduler_state()
     model_retrain_scheduler_state = get_weekly_model_retrain_scheduler_state()
+    results_catchup_scheduler_state = get_results_catchup_scheduler_state()
     timeline = build_automation_timeline(run_log_df, scheduler_state)
     health = build_automation_health(run_log_df, scheduler_state)
 
@@ -7870,6 +7971,7 @@ def automation_status():
                 "workflow_failed_runs": 0,
                 **scheduler_state,
                 **model_retrain_scheduler_state,
+                **results_catchup_scheduler_state,
             },
             "recent_checks": [],
             "timeline": timeline,
@@ -7933,6 +8035,7 @@ def automation_status():
                 "workflow_failed_runs": int(len(workflow_failed_rows)),
                 **scheduler_state,
                 **model_retrain_scheduler_state,
+                **results_catchup_scheduler_state,
             }
         ),
         "recent_checks": dataframe_to_records(
