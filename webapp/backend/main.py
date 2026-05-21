@@ -26,7 +26,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -8482,6 +8482,105 @@ def backfill_statcast_seasons(
         "status": "started",
         "seasons": canonical_seasons,
         "job": job,
+    }
+
+
+UPLOAD_MODEL_KIND_PATHS = {
+    "production": "models/batter_hit_combined_matchup_logistic_regression.joblib",
+    "lineup_bucket": "models/batter_hit_lineup_bucket_specialists.joblib",
+}
+
+
+@app.post("/api/pipeline/upload-model")
+async def upload_model(
+    kind: str = Form(...),
+    file: UploadFile = File(...),
+):
+    """
+    Accept a trained joblib bundle from a Mac-side training run and install it
+    as Railway's production artifact. Writes to models/<filename>.joblib AND
+    persists into dashboard_binary_artifacts so it survives redeploys.
+
+    `kind` must be one of: production, lineup_bucket.
+
+    Predict scripts read the local joblib on every run, so the new model
+    takes effect on the next pipeline tick — no app restart required.
+    """
+    if kind not in UPLOAD_MODEL_KIND_PATHS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid kind {kind!r}. Must be one of {list(UPLOAD_MODEL_KIND_PATHS)}.",
+        )
+
+    relative_path = UPLOAD_MODEL_KIND_PATHS[kind]
+    target_path = PROJECT_ROOT / relative_path
+
+    # Read upload bytes
+    body = await file.read()
+    if not body:
+        raise HTTPException(status_code=400, detail="Empty file body.")
+
+    # Sanity check: try to load with joblib, confirm bundle has expected keys
+    import io
+    import joblib  # local import — joblib is in requirements.txt
+
+    try:
+        bundle = joblib.load(io.BytesIO(body))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Could not load joblib bundle: {exc}")
+
+    if not isinstance(bundle, dict):
+        raise HTTPException(status_code=400, detail="Uploaded artifact is not a dict bundle.")
+
+    expected_keys = (
+        {"feature_columns", "target_column", "metadata"}
+        if kind == "production"
+        else {"global_model", "bucket_models", "feature_columns", "metadata"}
+    )
+    missing = expected_keys - set(bundle.keys())
+    if missing:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Bundle missing required keys: {sorted(missing)}",
+        )
+
+    metadata = bundle.get("metadata") or {}
+
+    # Persist to disk first (predict scripts read this directly)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_bytes(body)
+
+    # Persist to dashboard_binary_artifacts so it survives redeploys.
+    # Import lazily so a Postgres outage doesn't block the disk write.
+    persist_result: dict[str, Any] = {"persist_status": "skipped"}
+    try:
+        from backend.model_artifacts import (
+            persist_lineup_bucket_model_artifact,
+            persist_production_model_artifact,
+        )
+
+        if kind == "production":
+            persist_result = persist_production_model_artifact(target_path) or {}
+        else:
+            persist_result = persist_lineup_bucket_model_artifact(target_path) or {}
+    except Exception as exc:  # noqa: BLE001
+        persist_result = {"persist_status": "failed", "error": str(exc)}
+
+    return {
+        "status": "uploaded",
+        "kind": kind,
+        "path": str(target_path.relative_to(PROJECT_ROOT)),
+        "size_bytes": len(body),
+        "metadata": {
+            "model_family": metadata.get("model_family"),
+            "calibration_method": metadata.get("calibration_method"),
+            "training_row_count": metadata.get("training_row_count"),
+            "training_max_game_date": metadata.get("training_max_game_date"),
+            "holdout_brier_score": metadata.get("holdout_brier_score"),
+            "holdout_accuracy": metadata.get("holdout_accuracy"),
+            "trained_at_utc": metadata.get("trained_at_utc"),
+        },
+        "persist_to_binary_artifacts": persist_result,
     }
 
 

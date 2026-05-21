@@ -68,18 +68,24 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def fetch_stats(conn) -> dict[str, object]:
+def fetch_stats() -> dict[str, object]:
+    """
+    Each COUNT runs in its own AUTOCOMMIT connection so that a missing
+    table (raises UndefinedTable) doesn't poison a shared transaction.
+    """
     counts = {}
     for table in ["raw_statcast"] + DERIVED_TABLES:
         try:
-            count = conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar()
+            with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+                count = conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar()
         except Exception:
             count = None
         counts[table] = count
     try:
-        rng = conn.execute(text(
-            "SELECT MIN(game_date) AS min_d, MAX(game_date) AS max_d FROM raw_statcast"
-        )).mappings().one()
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            rng = conn.execute(text(
+                "SELECT MIN(game_date) AS min_d, MAX(game_date) AS max_d FROM raw_statcast"
+            )).mappings().one()
         date_min = str(rng["min_d"]) if rng["min_d"] else None
         date_max = str(rng["max_d"]) if rng["max_d"] else None
     except Exception:
@@ -107,9 +113,9 @@ def main() -> int:
     if args.dry_run:
         print("  (dry-run: no writes will happen)")
 
-    with engine.connect() as conn:
-        before = fetch_stats(conn)
-        print_stats("BEFORE", before)
+    before = fetch_stats()
+    print_stats("BEFORE", before)
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
         rows_to_delete = conn.execute(
             text("SELECT COUNT(*) FROM raw_statcast WHERE game_date < :cutoff"),
             {"cutoff": cutoff},
@@ -144,10 +150,9 @@ def main() -> int:
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
         conn.execute(text("VACUUM ANALYZE raw_statcast"))
 
-    with engine.connect() as conn:
-        after = fetch_stats(conn)
-        print()
-        print_stats("AFTER", after)
+    after = fetch_stats()
+    print()
+    print_stats("AFTER", after)
     print("\nNext step: re-run /api/pipeline/run-weekly-model-retrain?force=true")
     return 0
 
