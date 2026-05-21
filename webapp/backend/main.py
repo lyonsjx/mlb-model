@@ -8485,6 +8485,30 @@ def backfill_statcast_seasons(
     }
 
 
+@app.post("/api/pipeline/trim-raw-statcast")
+def trim_raw_statcast(keep_from: str = "2024-01-01", dry_run: bool = False):
+    """
+    Drop rebuildable derived tables, delete raw_statcast rows older than
+    keep_from (ISO date), then VACUUM. Used to recover disk after a
+    multi-season backfill that exceeds the Postgres storage limit.
+    """
+    extra_args = ["--keep-from", keep_from]
+    if dry_run:
+        extra_args.append("--dry-run")
+    job = start_pipeline_job(
+        f"Trim raw_statcast (keep_from={keep_from}{', dry-run' if dry_run else ''})",
+        "scripts/trim_raw_statcast.py",
+        extra_args,
+        {"keep_from": keep_from, "dry_run": dry_run},
+    )
+    return {
+        "status": "started",
+        "keep_from": keep_from,
+        "dry_run": dry_run,
+        "job": job,
+    }
+
+
 @app.post("/api/pipeline/run-migrations")
 def run_migrations():
     job = start_pipeline_job(
