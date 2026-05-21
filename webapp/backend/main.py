@@ -8403,6 +8403,88 @@ def backfill_current_season_statcast(
     }
 
 
+@app.post("/api/pipeline/backfill-statcast-seasons")
+def backfill_statcast_seasons(
+    seasons: str,
+    max_dates: int | None = None,
+    sleep_seconds: float = 1.0,
+    rebuild_derived: bool = False,
+    retrain_model: bool = False,
+    force: bool = False,
+):
+    """
+    Backfill any historical season(s) of Statcast into raw_statcast.
+
+    The default `backfill-current-season-statcast` endpoint only handles the
+    current year. Use this endpoint to load 2023, 2024, etc. by passing a
+    comma-separated `seasons` query parameter (e.g. `seasons=2023,2024,2025`).
+
+    `rebuild_derived` defaults to False here because callers usually want to
+    sequence multiple seasons and only rebuild once at the end.
+    """
+    raw_seasons = (seasons or "").strip()
+    if not raw_seasons:
+        raise HTTPException(status_code=400, detail="seasons query parameter is required.")
+
+    parsed_seasons: list[int] = []
+    for token in raw_seasons.split(","):
+        token = token.strip()
+        if not token:
+            continue
+        try:
+            year = int(token)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Invalid season: {token!r}")
+        if year < 2008 or year > 2100:
+            raise HTTPException(status_code=400, detail=f"Season {year} out of plausible range.")
+        parsed_seasons.append(year)
+    if not parsed_seasons:
+        raise HTTPException(status_code=400, detail="No valid seasons parsed.")
+
+    if sleep_seconds <= 0:
+        raise HTTPException(status_code=400, detail="sleep_seconds must be greater than zero.")
+
+    canonical_seasons = ",".join(str(year) for year in sorted(set(parsed_seasons)))
+    extra_args = [
+        "--seasons",
+        canonical_seasons,
+        "--sleep-seconds",
+        str(sleep_seconds),
+    ]
+
+    if max_dates is not None:
+        if max_dates <= 0:
+            raise HTTPException(status_code=400, detail="max_dates must be greater than zero.")
+        extra_args.extend(["--max-dates", str(max_dates)])
+
+    if force:
+        extra_args.append("--force")
+    if rebuild_derived:
+        extra_args.append("--rebuild-derived")
+    if retrain_model:
+        extra_args.append("--retrain-model")
+
+    job = start_pipeline_job(
+        f"Backfill Statcast seasons {canonical_seasons}",
+        "scripts/backfill_statcast_history.py",
+        extra_args,
+        {
+            "seasons": canonical_seasons,
+            "max_dates": max_dates,
+            "sleep_seconds": sleep_seconds,
+            "rebuild_derived": rebuild_derived,
+            "retrain_model": retrain_model,
+            "force": force,
+        },
+    )
+
+    return {
+        "status": "started",
+        "seasons": canonical_seasons,
+        "job": job,
+    }
+
+
 @app.post("/api/pipeline/run-migrations")
 def run_migrations():
     job = start_pipeline_job(
