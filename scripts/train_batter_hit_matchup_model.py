@@ -41,7 +41,7 @@ parser.add_argument(
     help=(
         "Production model family. Defaults to logistic_regression as of "
         "2026-05; the shadow-candidate audit showed logistic outperforms HGB "
-        "on Brier (0.23373 vs 0.23439) and ROI (+13.0% vs +9.6%) on the "
+        "on Brier (0.23373 vs 0.23439) and ROI (+13.0 vs +9.6 ppt) on the "
         "production walk-forward window. Pass --model-family "
         "hist_gradient_boosting to restore the previous trainer."
     ),
