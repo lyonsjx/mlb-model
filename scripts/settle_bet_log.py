@@ -1,6 +1,8 @@
 from pathlib import Path
 import argparse
+import json
 import sys
+import urllib.request
 
 import pandas as pd
 from sqlalchemy import text
@@ -16,6 +18,8 @@ from backend.db import engine  # noqa: E402
 BET_LOG_PATH = data_path / "bet_log.csv"
 DEFAULT_RESULTS_PATH = reports_path / "latest_batter_hit_prediction_results.csv"
 RESULTS_GLOB_PATTERN = "batter_hit_prediction_results_*.csv"
+MLB_API_BASE_URL = "https://statsapi.mlb.com/api/v1"
+MLB_FINAL_STATES = {"final", "game over", "completed early"}
 
 BET_LOG_COLUMNS = [
     "bet_date",
@@ -146,6 +150,208 @@ def calculate_bet_profit_loss(status, result, american_odds, stake_dollars):
         return 0.0
 
     return 0.0
+
+
+def fetch_mlb_json(url):
+    """
+    Fetches JSON from MLB Stats API.
+    """
+    with urllib.request.urlopen(url, timeout=30) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def safe_int(value):
+    """
+    Parses MLB API integer-ish values without treating blanks as zero.
+    """
+    if value is None:
+        return None
+
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def game_is_final(game):
+    """
+    Returns true when MLB marks a game as final enough for settlement.
+    """
+    status = game.get("status") or {}
+    detailed_state = str(status.get("detailedState") or "").strip().lower()
+    abstract_state = str(status.get("abstractGameState") or "").strip().lower()
+    coded_state = str(status.get("codedGameState") or "").strip().upper()
+
+    return detailed_state in MLB_FINAL_STATES or abstract_state == "final" or coded_state == "F"
+
+
+def get_boxscore_team_abbreviation(team_box):
+    """
+    Extracts a team abbreviation from a boxscore team object.
+    """
+    team = team_box.get("team") or {}
+    return normalize_text(team.get("abbreviation") or team.get("fileCode") or team.get("teamCode"))
+
+
+def batting_result_from_boxscore_player(player_entry):
+    """
+    Extracts an over-0.5-hit result from one MLB boxscore player entry.
+
+    We only settle when the player has an official batting line. A player who
+    never records a plate appearance is left unmatched instead of being marked
+    as a loss, which mirrors the existing Statcast-derived settlement behavior.
+    """
+    batting = (player_entry.get("stats") or {}).get("batting") or {}
+    if not batting:
+        return None
+
+    hits = safe_int(batting.get("hits"))
+    plate_appearances = safe_int(batting.get("plateAppearances"))
+    at_bats = safe_int(batting.get("atBats"))
+
+    if hits is None:
+        return None
+
+    if max(plate_appearances or 0, at_bats or 0, hits) <= 0:
+        return None
+
+    return {
+        "actual_hit": 1 if hits >= 1 else 0,
+        "plate_appearances": plate_appearances,
+        "at_bats": at_bats,
+        "hits": hits,
+    }
+
+
+def load_mlb_boxscore_results_for_pending_bets(pending_bets_df):
+    """
+    Loads official MLB final-boxscore results for pending bets.
+
+    This is a settlement fallback for the common morning gap where Savant has
+    not published yesterday's Statcast rows yet, but MLB boxscores are final.
+    """
+    if len(pending_bets_df) == 0:
+        return pd.DataFrame()
+
+    dates = sorted(
+        {
+            str(value).strip()
+            for value in pending_bets_df["join_game_date"].dropna().unique()
+            if str(value).strip()
+        }
+    )
+    if len(dates) == 0:
+        return pd.DataFrame()
+
+    rows = []
+
+    for game_date in dates:
+        schedule_url = f"{MLB_API_BASE_URL}/schedule?sportId=1&date={game_date}"
+        try:
+            schedule = fetch_mlb_json(schedule_url)
+        except Exception as exc:
+            print(f"Skipping MLB boxscore fallback for {game_date}: schedule fetch failed: {exc}")
+            continue
+
+        games = []
+        for schedule_date in schedule.get("dates") or []:
+            games.extend(schedule_date.get("games") or [])
+
+        if not games:
+            print(f"Skipping MLB boxscore fallback for {game_date}: schedule has no games")
+            continue
+
+        boxscore_index = {}
+
+        for game in games:
+            if not game_is_final(game):
+                continue
+
+            game_pk = game.get("gamePk")
+            if game_pk is None:
+                continue
+
+            boxscore_url = f"{MLB_API_BASE_URL}/game/{game_pk}/boxscore"
+            try:
+                boxscore = fetch_mlb_json(boxscore_url)
+            except Exception as exc:
+                print(f"Skipping MLB boxscore fallback game {game_pk}: boxscore fetch failed: {exc}")
+                continue
+
+            teams = boxscore.get("teams") or {}
+            away_box = teams.get("away") or {}
+            home_box = teams.get("home") or {}
+            away_abbr = get_boxscore_team_abbreviation(away_box)
+            home_abbr = get_boxscore_team_abbreviation(home_box)
+
+            if away_abbr and home_abbr:
+                boxscore_index[(normalize_text(game_date), away_abbr, home_abbr)] = {
+                    "game_pk": game_pk,
+                    "team": away_abbr,
+                    "opponent": home_abbr,
+                    "players": away_box.get("players") or {},
+                }
+                boxscore_index[(normalize_text(game_date), home_abbr, away_abbr)] = {
+                    "game_pk": game_pk,
+                    "team": home_abbr,
+                    "opponent": away_abbr,
+                    "players": home_box.get("players") or {},
+                }
+
+        if not boxscore_index:
+            print(f"Skipping MLB boxscore fallback for {game_date}: no final boxscores indexed")
+            continue
+
+        date_pending_df = pending_bets_df[pending_bets_df["join_game_date"] == game_date]
+
+        for _, bet_row in date_pending_df.iterrows():
+            team = normalize_text(bet_row.get("join_team"))
+            opponent = normalize_text(bet_row.get("opponent"))
+            player_id = normalize_player_id(bet_row.get("join_batter_id"))
+            if not team or not opponent or not player_id:
+                continue
+
+            boxscore_entry = boxscore_index.get((normalize_text(game_date), team, opponent))
+            if not boxscore_entry:
+                continue
+
+            player_entry = boxscore_entry["players"].get(f"ID{player_id}")
+            if not player_entry:
+                continue
+
+            batting_result = batting_result_from_boxscore_player(player_entry)
+            if not batting_result:
+                continue
+
+            rows.append(
+                {
+                    "game_date": game_date,
+                    "game_pk": boxscore_entry["game_pk"],
+                    "batter_id": player_id,
+                    "team": team,
+                    "opponent": opponent,
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "model_edge_pct": 0,
+                    "actual_hit": batting_result["actual_hit"],
+                    "plate_appearances": batting_result["plate_appearances"],
+                    "at_bats": batting_result["at_bats"],
+                    "hits": batting_result["hits"],
+                }
+            )
+
+    if not rows:
+        return pd.DataFrame()
+
+    boxscore_results_df = pd.DataFrame(rows).drop_duplicates(
+        subset=["game_date", "batter_id", "team", "opponent", "market", "line"],
+        keep="last",
+    )
+    print(
+        "Loaded official MLB boxscore fallback rows: "
+        f"{len(boxscore_results_df)} across {len(dates)} date(s)"
+    )
+    return boxscore_results_df
 
 
 def load_bet_log(bet_log_path=BET_LOG_PATH):
@@ -382,6 +588,10 @@ def settle_bet_log(results_path=DEFAULT_RESULTS_PATH, dry_run=False, use_all_res
     actual_results_df = load_actual_batter_results_for_pending_bets(pending_bets_df)
     if len(actual_results_df) > 0:
         results_df = pd.concat([results_df, actual_results_df], ignore_index=True, sort=False)
+
+    boxscore_results_df = load_mlb_boxscore_results_for_pending_bets(pending_bets_df)
+    if len(boxscore_results_df) > 0:
+        results_df = pd.concat([results_df, boxscore_results_df], ignore_index=True, sort=False)
 
     if len(results_df) == 0:
         print("No evaluated or direct actual results are available yet.")
