@@ -1,7 +1,7 @@
 
 
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, BarChart3, CalendarDays, RefreshCw, RotateCcw, ShieldCheck, Table2, Target } from 'lucide-react'
+import { Activity, BarChart3, CalendarDays, Clock3, RefreshCw, RotateCcw, ShieldCheck, Table2, Target } from 'lucide-react'
 import EmptyState from '../components/EmptyState'
 import MetricCard from '../components/MetricCard'
 import PickDetailDrawer from '../components/PickDetailDrawer'
@@ -17,6 +17,7 @@ import type {
   LeagueBenchmarksPayload,
   PageKey,
   PickBoardExplainer,
+  PickBoardScanStatus,
   PickRadarRow,
   PickRow,
   RecommendationRulesPayload,
@@ -170,13 +171,42 @@ function diagnosticClass(status?: string) {
   return 'pick-board-diagnostic'
 }
 
+function formatClockTime(value?: string | null) {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+}
+
+function formatMinutesUntil(seconds?: number | null) {
+  if (seconds === undefined || seconds === null) return null
+  const minutes = Math.max(0, Math.ceil(seconds / 60))
+  if (minutes <= 0) return 'checking now'
+  if (minutes === 1) return 'in 1 min'
+  return `in ${minutes} min`
+}
+
+function scanStatusLabel(scanStatus?: PickBoardScanStatus | null) {
+  if (!scanStatus) return 'Unknown'
+  if (scanStatus.last_error) return 'Review'
+  if (!scanStatus.enabled) return 'Manual'
+  if (!scanStatus.running) return 'Idle'
+  const time = formatClockTime(scanStatus.next_scan_at_utc)
+  const relative = formatMinutesUntil(scanStatus.seconds_until_next_scan)
+  if (time && relative) return `${time} (${relative})`
+  if (time) return time
+  return 'Watching'
+}
+
 function NoPicksExplainer({
   explainer,
+  scanStatus,
   onNavigate,
   onRefresh,
   visible,
 }: {
   explainer?: PickBoardExplainer | null
+  scanStatus?: PickBoardScanStatus | null
   onNavigate?: (page: PageKey) => void
   onRefresh?: () => Promise<void>
   visible: boolean
@@ -194,7 +224,7 @@ function NoPicksExplainer({
         <div>
           <span className="label-text">Why the board is empty</span>
           <h3>{explainer.headline ?? 'No official plays yet'}</h3>
-          <p>{explainer.detail ?? 'No rows passed every current recommendation gate.'}</p>
+          <p>{explainer.display_detail ?? explainer.detail ?? 'No rows passed every current recommendation gate.'}</p>
         </div>
         <span className={explainerStatusClass(explainer.status)}>{explainerStatusLabel(explainer.status)}</span>
       </div>
@@ -211,6 +241,13 @@ function NoPicksExplainer({
         <div>
           <span>Radar</span>
           <strong>{Number(explainer.radar_bet_count ?? 0).toLocaleString()}</strong>
+        </div>
+        <div>
+          <span>Next scan</span>
+          <strong className="pick-board-next-scan">
+            <Clock3 size={14} />
+            {scanStatusLabel(scanStatus)}
+          </strong>
         </div>
       </div>
 
@@ -278,6 +315,7 @@ export default function RecommendedPicksPage({
   radarBetPicks,
   pickRadarRows,
   boardExplainer,
+  scanStatus,
   preferences,
   recommendationRules,
   leagueBenchmarks,
@@ -289,6 +327,7 @@ export default function RecommendedPicksPage({
   radarBetPicks: PickRow[]
   pickRadarRows: PickRadarRow[]
   boardExplainer?: PickBoardExplainer | null
+  scanStatus?: PickBoardScanStatus | null
   preferences?: DashboardPreferences | null
   recommendationRules?: RecommendationRulesPayload | null
   leagueBenchmarks?: LeagueBenchmarksPayload | null
@@ -635,6 +674,7 @@ export default function RecommendedPicksPage({
 
             <NoPicksExplainer
               explainer={boardExplainer}
+              scanStatus={scanStatus}
               onNavigate={onNavigate}
               onRefresh={onRefresh}
               visible={shouldShowBoardExplainer}

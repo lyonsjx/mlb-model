@@ -25,6 +25,7 @@ import type {
   PageKey,
   PerformancePayload,
   PickBoardExplainer,
+  PickBoardScanStatus,
   PickRadarRow,
   PickRow,
   PipelineJob,
@@ -270,6 +271,7 @@ function App() {
   const [radarBetPicks, setRadarBetPicks] = useState<PickRow[]>([])
   const [pickRadarRows, setPickRadarRows] = useState<PickRadarRow[]>([])
   const [pickBoardExplainer, setPickBoardExplainer] = useState<PickBoardExplainer | null>(null)
+  const [pickBoardScanStatus, setPickBoardScanStatus] = useState<PickBoardScanStatus | null>(null)
   const [leagueBenchmarks, setLeagueBenchmarks] = useState<LeagueBenchmarksPayload | null>(null)
   const [playerOptions, setPlayerOptions] = useState<PlayerOption[]>([])
   const [betRows, setBetRows] = useState<BetLogRow[]>([])
@@ -323,6 +325,7 @@ function App() {
       const payload = (await response.json()) as RecommendedPicksPayload
       setLeagueBenchmarks(payload.league_benchmarks ?? null)
       setPickBoardExplainer(payload.board_explainer ?? null)
+      setPickBoardScanStatus(payload.scan_status ?? null)
 
       const preserveCurrentPicks =
         options.preservePicksOnEmpty && !hasAnyPickPayload(payload)
@@ -348,6 +351,7 @@ function App() {
           },
         ],
       })
+      setPickBoardScanStatus(null)
     } finally {
       recommendedLoadInFlightRef.current = false
     }
@@ -808,6 +812,7 @@ function App() {
               radarBetPicks={radarBetPicks}
               pickRadarRows={pickRadarRows}
               boardExplainer={pickBoardExplainer}
+              scanStatus={pickBoardScanStatus}
               preferences={preferences?.preferences}
               recommendationRules={preferences?.recommendation_rules}
               leagueBenchmarks={leagueBenchmarks}

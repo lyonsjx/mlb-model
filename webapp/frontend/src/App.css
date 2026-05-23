@@ -928,7 +928,7 @@ code {
 .pick-board-blocker-grid {
   display: grid;
   gap: 9px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
 }
 
 .pick-board-explainer-actions {
@@ -968,6 +968,17 @@ code {
   font-size: 0.9rem;
   font-weight: 820;
   line-height: 1.3;
+}
+
+.pick-board-next-scan {
+  align-items: center;
+  display: flex !important;
+  gap: 6px;
+}
+
+.pick-board-next-scan svg {
+  color: var(--accent);
+  flex: 0 0 auto;
 }
 
 .pick-board-blocker-grid {

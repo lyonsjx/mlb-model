@@ -269,6 +269,7 @@ export type RecommendedPicksPayload = {
   radar_bet_rows?: PickRow[]
   radar_rows?: PickRadarRow[]
   board_explainer?: PickBoardExplainer
+  scan_status?: PickBoardScanStatus
   strategy?: Record<string, string | number | null>
   recommendation_rules?: RecommendationRulesPayload
   league_benchmarks?: LeagueBenchmarksPayload
@@ -290,10 +291,21 @@ export type PickBoardDiagnostic = {
   count?: number
 }
 
+export type PickBoardScanStatus = {
+  enabled?: boolean
+  running?: boolean
+  interval_seconds?: number
+  last_scan_at_utc?: string | null
+  next_scan_at_utc?: string | null
+  seconds_until_next_scan?: number | null
+  last_error?: string | null
+}
+
 export type PickBoardExplainer = {
   status?: 'ready' | 'waiting' | 'blocked' | 'filtered' | 'error' | string
   headline?: string
   detail?: string
+  display_detail?: string
   rows_evaluated?: number
   recommended_count?: number
   watchlist_count?: number

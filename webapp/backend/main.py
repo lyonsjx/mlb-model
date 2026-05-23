@@ -7014,11 +7014,18 @@ def build_pick_board_explainer(
         headline = "No official plays passed the current rules"
         detail = board_blocker
         status = "blocked"
+    display_detail = detail
+    if status == "blocked":
+        display_detail = (
+            f"{total_edge_rows:,} row(s) were scored, but none cleared the current "
+            f"{thresholds['strategy_mode']} gates. Main blocker: {detail}."
+        )
 
     return {
         "status": status,
         "headline": headline,
         "detail": detail,
+        "display_detail": display_detail,
         "rows_evaluated": total_edge_rows,
         "recommended_count": recommended_count,
         "watchlist_count": int(watchlist_count),
@@ -7027,6 +7034,37 @@ def build_pick_board_explainer(
         "blockers": pick_blocker_summary(edge_df, preferences),
         "top_edge_rows": build_game_blocker_rows(edge_df, limit=6, preferences=preferences),
         "diagnostics": diagnostics,
+    }
+
+
+def pick_board_scan_status() -> dict[str, Any]:
+    """
+    Returns the lineup/pick-board scheduler timing for empty-board context.
+    """
+    state = get_lineup_scheduler_state()
+    interval_seconds = int(state.get("interval_seconds") or get_lineup_scheduler_interval_seconds())
+    last_started = parse_utc_datetime(state.get("last_started_at_utc"))
+    last_skipped = parse_utc_datetime(state.get("last_skipped_at_utc"))
+    scan_times = [value for value in [last_started, last_skipped] if value is not None]
+    last_scan = max(scan_times) if scan_times else None
+    now_utc = datetime.now(timezone.utc)
+    next_scan = None
+    seconds_until_next = None
+
+    if state.get("enabled") and state.get("running") and last_scan is not None:
+        next_scan = last_scan + timedelta(seconds=interval_seconds)
+        while next_scan < now_utc:
+            next_scan += timedelta(seconds=interval_seconds)
+        seconds_until_next = int(max(0, (next_scan - now_utc).total_seconds()))
+
+    return {
+        "enabled": bool(state.get("enabled")),
+        "running": bool(state.get("running")),
+        "interval_seconds": interval_seconds,
+        "last_scan_at_utc": format_utc_datetime(last_scan),
+        "next_scan_at_utc": format_utc_datetime(next_scan),
+        "seconds_until_next_scan": seconds_until_next,
+        "last_error": state.get("last_error"),
     }
 
 
@@ -7291,6 +7329,7 @@ def recommended_picks(request: Request = None):
             "recommendation_rules": recommendation_rules_payload(),
             "league_benchmarks": league_benchmarks_payload(),
             "evidence_metadata": evidence_metadata_payload(),
+            "scan_status": pick_board_scan_status(),
             "error": friendly_exception_message(error),
             "degraded": True,
         }
@@ -7439,6 +7478,7 @@ def build_recommended_picks_payload(request: Request = None):
         "recommendation_rules": recommendation_rules_payload(),
         "league_benchmarks": league_benchmarks_payload(benchmark_target_date),
         "evidence_metadata": evidence_metadata_payload(),
+        "scan_status": pick_board_scan_status(),
     }
 
 
