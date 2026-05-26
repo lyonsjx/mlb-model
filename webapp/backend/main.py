@@ -7749,6 +7749,11 @@ def build_automation_timeline(run_log_df: pd.DataFrame, scheduler_state: dict[st
     coverage_df = filter_to_game_date(read_csv(LATEST_FILES["lineup_coverage_csv"]))
     edge_df = filter_to_game_date(read_csv(LATEST_FILES["edge_report_csv"]))
     picks_df = filter_to_game_date(read_csv(LATEST_FILES["recommended_picks_csv"]))
+    if len(edge_df) > 0 and pick_board_has_core_schema(edge_df):
+        try:
+            picks_df = build_strategy_recommendation_rows(edge_df, read_dashboard_preferences(get_legacy_username()))
+        except Exception:
+            pass
 
     coverage_status = get_file_status(LATEST_FILES["lineup_coverage_csv"])
     edge_status = get_file_status(LATEST_FILES["edge_report_csv"])
@@ -7916,22 +7921,22 @@ def build_automation_health(run_log_df: pd.DataFrame, scheduler_state: dict[str,
         )
 
     lineup_updated_at = get_file_status(LATEST_FILES["lineup_coverage_csv"]).get("modified_at")
-    picks_updated_at = get_file_status(LATEST_FILES["recommended_picks_csv"]).get("modified_at")
+    edge_updated_at = get_file_status(LATEST_FILES["edge_report_csv"]).get("modified_at")
     lineup_updated_dt = parse_utc_datetime(lineup_updated_at)
-    picks_updated_dt = parse_utc_datetime(picks_updated_at)
-    lineup_is_materially_newer = bool(
+    edge_updated_dt = parse_utc_datetime(edge_updated_at)
+    lineup_is_materially_newer_than_edge_board = bool(
         lineup_updated_dt
         and (
-            picks_updated_dt is None
-            or (lineup_updated_dt - picks_updated_dt).total_seconds() > 60
+            edge_updated_dt is None
+            or (lineup_updated_dt - edge_updated_dt).total_seconds() > 60
         )
     )
-    if lineup_is_materially_newer:
+    if lineup_is_materially_newer_than_edge_board:
         warnings.append(
             {
                 "severity": "medium",
-                "title": "Picks need refresh",
-                "body": "Lineup coverage is newer than the recommended-picks artifact.",
+                "title": "Board needs refresh",
+                "body": "Lineup coverage is newer than the model/odds board.",
             }
         )
 

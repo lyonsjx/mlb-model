@@ -1,5 +1,6 @@
 import unittest
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -42,6 +43,9 @@ def readiness_df(rows):
 
 
 class RunIfReadyStatefulTriggerTest(unittest.TestCase):
+    def test_project_root_is_importable_for_durable_state_helpers(self):
+        self.assertIn(str(run_if_ready.project_root), sys.path)
+
     def test_newly_complete_lineup_triggers_workflow(self):
         df = readiness_df(
             [

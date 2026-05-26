@@ -13,6 +13,8 @@ import pandas as pd
 
 
 project_root = Path(__file__).resolve().parents[1]
+if str(project_root) not in sys.path:
+    sys.path.insert(0, str(project_root))
 
 MLB_API_BASE_URL = "https://statsapi.mlb.com/api/v1"
 LINEUP_STATE_VERSION = 1

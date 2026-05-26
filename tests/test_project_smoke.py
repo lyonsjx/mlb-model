@@ -137,6 +137,104 @@ class ProjectSmokeTest(unittest.TestCase):
 
         self.assertEqual(df["value"].tolist(), ["artifact"])
 
+    def test_automation_health_uses_edge_board_freshness_for_pick_refresh_warning(self):
+        original_read_csv = api.read_csv
+        original_get_file_status = api.get_file_status
+
+        def fake_read_csv(path):
+            if path == api.LATEST_FILES["lineup_coverage_csv"]:
+                return pd.DataFrame(
+                    [
+                        {
+                            "game_date": "2099-05-08",
+                            "away_team": "TOR",
+                            "home_team": "NYY",
+                            "first_pitch_time_utc": "2099-05-08T23:05:00Z",
+                            "away_lineup_posted": True,
+                            "home_lineup_posted": True,
+                        }
+                    ]
+                )
+            return pd.DataFrame()
+
+        def fake_get_file_status(path):
+            modified_at_by_path = {
+                api.LATEST_FILES["lineup_coverage_csv"]: "2099-05-08T20:01:00+00:00",
+                api.LATEST_FILES["edge_report_csv"]: "2099-05-08T20:01:30+00:00",
+                api.LATEST_FILES["recommended_picks_csv"]: "2099-05-08T18:00:00+00:00",
+            }
+            return {
+                "exists": True,
+                "path": str(path),
+                "name": Path(path).name,
+                "modified_at": modified_at_by_path.get(path),
+                "size_bytes": 10,
+            }
+
+        try:
+            api.read_csv = fake_read_csv
+            api.get_file_status = fake_get_file_status
+
+            health = api.build_automation_health(pd.DataFrame(), {"enabled": False, "running": False})
+        finally:
+            api.read_csv = original_read_csv
+            api.get_file_status = original_get_file_status
+
+        warning_titles = {warning["title"] for warning in health["warnings"]}
+        self.assertNotIn("Board needs refresh", warning_titles)
+
+    def test_automation_health_warns_when_edge_board_is_staler_than_lineups(self):
+        original_read_csv = api.read_csv
+        original_get_file_status = api.get_file_status
+
+        def fake_read_csv(path):
+            if path == api.LATEST_FILES["lineup_coverage_csv"]:
+                return pd.DataFrame(
+                    [
+                        {
+                            "game_date": "2099-05-08",
+                            "away_team": "TOR",
+                            "home_team": "NYY",
+                            "first_pitch_time_utc": "2099-05-08T23:05:00Z",
+                            "away_lineup_posted": True,
+                            "home_lineup_posted": True,
+                        }
+                    ]
+                )
+            return pd.DataFrame()
+
+        def fake_get_file_status(path):
+            modified_at_by_path = {
+                api.LATEST_FILES["lineup_coverage_csv"]: "2099-05-08T20:05:00+00:00",
+                api.LATEST_FILES["edge_report_csv"]: "2099-05-08T20:00:00+00:00",
+                api.LATEST_FILES["recommended_picks_csv"]: "2099-05-08T20:05:30+00:00",
+            }
+            return {
+                "exists": True,
+                "path": str(path),
+                "name": Path(path).name,
+                "modified_at": modified_at_by_path.get(path),
+                "size_bytes": 10,
+            }
+
+        try:
+            api.read_csv = fake_read_csv
+            api.get_file_status = fake_get_file_status
+
+            health = api.build_automation_health(pd.DataFrame(), {"enabled": False, "running": False})
+        finally:
+            api.read_csv = original_read_csv
+            api.get_file_status = original_get_file_status
+
+        self.assertIn(
+            {
+                "severity": "medium",
+                "title": "Board needs refresh",
+                "body": "Lineup coverage is newer than the model/odds board.",
+            },
+            health["warnings"],
+        )
+
     def test_pipeline_status_reuses_recent_subprocess_result(self):
         original_run = api.subprocess.run
         calls = []
