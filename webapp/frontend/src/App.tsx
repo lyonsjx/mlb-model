@@ -8,7 +8,7 @@ import AutomationStatusPanel from './components/AutomationStatusPanel'
 import LineupWatchPanel from './components/LineupWatchPanel'
 import LoginPage from './components/LoginPage'
 import ToastStack from './components/ToastStack'
-import { apiFetch } from './lib/api'
+import { apiFetch, isAbortLikeError } from './lib/api'
 import { formatDateTime } from './lib/formatters'
 import { radarTargetToPickRow } from './lib/pickRows'
 import type {
@@ -62,6 +62,7 @@ function PageLoadingFallback() {
 type LoadResult<T> = {
   data?: T
   error?: string
+  transient?: boolean
 }
 
 async function loadJson<T>(path: string, label: string): Promise<LoadResult<T>> {
@@ -73,6 +74,10 @@ async function loadJson<T>(path: string, label: string): Promise<LoadResult<T>> 
 
     return { data: (await response.json()) as T }
   } catch (error) {
+    if (isAbortLikeError(error)) {
+      return { error: `${label} refresh was interrupted.`, transient: true }
+    }
+
     const detail = error instanceof Error ? error.message : 'Unknown error'
     return { error: `${label} API failed: ${detail}` }
   }
@@ -499,26 +504,29 @@ function App() {
         ])
       }
 
+      const panelFailure = <T,>(result: LoadResult<T>, hasCurrentData: boolean) => (
+        result.error && (!result.transient || !hasCurrentData) ? result.error : null
+      )
       const loadFailures = [
-        statusResult.error,
-        betLogResult.error,
-        lineupCoverageResult.error,
-        lineupWatchResult.error,
-        alertsResult.error,
-        automationStatusResult.error,
-        deploymentResult.error,
-        pipelineJobsResult.error,
-        fileStatusResult.error,
-        preferencesResult.error,
-        shouldLoadPerformance ? performanceResult.error : null,
-        shouldLoadPlayerOptions ? playerOptionsResult.error : null,
+        panelFailure(statusResult, Boolean(pipelineStatus)),
+        panelFailure(betLogResult, betRows.length > 0),
+        panelFailure(lineupCoverageResult, Boolean(lineupCoverage?.rows?.length)),
+        panelFailure(lineupWatchResult, Boolean(lineupWatch?.rows?.length)),
+        panelFailure(alertsResult, Boolean(alertsPayload)),
+        panelFailure(automationStatusResult, Boolean(automationStatus)),
+        panelFailure(deploymentResult, Boolean(deployment)),
+        panelFailure(pipelineJobsResult, pipelineJobs.length > 0),
+        panelFailure(fileStatusResult, Boolean(fileStatus)),
+        panelFailure(preferencesResult, Boolean(preferences)),
+        shouldLoadPerformance ? panelFailure(performanceResult, Boolean(performance)) : null,
+        shouldLoadPlayerOptions ? panelFailure(playerOptionsResult, playerOptions.length > 0) : null,
       ].filter((failure): failure is string => Boolean(failure))
 
       if (overviewResult.data) {
         setOverview(overviewResult.data)
       } else if (!hasExistingOverview) {
         throw new Error(overviewResult.error ?? 'Overview API failed')
-      } else if (overviewResult.error) {
+      } else if (overviewResult.error && (!overviewResult.transient || !hasExistingOverview)) {
         loadFailures.unshift(overviewResult.error)
       }
 

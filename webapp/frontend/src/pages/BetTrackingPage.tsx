@@ -707,6 +707,11 @@ export default function BetTrackingPage({
     }
   }
 
+  function setManualOddsSign(sign: '+' | '-') {
+    const digits = manualOddsInput.replace(/\D/g, '') || String(Math.abs(Number(manualBet.american_odds) || 100))
+    updateManualOddsInput(`${sign}${digits}`)
+  }
+
   function normalizeManualOddsInput() {
     const parsedOdds = parseAmericanOdds(manualOddsInput)
     if (parsedOdds === null) {
@@ -1381,14 +1386,40 @@ export default function BetTrackingPage({
               </label>
               <label className="filter-control">
                 <span>Odds</span>
-                <input
-                  className="manual-odds-input"
-                  value={manualOddsInput}
-                  onChange={(event) => updateManualOddsInput(event.target.value)}
-                  onBlur={normalizeManualOddsInput}
-                  inputMode="numeric"
-                  placeholder="+100"
-                />
+                <div className="odds-input-row">
+                  <div className="segmented-control odds-sign-toggle" aria-label="Odds sign">
+                    <button
+                      className={manualOddsInput.trim().startsWith('-') ? 'segmented-button odds-sign-button' : 'segmented-button odds-sign-button is-active'}
+                      onClick={() => setManualOddsSign('+')}
+                      onMouseDown={(event) => event.preventDefault()}
+                      type="button"
+                    >
+                      +
+                    </button>
+                    <button
+                      className={manualOddsInput.trim().startsWith('-') ? 'segmented-button odds-sign-button is-active' : 'segmented-button odds-sign-button'}
+                      onClick={() => setManualOddsSign('-')}
+                      onMouseDown={(event) => event.preventDefault()}
+                      type="button"
+                    >
+                      -
+                    </button>
+                  </div>
+                  <input
+                    autoCapitalize="off"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    className="manual-odds-input"
+                    inputMode="text"
+                    onBlur={normalizeManualOddsInput}
+                    onChange={(event) => updateManualOddsInput(event.target.value)}
+                    pattern="[-+]?[0-9]*"
+                    placeholder="+100"
+                    spellCheck={false}
+                    type="text"
+                    value={manualOddsInput}
+                  />
+                </div>
               </label>
               <label className="filter-control">
                 <span>Line</span>

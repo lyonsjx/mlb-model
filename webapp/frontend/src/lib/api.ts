@@ -1,25 +1,37 @@
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
-const DEFAULT_API_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS ?? 25_000)
+const DEFAULT_API_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS ?? 45_000)
 
-export function apiFetch(path: string, init: RequestInit = {}) {
+type ApiFetchInit = RequestInit & {
+  timeoutMs?: number
+}
+
+export function isAbortLikeError(error: unknown) {
+  if (error instanceof DOMException && error.name === 'AbortError') return true
+  if (!(error instanceof Error)) return false
+
+  return error.name === 'AbortError' || /aborted|abort/i.test(error.message)
+}
+
+export function apiFetch(path: string, init: ApiFetchInit = {}) {
+  const { timeoutMs = DEFAULT_API_TIMEOUT_MS, ...fetchInit } = init
   const controller = new AbortController()
-  const timeoutId = window.setTimeout(() => controller.abort(), DEFAULT_API_TIMEOUT_MS)
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs)
   const abortFromCaller = () => controller.abort()
 
-  if (init.signal) {
-    if (init.signal.aborted) {
+  if (fetchInit.signal) {
+    if (fetchInit.signal.aborted) {
       controller.abort()
     } else {
-      init.signal.addEventListener('abort', abortFromCaller, { once: true })
+      fetchInit.signal.addEventListener('abort', abortFromCaller, { once: true })
     }
   }
 
   return fetch(`${API_BASE_URL}${path}`, {
-    ...init,
+    ...fetchInit,
     credentials: 'include',
     signal: controller.signal,
   }).finally(() => {
     window.clearTimeout(timeoutId)
-    init.signal?.removeEventListener('abort', abortFromCaller)
+    fetchInit.signal?.removeEventListener('abort', abortFromCaller)
   })
 }

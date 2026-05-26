@@ -7024,9 +7024,21 @@ code {
 
 .odds-input-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 6px;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
   align-items: center;
+}
+
+.odds-sign-toggle {
+  min-height: 44px;
+  align-self: stretch;
+}
+
+.odds-sign-button {
+  min-width: 44px;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 1rem;
 }
 
 .manual-odds-input {
