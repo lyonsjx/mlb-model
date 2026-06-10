@@ -3,6 +3,12 @@ from pathlib import Path
 import argparse
 import sys
 
+from pandas.api.types import (
+    is_bool_dtype,
+    is_datetime64_any_dtype,
+    is_float_dtype,
+    is_integer_dtype,
+)
 from pybaseball import statcast
 from sqlalchemy import text
 
@@ -43,6 +49,64 @@ def clean_columns(df):
     )
 
     return df
+
+
+def quote_identifier(identifier):
+    """
+    Safely quote a PostgreSQL identifier for schema-sync DDL.
+    """
+    return f'"{identifier.replace(chr(34), chr(34) + chr(34))}"'
+
+
+def sql_type_for_series(series):
+    """
+    Pick a conservative PostgreSQL type for a newly returned Statcast column.
+    """
+    if is_bool_dtype(series):
+        return "BOOLEAN"
+    if is_integer_dtype(series):
+        return "BIGINT"
+    if is_float_dtype(series):
+        return "DOUBLE PRECISION"
+    if is_datetime64_any_dtype(series):
+        return "TIMESTAMP"
+    return "TEXT"
+
+
+def existing_columns(conn, table_name):
+    rows = conn.execute(
+        text("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_schema = current_schema()
+              AND table_name = :table_name
+            ORDER BY ordinal_position;
+        """),
+        {"table_name": table_name},
+    ).fetchall()
+
+    return {row[0] for row in rows}
+
+
+def ensure_table_has_columns(conn, table_name, df):
+    """
+    Add any newly returned Statcast columns before appending rows.
+
+    pybaseball/Statcast occasionally adds fields. Existing production tables
+    should absorb those columns instead of crashing the daily update.
+    """
+    current_columns = existing_columns(conn, table_name)
+    missing_columns = [column for column in df.columns if column not in current_columns]
+
+    for column in missing_columns:
+        column_type = sql_type_for_series(df[column])
+        conn.execute(
+            text(
+                f"ALTER TABLE {quote_identifier(table_name)} "
+                f"ADD COLUMN {quote_identifier(column)} {column_type};"
+            )
+        )
+        print(f"Added {table_name} column: {column} {column_type}")
 
 
 def log_import(engine, source_name, target_table, start_date, end_date, rows_imported, status, error_message=None):
@@ -119,23 +183,25 @@ def import_statcast_for_date(game_date):
                 text("""
                     SELECT EXISTS (
                         SELECT FROM information_schema.tables
-                        WHERE table_name = 'raw_statcast'
+                        WHERE table_schema = current_schema()
+                          AND table_name = 'raw_statcast'
                     );
                 """)
             ).scalar()
 
             if table_exists:
+                ensure_table_has_columns(conn, "raw_statcast", df)
                 conn.execute(
                     text("DELETE FROM raw_statcast WHERE game_date = :game_date"),
                     {"game_date": game_date}
                 )
 
-        df.to_sql(
-            "raw_statcast",
-            engine,
-            if_exists="append",
-            index=False
-        )
+            df.to_sql(
+                "raw_statcast",
+                conn,
+                if_exists="append",
+                index=False
+            )
 
         log_import(
             engine=engine,
