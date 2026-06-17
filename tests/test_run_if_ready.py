@@ -1,5 +1,6 @@
 import unittest
 import json
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -280,6 +281,61 @@ class RunIfReadyStatefulTriggerTest(unittest.TestCase):
         saved_state = json.loads(content_text)
         self.assertEqual(saved_state["games"]["1"]["lineup_workflow_completed_at_utc"], "2026-05-19T17:45:00+00:00")
         self.assertEqual(saved_state["sgo_rate_limited_until_utc"], "2026-05-19T18:00:00+00:00")
+
+    def test_run_if_ready_defers_readiness_fetch_errors(self):
+        with (
+            patch.object(run_if_ready, "load_lineup_state", return_value={"games": {}}),
+            patch.object(run_if_ready, "get_readiness_rows", side_effect=TimeoutError("handshake timed out")),
+            patch.object(run_if_ready, "append_run_log") as append_log_mock,
+            patch.object(run_if_ready, "save_lineup_state") as save_state_mock,
+            patch.object(run_if_ready, "sync_dashboard_artifacts") as sync_mock,
+        ):
+            run_if_ready.run_if_ready("2026-06-17", force=False)
+
+        append_kwargs = append_log_mock.call_args.kwargs
+        self.assertEqual(append_kwargs["decision"], "SKIP")
+        self.assertEqual(append_kwargs["trigger_type"], "READINESS_FETCH_ERROR")
+        self.assertEqual(append_kwargs["workflow_status"], "deferred")
+        self.assertIn("handshake timed out", append_kwargs["workflow_error"])
+        save_state_mock.assert_called_once()
+        sync_mock.assert_called_once()
+
+    def test_run_if_ready_defers_lineup_import_errors(self):
+        df = readiness_df(
+            [
+                {
+                    "game_pk": 1,
+                    "away_batting_order_count": 9,
+                    "home_batting_order_count": 9,
+                    "lineups_posted": True,
+                    "recommended_action": "LINEUPS_POSTED",
+                }
+            ]
+        )
+        error = subprocess.CalledProcessError(
+            1,
+            ["python", "scripts/import_daily_lineups.py"],
+            output="lineup stdout",
+            stderr="lineup stderr",
+        )
+
+        with (
+            patch.object(run_if_ready, "load_lineup_state", return_value={"games": {}}),
+            patch.object(run_if_ready, "get_readiness_rows", return_value=df),
+            patch.object(run_if_ready, "run_script", side_effect=error),
+            patch.object(run_if_ready, "append_run_log") as append_log_mock,
+            patch.object(run_if_ready, "save_lineup_state") as save_state_mock,
+            patch.object(run_if_ready, "sync_dashboard_artifacts") as sync_mock,
+        ):
+            run_if_ready.run_if_ready("2026-06-17", force=False)
+
+        append_kwargs = append_log_mock.call_args.kwargs
+        self.assertEqual(append_kwargs["decision"], "SKIP")
+        self.assertEqual(append_kwargs["trigger_type"], "LINEUP_IMPORT_ERROR")
+        self.assertEqual(append_kwargs["workflow_status"], "deferred")
+        self.assertIn("lineup stderr", append_kwargs["workflow_error"])
+        save_state_mock.assert_called_once()
+        sync_mock.assert_called_once()
 
 
 if __name__ == "__main__":

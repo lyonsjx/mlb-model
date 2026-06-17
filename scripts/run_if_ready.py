@@ -6,6 +6,8 @@ import json
 import os
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -24,6 +26,9 @@ SGO_DAILY_OBJECT_WARNING_LIMIT = int(os.getenv("SGO_DAILY_OBJECT_WARNING_LIMIT",
 SGO_DAILY_OBJECT_HARD_LIMIT = int(os.getenv("SGO_DAILY_OBJECT_HARD_LIMIT", "85"))
 SGO_TARGET_WINDOW_PADDING_MINUTES = int(os.getenv("SGO_TARGET_WINDOW_PADDING_MINUTES", "2"))
 SGO_FINAL_REFRESH_STALE_MINUTES = int(os.getenv("SGO_FINAL_REFRESH_STALE_MINUTES", "30"))
+MLB_API_RETRY_ATTEMPTS = int(os.getenv("MLB_API_RETRY_ATTEMPTS", "3"))
+MLB_API_RETRY_SLEEP_SECONDS = float(os.getenv("MLB_API_RETRY_SLEEP_SECONDS", "2"))
+MLB_API_TIMEOUT_SECONDS = float(os.getenv("MLB_API_TIMEOUT_SECONDS", "30"))
 LINEUP_STATE_ARTIFACT_PREFIX = "lineup_state"
 
 
@@ -40,10 +45,31 @@ def is_sgo_rate_limit_error(error_text):
 
 def fetch_json(url):
     """
-    Fetches JSON from a URL.
+    Fetches JSON from a URL, retrying transient MLB API/network failures.
     """
-    with urllib.request.urlopen(url, timeout=30) as response:
-        return json.loads(response.read().decode("utf-8"))
+    attempts = max(1, MLB_API_RETRY_ATTEMPTS)
+    last_error = None
+
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=MLB_API_TIMEOUT_SECONDS) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError:
+            raise
+        except (TimeoutError, OSError, urllib.error.URLError) as error:
+            last_error = error
+            if attempt >= attempts:
+                break
+
+            sleep_seconds = MLB_API_RETRY_SLEEP_SECONDS * attempt
+            print(
+                f"MLB API fetch failed on attempt {attempt}/{attempts}: {error}. "
+                f"Retrying in {sleep_seconds:g}s.",
+                file=sys.stderr,
+            )
+            time.sleep(sleep_seconds)
+
+    raise last_error
 
 
 def parse_iso_datetime(value):
@@ -874,14 +900,84 @@ def append_run_log(
     updated_log.to_csv(log_path, index=False)
 
 
+def defer_scheduled_run(
+    game_date,
+    reason,
+    trigger_type,
+    workflow_error,
+    readiness_df=None,
+    state=None,
+    checked_at_utc=None,
+):
+    """
+    Records a transient scheduled-refresh failure without crashing the cron.
+    """
+    readiness_df = readiness_df if readiness_df is not None else pd.DataFrame()
+    checked_at_utc = checked_at_utc or datetime.now(timezone.utc).isoformat()
+    print("Pick refresh status: DEFERRED")
+    print(reason)
+    if workflow_error:
+        print(workflow_error)
+
+    append_run_log(
+        game_date=game_date,
+        decision="SKIP",
+        reason=reason,
+        readiness_df=readiness_df,
+        trigger_type=trigger_type,
+        workflow_status="deferred",
+        workflow_completed_at_utc=checked_at_utc,
+        workflow_error=workflow_error,
+    )
+
+    if state is not None:
+        save_lineup_state(
+            game_date=game_date,
+            readiness_df=readiness_df,
+            state=state,
+            checked_at_utc=checked_at_utc,
+        )
+
+    sync_dashboard_artifacts()
+
+
 def run_if_ready(game_date, force):
     """
     Checks MLB readiness and runs the full prediction workflow only when useful.
     """
     checked_at_utc = datetime.now(timezone.utc).isoformat()
     state = load_lineup_state(game_date)
-    readiness_df = get_readiness_rows(game_date)
-    run_script("scripts/import_daily_lineups.py", game_date)
+
+    try:
+        readiness_df = get_readiness_rows(game_date)
+    except Exception as error:
+        defer_scheduled_run(
+            game_date=game_date,
+            reason="MLB readiness check could not load. The next scheduled refresh will try again.",
+            trigger_type="READINESS_FETCH_ERROR",
+            workflow_error=str(error),
+            state=state,
+            checked_at_utc=checked_at_utc,
+        )
+        return
+
+    try:
+        run_script("scripts/import_daily_lineups.py", game_date)
+    except subprocess.CalledProcessError as error:
+        error_output = "\n".join(
+            part for part in [str(error), error.output or "", error.stderr or ""] if part
+        )
+        defer_scheduled_run(
+            game_date=game_date,
+            reason="Daily lineup import could not complete. The next scheduled refresh will try again.",
+            trigger_type="LINEUP_IMPORT_ERROR",
+            workflow_error=error_output,
+            readiness_df=readiness_df,
+            state=state,
+            checked_at_utc=checked_at_utc,
+        )
+        return
+
     (
         should_run,
         reason,
