@@ -1,5 +1,7 @@
 from datetime import datetime
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -55,11 +57,16 @@ def run_command(command):
     """
     Runs a shell command and returns stdout/stderr text without raising.
     """
-    result = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        executable = command[0] if command else "command"
+        return 127, "", f"command not found: {executable}"
+
     return result.returncode, result.stdout.strip(), result.stderr.strip()
 
 
@@ -91,10 +98,39 @@ def format_file_age(path):
     return f"modified {modified_time.strftime('%Y-%m-%d %H:%M:%S')} ({hours:.1f} hours ago)"
 
 
+def is_railway_environment():
+    """
+    Returns true when this status script is running in the hosted Railway app.
+    """
+    return bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
+
+
+def command_is_available(command_name):
+    return shutil.which(command_name) is not None
+
+
 def check_launchd_jobs():
     """
     Checks whether the expected launchd jobs are loaded.
     """
+    if is_railway_environment():
+        add_check(
+            "host automation",
+            "launchd jobs",
+            "SKIP",
+            "Railway cron jobs manage hosted scheduling.",
+        )
+        return
+
+    if not command_is_available("launchctl"):
+        add_check(
+            "launchd",
+            "launchctl list",
+            "SKIP",
+            "launchctl is not available on this host",
+        )
+        return
+
     returncode, stdout, stderr = run_command(["launchctl", "list"])
 
     if returncode != 0:
@@ -121,6 +157,24 @@ def check_wake_schedule():
     """
     Checks whether a daily wake/power-on schedule appears to be configured.
     """
+    if is_railway_environment():
+        add_check(
+            "host automation",
+            "wake schedule",
+            "SKIP",
+            "Railway cron jobs do not use local macOS wake schedules.",
+        )
+        return
+
+    if not command_is_available("pmset"):
+        add_check(
+            "power",
+            "wake schedule",
+            "SKIP",
+            "pmset is not available on this host",
+        )
+        return
+
     returncode, stdout, stderr = run_command(["pmset", "-g", "sched"])
 
     if returncode != 0:
@@ -146,6 +200,15 @@ def check_log_files():
     """
     Checks whether expected log files exist and reports their modified times.
     """
+    if is_railway_environment():
+        add_check(
+            "logs",
+            "local launchd logs",
+            "SKIP",
+            "Railway stores cron logs outside the app filesystem.",
+        )
+        return
+
     for log_file in LOG_FILES:
         if log_file.exists():
             status = "PASS"
@@ -188,7 +251,7 @@ def print_section(title, rows):
     print("=" * len(title))
 
     for row in rows:
-        icon = "✅" if row["status"] == "PASS" else "⚠️"
+        icon = {"PASS": "✅", "SKIP": "↷"}.get(row["status"], "⚠️")
         detail = f" — {row['detail']}" if row["detail"] else ""
         print(f"{icon} {row['name']}{detail}")
 
@@ -213,12 +276,14 @@ def print_summary():
 
     pass_count = sum(row["status"] == "PASS" for row in checks)
     warn_count = sum(row["status"] == "WARN" for row in checks)
+    skip_count = sum(row["status"] == "SKIP" for row in checks)
 
     print()
     print("Overall")
     print("=======")
     print(f"PASS: {pass_count}")
     print(f"WARN: {warn_count}")
+    print(f"SKIP: {skip_count}")
 
     if warn_count == 0:
         print("Status: healthy")
