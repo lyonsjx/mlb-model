@@ -4252,7 +4252,7 @@ code {
   bottom: calc(100% + 8px);
   box-shadow: 0 14px 30px rgba(15, 23, 42, 0.22);
   color: #ffffff !important;
-  display: block;
+  display: none;
   font-size: 0.72rem;
   font-weight: 760;
   left: 50%;
@@ -4276,6 +4276,12 @@ code {
   z-index: 40;
 }
 
+.pick-evidence-metric .metric-context-tooltip,
+.pitcher-mini-meter .metric-context-tooltip,
+.bet-story-scoreboard .scoreboard-tooltip {
+  display: none;
+}
+
 .metric-context-tooltip::after {
   background: #101828;
   bottom: -4px;
@@ -4296,6 +4302,7 @@ code {
 .bet-story-scoreboard-tile:hover .scoreboard-tooltip,
 .bet-story-scoreboard-tile:focus-visible .scoreboard-tooltip,
 .bet-story-scoreboard-tile:focus .scoreboard-tooltip {
+  display: block;
   opacity: 1;
   transform: translate(-50%, 0);
   visibility: visible;
@@ -4987,7 +4994,7 @@ code {
 .bet-story-scoreboard .scoreboard-tooltip {
   bottom: calc(100% + 10px);
   color: #ffffff !important;
-  display: block;
+  display: none;
   font-size: 0.76rem;
   font-weight: 760;
   left: 50%;
@@ -8840,6 +8847,24 @@ input[type='range']::-moz-range-thumb {
   .bet-story-scoreboard .scoreboard-tooltip {
     max-width: min(200px, calc(100vw - 30px));
     min-width: min(168px, calc(100vw - 30px));
+  }
+
+  .pick-pitcher-table-row > span:nth-child(3) .pitcher-meter-tooltip {
+    left: 50%;
+    right: auto;
+    transform: translate(-50%, 4px);
+  }
+
+  .pick-pitcher-table-row > span:nth-child(3) .pitcher-meter-tooltip::after {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%) rotate(45deg);
+  }
+
+  .pick-pitcher-table-row > span:nth-child(3) .pitcher-mini-meter:hover .pitcher-meter-tooltip,
+  .pick-pitcher-table-row > span:nth-child(3) .pitcher-mini-meter:focus-visible .pitcher-meter-tooltip,
+  .pick-pitcher-table-row > span:nth-child(3) .pitcher-mini-meter:focus .pitcher-meter-tooltip {
+    transform: translate(-50%, 0);
   }
 
   .pick-pitcher-table-row {
