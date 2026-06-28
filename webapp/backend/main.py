@@ -91,6 +91,7 @@ BANKROLL_SETTINGS_PATH = CONFIG_PATH / "bankroll_settings.json"
 BET_LOG_PATH = DATA_PATH / "bet_log.csv"
 FRONTEND_DIST_PATH = PROJECT_ROOT / "webapp" / "frontend" / "dist"
 MLB_API_BASE_URL = "https://statsapi.mlb.com/api/v1"
+REVALIDATE_FILE_HEADERS = {"Cache-Control": "no-cache, must-revalidate"}
 
 MLB_TEAM_ABBR_BY_ID = {
     108: "LAA",
@@ -8885,7 +8886,7 @@ def serve_frontend_index():
     if not index_path.exists():
         raise HTTPException(status_code=404, detail="Frontend build not found")
 
-    return FileResponse(index_path)
+    return FileResponse(index_path, headers=REVALIDATE_FILE_HEADERS)
 
 
 @app.get("/favicon.svg")
@@ -8925,7 +8926,11 @@ def serve_service_worker():
     if not service_worker_path.exists():
         raise HTTPException(status_code=404, detail="Service worker not found")
 
-    return FileResponse(service_worker_path, media_type="application/javascript")
+    return FileResponse(
+        service_worker_path,
+        media_type="application/javascript",
+        headers=REVALIDATE_FILE_HEADERS,
+    )
 
 
 @app.get("/{full_path:path}")
@@ -8938,4 +8943,4 @@ def serve_frontend_route(full_path: str):
     if not index_path.exists():
         raise HTTPException(status_code=404, detail="Frontend build not found")
 
-    return FileResponse(index_path)
+    return FileResponse(index_path, headers=REVALIDATE_FILE_HEADERS)
