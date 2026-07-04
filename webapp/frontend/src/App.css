@@ -9252,6 +9252,23 @@ input[type='range']::-moz-range-thumb {
     padding-right: 8px;
   }
 
+  .smart-slip-panel {
+    overflow-x: clip;
+  }
+
+  .smart-slip-modes {
+    gap: 3px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    min-width: 0;
+  }
+
+  .smart-slip-modes .segmented-button {
+    font-size: 0.72rem;
+    min-width: 0;
+    padding-left: 7px;
+    padding-right: 7px;
+  }
+
   .nav-item span {
     max-width: 100%;
   }
