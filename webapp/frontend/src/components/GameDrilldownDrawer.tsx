@@ -52,7 +52,7 @@ export default function GameDrilldownDrawer({
             <h2>{renderMatchup(game.matchup)}</h2>
             <p className="muted">First pitch {formatTime(game.first_pitch_time_utc)}</p>
           </div>
-          <button className="icon-button secondary-button" onClick={onClose} aria-label="Close game details" type="button">
+          <button autoFocus className="icon-button secondary-button" onClick={onClose} aria-label="Close game details" type="button">
             <X size={18} />
           </button>
         </div>

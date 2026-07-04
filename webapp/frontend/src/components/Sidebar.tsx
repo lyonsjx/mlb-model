@@ -108,12 +108,13 @@ export default function Sidebar({
           <span>More</span>
         </button>
         {mobileMoreOpen ? (
-          <div className="mobile-nav-overflow" id={mobileOverflowId}>
+          <div className="mobile-nav-overflow" id={mobileOverflowId} role="menu" aria-label="More navigation options">
             {secondaryMobileItems.map((item) => (
               <button
                 className={`mobile-nav-overflow-item ${activePage === item.key ? 'active' : ''}`}
                 key={`mobile-${item.key}`}
                 aria-current={activePage === item.key ? 'page' : undefined}
+                role="menuitem"
                 onClick={() => selectPage(item.key)}
                 type="button"
               >

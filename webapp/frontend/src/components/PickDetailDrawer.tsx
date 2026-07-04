@@ -692,7 +692,7 @@ export default function PickDetailDrawer({
               ) : null}
             </div>
           </div>
-          <button className="icon-button secondary-button" onClick={onClose} aria-label="Close pick details" type="button">
+          <button autoFocus className="icon-button secondary-button" onClick={onClose} aria-label="Close pick details" type="button">
             <X size={18} />
           </button>
         </div>

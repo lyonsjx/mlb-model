@@ -514,7 +514,7 @@ export default function BetDetailDrawer({
               </p>
             </div>
           </div>
-          <button className="icon-button secondary-button" onClick={onClose} aria-label="Close bet details" type="button">
+          <button autoFocus className="icon-button secondary-button" onClick={onClose} aria-label="Close bet details" type="button">
             <X size={18} />
           </button>
         </div>
