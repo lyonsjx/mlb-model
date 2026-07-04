@@ -367,6 +367,88 @@ class StrategyModeTest(unittest.TestCase):
 
         self.assertEqual(filtered_df["batter_name"].tolist(), ["Calibrated Keep"])
 
+    def test_strategy_filter_falls_back_when_segment_gate_metrics_are_empty(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-09",
+                    "batter_id": "1",
+                    "batter_name": "Fallback Keep",
+                    "team": "TOR",
+                    "opponent": "TB",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "draftkings",
+                    "american_odds": -120,
+                    "model_edge_pct": 3.0,
+                    "blended_hit_probability_pct": 62.0,
+                    "segment_calibrated_edge_pct": None,
+                    "segment_calibrated_probability_pct": None,
+                    "sportsbook_implied_probability_pct": 54.5,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "game_date": "2026-05-09",
+                    "batter_id": "2",
+                    "batter_name": "Fallback Drop",
+                    "team": "TOR",
+                    "opponent": "TB",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "draftkings",
+                    "american_odds": -120,
+                    "model_edge_pct": 1.0,
+                    "blended_hit_probability_pct": 62.0,
+                    "segment_calibrated_edge_pct": None,
+                    "segment_calibrated_probability_pct": None,
+                    "sportsbook_implied_probability_pct": 54.5,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        official_df, _ = build_strategy_recommendation_portfolio(source_df, {"strategy_mode": "balanced"})
+
+        self.assertEqual(official_df["batter_name"].tolist(), ["Fallback Keep"])
+
+    def test_radar_rows_fall_back_when_segment_gate_metrics_are_empty(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-09",
+                    "batter_id": "1",
+                    "batter_name": "Radar Fallback",
+                    "team": "TOR",
+                    "opponent": "TB",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "draftkings",
+                    "american_odds": -120,
+                    "model_edge_pct": 3.0,
+                    "blended_hit_probability_pct": 62.0,
+                    "segment_calibrated_edge_pct": None,
+                    "segment_calibrated_probability_pct": None,
+                    "sportsbook_implied_probability_pct": 54.5,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                }
+            ]
+        )
+
+        rows = build_pick_radar_rows(source_df, {"strategy_mode": "balanced"})
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["radar_status"], "Green light")
+        self.assertEqual(rows[0]["target_implied_probability_pct"], 60.0)
+
     def test_high_probability_rows_need_extra_calibrated_edge_cushion(self):
         row = pd.Series(
             {

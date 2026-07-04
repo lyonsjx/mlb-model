@@ -4028,11 +4028,11 @@ def strategy_other_books(group: pd.DataFrame, best_index) -> str:
         return ""
 
     parts = []
-    edge_metric_column = gate_edge_column(other_rows)
-    for _, row in other_rows.sort_values(edge_metric_column, ascending=False).iterrows():
+    other_rows["_gate_edge_pct"] = gate_edge_series(other_rows)
+    for _, row in other_rows.sort_values("_gate_edge_pct", ascending=False).iterrows():
         parts.append(
             f"{row.get('sportsbook')} {format_american_odds(row.get('american_odds'))} "
-            f"edge {format_percent(row.get(edge_metric_column))}"
+            f"edge {format_percent(row.get('_gate_edge_pct'))}"
         )
     return "; ".join(parts)
 
@@ -4051,7 +4051,8 @@ def dedupe_strategy_pick_rows(candidate_df: pd.DataFrame) -> pd.DataFrame:
         return candidate_df.copy()
     if "model_edge_pct" not in candidate_df.columns:
         return candidate_df.iloc[0:0].copy()
-    edge_metric_column = gate_edge_column(candidate_df)
+    working_df = candidate_df.copy()
+    working_df["_gate_edge_pct"] = gate_edge_series(working_df)
 
     group_columns = [
         "game_date",
@@ -4062,14 +4063,14 @@ def dedupe_strategy_pick_rows(candidate_df: pd.DataFrame) -> pd.DataFrame:
         "market",
         "line",
     ]
-    available_group_columns = [column for column in group_columns if column in candidate_df.columns]
+    available_group_columns = [column for column in group_columns if column in working_df.columns]
     if not available_group_columns:
-        return candidate_df.sort_values(edge_metric_column, ascending=False).copy()
+        return working_df.sort_values("_gate_edge_pct", ascending=False).drop(columns=["_gate_edge_pct"]).copy()
 
     best_rows = []
-    for _, group in candidate_df.groupby(available_group_columns, dropna=False):
+    for _, group in working_df.groupby(available_group_columns, dropna=False):
         if "sportsbook" in group.columns:
-            sorted_group = group.sort_values(edge_metric_column, ascending=False).copy()
+            sorted_group = group.sort_values("_gate_edge_pct", ascending=False).copy()
             sorted_group["_sportsbook_key"] = normalized_sportsbook_series(sorted_group)
             unique_book_group = (
                 sorted_group.drop_duplicates(subset=["_sportsbook_key"], keep="first")
@@ -4077,9 +4078,9 @@ def dedupe_strategy_pick_rows(candidate_df: pd.DataFrame) -> pd.DataFrame:
                 .copy()
             )
         else:
-            unique_book_group = group.sort_values(edge_metric_column, ascending=False).copy()
+            unique_book_group = group.sort_values("_gate_edge_pct", ascending=False).copy()
 
-        best_index = unique_book_group[edge_metric_column].idxmax()
+        best_index = unique_book_group["_gate_edge_pct"].idxmax()
         best_row = unique_book_group.loc[best_index].copy()
         best_row["available_books_count"] = len(unique_book_group)
         best_row["other_books"] = strategy_other_books(unique_book_group, best_index)
@@ -4089,7 +4090,12 @@ def dedupe_strategy_pick_rows(candidate_df: pd.DataFrame) -> pd.DataFrame:
     if not best_rows:
         return pd.DataFrame()
 
-    return pd.DataFrame(best_rows).sort_values(edge_metric_column, ascending=False).reset_index(drop=True)
+    return (
+        pd.DataFrame(best_rows)
+        .sort_values("_gate_edge_pct", ascending=False)
+        .drop(columns=["_gate_edge_pct"], errors="ignore")
+        .reset_index(drop=True)
+    )
 
 
 def portfolio_text(value: Any) -> str:
@@ -4155,16 +4161,8 @@ def sort_portfolio_pick_rows(picks_df: pd.DataFrame) -> pd.DataFrame:
 
     ranked_df = picks_df.copy()
     empty_series = pd.Series([pd.NA] * len(ranked_df), index=ranked_df.index)
-    probability_column = gate_probability_column(ranked_df)
-    edge_metric_column = gate_edge_column(ranked_df)
-    ranked_df["_portfolio_sort_edge"] = pd.to_numeric(
-        ranked_df.get(edge_metric_column, empty_series),
-        errors="coerce",
-    ).fillna(-999)
-    ranked_df["_portfolio_sort_probability"] = pd.to_numeric(
-        ranked_df.get(probability_column, empty_series),
-        errors="coerce",
-    ).fillna(-999)
+    ranked_df["_portfolio_sort_edge"] = gate_edge_series(ranked_df).fillna(-999)
+    ranked_df["_portfolio_sort_probability"] = gate_probability_series(ranked_df).fillna(-999)
     ranked_df["_portfolio_sort_score"] = (
         ranked_df["_portfolio_sort_probability"] + (ranked_df["_portfolio_sort_edge"] * 2)
     )
@@ -6078,7 +6076,6 @@ def build_pick_radar_rows(edge_df: pd.DataFrame, preferences: dict[str, Any] | N
             return []
 
     display_probability_column = preferred_probability_column(working_df)
-    gate_edge_metric_column = gate_edge_column(working_df)
     recommended_df = build_recommendation_candidate_df(working_df, preferences)
     recommended_keys = {radar_identity(row) for _, row in recommended_df.iterrows()}
 
@@ -6091,7 +6088,7 @@ def build_pick_radar_rows(edge_df: pd.DataFrame, preferences: dict[str, Any] | N
 
     for _, group in working_df.groupby(group_columns, dropna=False):
         sortable_group = group.copy()
-        sortable_group["_sort_edge"] = pd.to_numeric(sortable_group.get(gate_edge_metric_column), errors="coerce")
+        sortable_group["_sort_edge"] = gate_edge_series(sortable_group)
         sortable_group["_sort_implied"] = pd.to_numeric(
             sortable_group.get("sportsbook_implied_probability_pct"),
             errors="coerce",
@@ -6236,12 +6233,11 @@ def build_pick_radar_bet_rows(
     radar_df = pd.DataFrame(radar_rows)
     if "radar_status" not in radar_df.columns or "model_edge_pct" not in radar_df.columns:
         return []
-    edge_metric_column = gate_edge_column(radar_df)
-    radar_df[edge_metric_column] = pd.to_numeric(radar_df.get(edge_metric_column), errors="coerce")
+    radar_df["_gate_edge_pct"] = gate_edge_series(radar_df)
     thresholds = strategy_thresholds(preferences)
     radar_df = radar_df[
         (radar_df["radar_status"].astype(str).str.lower() == "green light")
-        & (radar_df[edge_metric_column] >= float(thresholds["min_edge_pct"]))
+        & (radar_df["_gate_edge_pct"] >= float(thresholds["min_edge_pct"]))
     ].copy()
     if len(radar_df) == 0:
         return []
@@ -6337,33 +6333,81 @@ def preferred_probability_column(df: pd.DataFrame) -> str:
 
 
 def preferred_probability_value(row: pd.Series):
-    if "blended_hit_probability_pct" in row.index:
-        return row.get("blended_hit_probability_pct")
-    return row.get("calibrated_hit_probability_pct")
+    return first_numeric_row_value(
+        row,
+        [
+            "blended_hit_probability_pct",
+            "calibrated_hit_probability_pct",
+        ],
+    )
 
 
 def gate_probability_column(df: pd.DataFrame) -> str:
-    if "segment_calibrated_probability_pct" in df.columns:
+    if (
+        "segment_calibrated_probability_pct" in df.columns
+        and pd.to_numeric(df["segment_calibrated_probability_pct"], errors="coerce").notna().any()
+    ):
         return "segment_calibrated_probability_pct"
     return preferred_probability_column(df)
 
 
 def gate_edge_column(df: pd.DataFrame) -> str:
-    if "segment_calibrated_edge_pct" in df.columns:
+    if (
+        "segment_calibrated_edge_pct" in df.columns
+        and pd.to_numeric(df["segment_calibrated_edge_pct"], errors="coerce").notna().any()
+    ):
         return "segment_calibrated_edge_pct"
     return "model_edge_pct"
 
 
+def coalesced_numeric_series(df: pd.DataFrame, columns: list[str]) -> pd.Series:
+    result = pd.Series(pd.NA, index=df.index, dtype="Float64")
+    for column in columns:
+        if column not in df.columns:
+            continue
+        values = pd.to_numeric(df[column], errors="coerce")
+        result = result.combine_first(values)
+    return result
+
+
+def gate_probability_series(df: pd.DataFrame) -> pd.Series:
+    return coalesced_numeric_series(
+        df,
+        [
+            "segment_calibrated_probability_pct",
+            "blended_hit_probability_pct",
+            "calibrated_hit_probability_pct",
+        ],
+    )
+
+
+def gate_edge_series(df: pd.DataFrame) -> pd.Series:
+    return coalesced_numeric_series(df, ["segment_calibrated_edge_pct", "model_edge_pct"])
+
+
+def first_numeric_row_value(row: pd.Series, columns: list[str]) -> float | None:
+    for column in columns:
+        if column not in row.index:
+            continue
+        numeric = pd.to_numeric(pd.Series([row.get(column)]), errors="coerce").iloc[0]
+        if not pd.isna(numeric):
+            return float(numeric)
+    return None
+
+
 def gate_probability_value(row: pd.Series):
-    if "segment_calibrated_probability_pct" in row.index:
-        return row.get("segment_calibrated_probability_pct")
-    return preferred_probability_value(row)
+    return first_numeric_row_value(
+        row,
+        [
+            "segment_calibrated_probability_pct",
+            "blended_hit_probability_pct",
+            "calibrated_hit_probability_pct",
+        ],
+    )
 
 
 def gate_edge_value(row: pd.Series):
-    if "segment_calibrated_edge_pct" in row.index:
-        return row.get("segment_calibrated_edge_pct")
-    return row.get("model_edge_pct")
+    return first_numeric_row_value(row, ["segment_calibrated_edge_pct", "model_edge_pct"])
 
 
 def lineup_slot_block_reason(row: pd.Series) -> str | None:
@@ -6432,15 +6476,9 @@ def build_recommendation_candidate_df(edge_df: pd.DataFrame, preferences: dict[s
         if column in candidate_df.columns:
             candidate_df[column] = pd.to_numeric(candidate_df[column], errors="coerce")
 
-    edge_metric_column = gate_edge_column(candidate_df)
-    if edge_metric_column in candidate_df.columns:
-        candidate_df = candidate_df[candidate_df[edge_metric_column] >= thresholds["min_edge_pct"]].copy()
+    candidate_df = candidate_df[gate_edge_series(candidate_df) >= thresholds["min_edge_pct"]].copy()
 
-    probability_column = gate_probability_column(candidate_df)
-    if probability_column in candidate_df.columns:
-        candidate_df = candidate_df[
-            candidate_df[probability_column] >= thresholds["min_probability_pct"]
-        ].copy()
+    candidate_df = candidate_df[gate_probability_series(candidate_df) >= thresholds["min_probability_pct"]].copy()
 
     candidate_df = candidate_df[
         candidate_df.apply(
@@ -6503,15 +6541,9 @@ def build_watchlist_candidate_df(edge_df: pd.DataFrame, preferences: dict[str, A
         if column in watch_df.columns:
             watch_df[column] = pd.to_numeric(watch_df[column], errors="coerce")
 
-    edge_metric_column = gate_edge_column(watch_df)
-    if edge_metric_column in watch_df.columns:
-        watch_df = watch_df[watch_df[edge_metric_column] >= thresholds["min_edge_pct"]].copy()
+    watch_df = watch_df[gate_edge_series(watch_df) >= thresholds["min_edge_pct"]].copy()
 
-    probability_column = gate_probability_column(watch_df)
-    if probability_column in watch_df.columns:
-        watch_df = watch_df[
-            watch_df[probability_column] >= thresholds["min_probability_pct"]
-        ].copy()
+    watch_df = watch_df[gate_probability_series(watch_df) >= thresholds["min_probability_pct"]].copy()
 
     if "event_matchup_matches_prediction" in watch_df.columns:
         watch_df = watch_df[
@@ -6613,9 +6645,8 @@ def build_game_blocker_rows(edge_df: pd.DataFrame, limit: int = 5, preferences: 
         if column in working_df.columns:
             working_df[column] = pd.to_numeric(working_df[column], errors="coerce")
 
-    edge_metric_column = gate_edge_column(working_df)
-    if edge_metric_column in working_df.columns:
-        working_df = working_df.sort_values(edge_metric_column, ascending=False)
+    working_df["_gate_edge_pct"] = gate_edge_series(working_df)
+    working_df = working_df.sort_values("_gate_edge_pct", ascending=False)
 
     rows = []
     for _, row in working_df.head(limit).iterrows():
@@ -6681,6 +6712,8 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
         "raw_model_edge_pct",
         "calibrated_hit_probability_pct",
         "blended_hit_probability_pct",
+        "segment_calibrated_probability_pct",
+        "segment_calibrated_edge_pct",
         "sportsbook_implied_probability_pct",
         "american_odds",
     ]:
@@ -6695,20 +6728,15 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
     if working_df["model_edge_pct"].notna().sum() == 0 and not dataframe_has_matched_odds(working_df):
         return "No matched odds available"
 
-    edge_metric_column = gate_edge_column(working_df)
-    positive_edge_df = working_df[working_df[edge_metric_column] >= thresholds["min_edge_pct"]].copy()
+    positive_edge_df = working_df[gate_edge_series(working_df) >= thresholds["min_edge_pct"]].copy()
     if len(positive_edge_df) == 0:
         return f"No bets at {thresholds['min_edge_pct']:.1f}%+ edge"
 
-    probability_column = gate_probability_column(positive_edge_df)
-    if probability_column in positive_edge_df.columns:
-        probability_df = positive_edge_df[
-            positive_edge_df[probability_column] >= thresholds["min_probability_pct"]
-        ].copy()
-        if len(probability_df) == 0:
-            return f"High-edge bets below {thresholds['min_probability_pct']:.0f}% calibrated probability"
-    else:
-        probability_df = positive_edge_df
+    probability_df = positive_edge_df[
+        gate_probability_series(positive_edge_df) >= thresholds["min_probability_pct"]
+    ].copy()
+    if len(probability_df) == 0:
+        return f"High-edge bets below {thresholds['min_probability_pct']:.0f}% calibrated probability"
 
     confidence_df = probability_df[
         probability_df.apply(
@@ -6717,7 +6745,9 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
         )
     ].copy()
     if len(confidence_df) == 0:
-        top_row = probability_df.sort_values(edge_metric_column, ascending=False).iloc[0]
+        ranked_probability_df = probability_df.copy()
+        ranked_probability_df["_gate_edge_pct"] = gate_edge_series(ranked_probability_df)
+        top_row = ranked_probability_df.sort_values("_gate_edge_pct", ascending=False).iloc[0]
         return overconfidence_block_reason(gate_edge_value(top_row), gate_probability_value(top_row)) or "High-confidence rows need more edge cushion"
 
     max_implied_probability = thresholds.get("max_implied_probability_pct")
