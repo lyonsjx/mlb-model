@@ -488,6 +488,32 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertEqual(rows[1]["recommended_picks"], 0)
         self.assertIsNone(rows[1]["max_edge_pct"])
 
+    def test_safe_games_summary_falls_back_to_coverage_rows(self):
+        coverage_df = pd.DataFrame(
+            [
+                {
+                    "away_team": "PIT",
+                    "home_team": "WSH",
+                    "away_lineup_posted": True,
+                    "home_lineup_posted": True,
+                    "first_pitch_time_utc": "2026-07-04T15:05:00Z",
+                }
+            ]
+        )
+        original_build_games_summary = api.build_games_summary
+
+        try:
+            api.build_games_summary = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("bad artifact"))
+
+            rows = api.safe_games_summary(pd.DataFrame(), pd.DataFrame(), coverage_df)
+        finally:
+            api.build_games_summary = original_build_games_summary
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["matchup"], "PIT vs WSH")
+        self.assertEqual(rows[0]["readiness_status"], "Lineups imported")
+        self.assertIn("Summary fallback", rows[0]["readiness_detail"])
+
     def test_dashboard_endpoint_functions_load_latest_artifacts(self):
         overview = api.overview()
         recommended = api.recommended_picks()

@@ -7254,6 +7254,72 @@ def build_games_summary(
     return rows
 
 
+def basic_games_summary_from_coverage(coverage_df: pd.DataFrame | None, error: Exception | None = None) -> list[dict[str, Any]]:
+    """
+    Builds a small coverage-only summary when richer game scoring cannot render.
+    """
+    if coverage_df is None or len(coverage_df) == 0 or not {"away_team", "home_team"}.issubset(coverage_df.columns):
+        return []
+
+    rows = []
+    error_detail = friendly_exception_message(error) if error is not None else None
+    for _, coverage_row in coverage_df.iterrows():
+        away_team = str(coverage_row.get("away_team") or "Away")
+        home_team = str(coverage_row.get("home_team") or "Home")
+        away_posted = bool(coverage_row.get("away_lineup_posted"))
+        home_posted = bool(coverage_row.get("home_lineup_posted"))
+        both_posted = away_posted and home_posted
+        any_posted = away_posted or home_posted
+
+        if both_posted:
+            readiness_status = "Lineups imported"
+            readiness_detail = "Both lineups are in. Game scoring is being refreshed."
+        elif any_posted:
+            readiness_status = "Partial lineups"
+            readiness_detail = "One lineup is still missing."
+        else:
+            readiness_status = "Waiting for lineups"
+            readiness_detail = "No official batting order has been imported yet."
+
+        if error_detail:
+            readiness_detail = f"{readiness_detail} Summary fallback: {error_detail}"
+
+        rows.append(
+            {
+                "matchup": f"{away_team} vs {home_team}",
+                "readiness_status": readiness_status,
+                "readiness_detail": readiness_detail,
+                "recommended_picks": 0,
+                "recommendation_candidate_rows": 0,
+                "watchlist_rows": 0,
+                "recommendation_block_reason": None,
+                "top_edge_rows": [],
+                "edge_rows": 0,
+                "prediction_rows": 0,
+                "odds_matched_rows": 0,
+                "first_pitch_time_utc": clean_value(coverage_row.get("first_pitch_time_utc")),
+                "max_edge_pct": None,
+                "avg_edge_pct": None,
+            }
+        )
+
+    return rows
+
+
+def safe_games_summary(
+    edge_df: pd.DataFrame,
+    picks_df: pd.DataFrame,
+    coverage_df: pd.DataFrame | None = None,
+    preferences: dict[str, Any] | None = None,
+    predictions_df: pd.DataFrame | None = None,
+) -> list[dict[str, Any]]:
+    try:
+        return sanitize_for_json(build_games_summary(edge_df, picks_df, coverage_df, preferences, predictions_df))
+    except Exception as error:
+        print(f"Game summary fallback used: {error}")
+        return sanitize_for_json(basic_games_summary_from_coverage(coverage_df, error))
+
+
 @app.get("/api/health")
 def health():
     return {
@@ -7586,8 +7652,8 @@ def todays_games(request: Request = None):
     picks_df = ensure_pick_strategy_mode(picks_df, preferences)
     coverage_df = read_lineup_coverage_for_game_date(today)
     predictions_df = read_prediction_rows_for_coverage_dates(coverage_df)
-    return {
-        "summary": build_games_summary(edge_df, picks_df, coverage_df, preferences, predictions_df),
+    payload = {
+        "summary": safe_games_summary(edge_df, picks_df, coverage_df, preferences, predictions_df),
         "recommended_picks": dataframe_to_records(picks_df),
         "watchlist_rows": build_watchlist_rows_with_fallback(edge_df, username, preferences),
         "edge_rows": dataframe_to_records(edge_df),
@@ -7598,6 +7664,7 @@ def todays_games(request: Request = None):
             "edge_report": latest_artifact_date(edge_df_raw),
         },
     }
+    return sanitize_for_json(payload)
 
 
 
@@ -8843,16 +8910,17 @@ def overview(request: Request = None):
         if len(filtered_df) > 0:
             calibration_summary = sanitize_for_json(filtered_df.iloc[0].where(pd.notnull(filtered_df.iloc[0]), None).to_dict())
 
-    return {
+    payload = {
         "recommended_picks_count": int(len(picks_df)),
         "max_edge_pct": sanitize_for_json(clean_value(picks_df["model_edge_pct"].max())) if len(picks_df) and "model_edge_pct" in picks_df.columns else None,
         "avg_edge_pct": sanitize_for_json(clean_value(picks_df["model_edge_pct"].mean())) if len(picks_df) and "model_edge_pct" in picks_df.columns else None,
         "top_picks": dataframe_to_records(picks_df.sort_values("model_edge_pct", ascending=False).head(6)) if len(picks_df) else [],
-        "games_summary": build_games_summary(edge_df, picks_df, coverage_df, preferences, predictions_df),
+        "games_summary": safe_games_summary(edge_df, picks_df, coverage_df, preferences, predictions_df),
         "bet_summary": summarize_bet_log(bet_log_df),
         "bankroll": build_bankroll_payload(username),
         "calibration_summary": calibration_summary,
     }
+    return sanitize_for_json(payload)
 
 
 def clear_pipeline_status_cache() -> None:
