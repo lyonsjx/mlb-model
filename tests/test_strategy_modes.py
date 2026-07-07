@@ -498,6 +498,41 @@ class StrategyModeTest(unittest.TestCase):
 
         self.assertEqual(filtered_df["batter_name"].tolist(), ["Seventh Keep"])
 
+    def test_lower_lineup_blocker_explains_segment_calibrated_edge_rows(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-07-07",
+                    "batter_id": "lower-1",
+                    "batter_name": "Lower Order",
+                    "team": "LAA",
+                    "opponent": "BOS",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "fanduel",
+                    "american_odds": -135,
+                    "model_edge_pct": 1.0,
+                    "segment_calibrated_edge_pct": 2.5,
+                    "blended_hit_probability_pct": 60.5,
+                    "segment_calibrated_probability_pct": 61.0,
+                    "sportsbook_implied_probability_pct": 57.4,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                    "batting_order": 8,
+                },
+            ]
+        )
+
+        rows = build_strategy_recommendation_rows(source_df, {"strategy_mode": "balanced"})
+        explainer = build_pick_board_explainer(source_df, rows, {"strategy_mode": "balanced"})
+
+        self.assertEqual(len(rows), 0)
+        self.assertEqual(explainer["status"], "blocked")
+        self.assertEqual(explainer["detail"], "Batting 8-9 needs 4.0%+ edge")
+        self.assertNotEqual(explainer["status"], "error")
+
     def test_missing_edge_column_does_not_break_empty_board_explainer(self):
         source_df = pd.DataFrame(
             [

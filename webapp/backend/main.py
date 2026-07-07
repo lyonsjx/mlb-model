@@ -6807,7 +6807,9 @@ def recommendation_block_reason(edge_df: pd.DataFrame, preferences: dict[str, An
 
     lineup_df = apply_lineup_slot_filters(event_match_df)
     if len(lineup_df) == 0:
-        top_row = event_match_df.sort_values(edge_metric_column, ascending=False).iloc[0]
+        ranked_event_match_df = event_match_df.copy()
+        ranked_event_match_df["_gate_edge_pct"] = gate_edge_series(ranked_event_match_df)
+        top_row = ranked_event_match_df.sort_values("_gate_edge_pct", ascending=False).iloc[0]
         return lineup_slot_block_reason(top_row) or "Lower-order lineup slot needs a stronger edge"
 
     return None
