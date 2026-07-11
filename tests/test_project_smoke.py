@@ -23,6 +23,34 @@ class ProjectSmokeTest(unittest.TestCase):
         self.assertEqual(payload["status"], "ok")
         self.assertEqual(payload["project_root"], str(PROJECT_ROOT))
 
+    def test_static_shell_metadata_revalidates(self):
+        with TemporaryDirectory() as temp_dir:
+            dist_path = Path(temp_dir)
+            (dist_path / "index.html").write_text("<!doctype html><div id=\"root\"></div>")
+            (dist_path / "favicon.svg").write_text("<svg></svg>")
+            (dist_path / "mlb-logo.svg").write_text("<svg></svg>")
+            (dist_path / "manifest.webmanifest").write_text("{}")
+            (dist_path / "sw.js").write_text("self.skipWaiting()")
+            original_frontend_dist_path = api.FRONTEND_DIST_PATH
+
+            try:
+                api.FRONTEND_DIST_PATH = dist_path
+                route_handlers = {
+                    "/": api.serve_frontend_index,
+                    "/favicon.svg": api.serve_favicon,
+                    "/mlb-logo.svg": api.serve_mlb_logo,
+                    "/manifest.webmanifest": api.serve_manifest,
+                    "/sw.js": api.serve_service_worker,
+                }
+
+                for route, handler in route_handlers.items():
+                    with self.subTest(route=route):
+                        response = handler()
+
+                    self.assertEqual(response.headers.get("cache-control"), "no-cache, must-revalidate")
+            finally:
+                api.FRONTEND_DIST_PATH = original_frontend_dist_path
+
     def test_latest_report_files_exist(self):
         required_files = [
             "latest_batter_hit_predictions_with_odds.csv",

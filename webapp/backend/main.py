@@ -8996,7 +8996,11 @@ def serve_favicon():
     if not favicon_path.exists():
         raise HTTPException(status_code=404, detail="Favicon not found")
 
-    return FileResponse(favicon_path, media_type="image/svg+xml")
+    return FileResponse(
+        favicon_path,
+        media_type="image/svg+xml",
+        headers=REVALIDATE_FILE_HEADERS,
+    )
 
 
 @app.get("/mlb-logo.svg")
@@ -9006,7 +9010,11 @@ def serve_mlb_logo():
     if not logo_path.exists():
         raise HTTPException(status_code=404, detail="MLB logo not found")
 
-    return FileResponse(logo_path, media_type="image/svg+xml")
+    return FileResponse(
+        logo_path,
+        media_type="image/svg+xml",
+        headers=REVALIDATE_FILE_HEADERS,
+    )
 
 
 @app.get("/manifest.webmanifest")
@@ -9016,7 +9024,11 @@ def serve_manifest():
     if not manifest_path.exists():
         raise HTTPException(status_code=404, detail="Manifest not found")
 
-    return FileResponse(manifest_path, media_type="application/manifest+json")
+    return FileResponse(
+        manifest_path,
+        media_type="application/manifest+json",
+        headers=REVALIDATE_FILE_HEADERS,
+    )
 
 
 @app.get("/sw.js")
