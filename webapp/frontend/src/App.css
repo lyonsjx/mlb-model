@@ -8096,7 +8096,7 @@ input[type='range']::-moz-range-thumb {
 
   .mobile-nav-overflow-item {
     width: 100%;
-    min-height: 40px;
+    min-height: 48px;
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
     background: transparent;
@@ -8136,7 +8136,7 @@ input[type='range']::-moz-range-thumb {
   .primary-button,
   .secondary-button,
   .danger-button {
-    min-height: 42px;
+    min-height: 48px;
     width: 100%;
     padding: 10px 12px;
     white-space: normal;
@@ -8147,13 +8147,20 @@ input[type='range']::-moz-range-thumb {
   .icon-button.primary-button,
   .icon-button.secondary-button,
   .icon-button.danger-button {
-    flex: 0 0 42px;
-    width: 42px;
-    min-width: 42px;
-    height: 42px;
-    min-height: 42px;
+    flex: 0 0 48px;
+    width: 48px;
+    min-width: 48px;
+    height: 48px;
+    min-height: 48px;
     padding: 0;
     white-space: nowrap;
+  }
+
+  input,
+  select,
+  textarea,
+  .segmented-button {
+    min-height: 48px;
   }
 
   .header-actions {
@@ -8569,7 +8576,7 @@ input[type='range']::-moz-range-thumb {
 
   .mobile-pick-remove-inline {
     width: auto;
-    min-height: 30px;
+    min-height: 48px;
     border-color: rgba(180, 35, 24, 0.22);
     color: var(--red);
     padding: 6px 9px;
@@ -8578,8 +8585,8 @@ input[type='range']::-moz-range-thumb {
   .mobile-pick-toggle {
     grid-column: 2;
     grid-row: 1;
-    width: 42px;
-    height: 42px;
+    width: 48px;
+    height: 48px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-mid);
     background: #ffffff;
@@ -8642,7 +8649,7 @@ input[type='range']::-moz-range-thumb {
   .mobile-bet-slip-summary .secondary-button,
   .mobile-bet-slip-clear {
     width: auto;
-    min-height: 40px;
+    min-height: 48px;
     flex: 0 0 auto;
     padding: 8px 10px;
   }
@@ -8676,15 +8683,15 @@ input[type='range']::-moz-range-thumb {
   }
 
   .mobile-slip-remove {
-    width: 34px;
-    height: 34px;
+    width: 48px;
+    height: 48px;
     border: 1px solid var(--border-soft);
     border-radius: var(--radius-sm);
     background: var(--bg-subtle);
     color: var(--text-muted);
     display: grid;
     place-items: center;
-    flex: 0 0 auto;
+    flex: 0 0 48px;
     padding: 0;
   }
 
@@ -8719,7 +8726,7 @@ input[type='range']::-moz-range-thumb {
 
   .mobile-bet-slip-button.primary-button {
     width: 100%;
-    min-height: 40px;
+    min-height: 48px;
     padding: 8px 10px;
     white-space: nowrap;
   }
@@ -9703,6 +9710,7 @@ input[type='range']::-moz-range-thumb {
 
   .pick-board-tab {
     justify-content: center;
+    min-height: 48px;
     min-width: 0;
   }
 
