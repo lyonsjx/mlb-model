@@ -466,7 +466,6 @@ export default function BetDetailDrawer({
   const modelBet = bet as Partial<PerformanceBetDetail> | null
   const enrichedModel = story?.model_context ?? modelBet
   const blendedProbability = enrichedModel?.blended_hit_probability_pct ?? enrichedModel?.calibrated_hit_probability_pct
-  const modelProbability = enrichedModel?.calibrated_hit_probability_pct
   const marketProbability = enrichedModel?.sportsbook_implied_probability_pct
   const modelEdge = enrichedModel?.model_edge_pct
   const hasModelSnapshot = Boolean(
@@ -482,7 +481,6 @@ export default function BetDetailDrawer({
   )
   const hasUsefulModelMetrics =
     hasMetricValue(blendedProbability) ||
-    hasMetricValue(modelProbability) ||
     hasMetricValue(marketProbability) ||
     hasMetricValue(modelEdge)
   const storyText = useMemo(() => {
@@ -541,8 +539,8 @@ export default function BetDetailDrawer({
           <div className="bet-story-scoreboard">
             <ScoreboardTile
               label="Model"
-              value={formatPercent(modelProbability)}
-              detail="Hit probability"
+              value={formatPercent(blendedProbability)}
+              detail="Blended hit probability"
               tooltip="Our hit chance for this bet when it was logged."
             />
             <ScoreboardTile
