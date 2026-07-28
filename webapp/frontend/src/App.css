@@ -8094,6 +8094,16 @@ input[type='range']::-moz-range-thumb {
     overflow-y: auto;
   }
 
+  .app-layout:has(.bet-tracking-page.has-mobile-slip) .mobile-nav-overflow {
+    bottom: calc(100% + 152px);
+    max-height: min(36dvh, 220px);
+  }
+
+  .app-layout:has(.bet-tracking-page.has-expanded-mobile-slip) .mobile-nav-overflow {
+    bottom: calc(100% + 230px);
+    max-height: min(32dvh, 210px);
+  }
+
   .mobile-nav-overflow-item {
     width: 100%;
     min-height: 48px;
@@ -8326,6 +8336,20 @@ input[type='range']::-moz-range-thumb {
 
   .segment-tabs button {
     flex: 1 0 auto;
+  }
+
+  .performance-segment-panel > .panel-header,
+  .performance-segment-panel > .performance-segment-layout,
+  .performance-segment-panel > .panel-header > div,
+  .performance-segment-chart,
+  .performance-segment-list,
+  .performance-segment-row {
+    min-width: 0;
+  }
+
+  .performance-segment-panel > .panel-header,
+  .performance-segment-panel > .performance-segment-layout {
+    width: 100%;
   }
 
   .performance-stat-card,
