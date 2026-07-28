@@ -603,6 +603,10 @@ export default function PickDetailDrawer({
   useEffect(() => {
     if (!pick) return undefined
 
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose()
@@ -610,7 +614,11 @@ export default function PickDetailDrawer({
     }
 
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previousBodyOverflow
+      previouslyFocused?.focus()
+    }
   }, [pick, onClose])
 
   if (!pick) {
@@ -675,13 +683,13 @@ export default function PickDetailDrawer({
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
-      <aside className="detail-drawer pick-evidence-drawer" role="dialog" aria-modal="true" aria-label="Pick details" onClick={(event) => event.stopPropagation()}>
+      <aside className="detail-drawer pick-evidence-drawer" role="dialog" aria-modal="true" aria-labelledby="pick-detail-title" onClick={(event) => event.stopPropagation()}>
         <div className="drawer-header drawer-hero pick-evidence-header">
           <div className="drawer-player">
             <PlayerHeadshot playerId={pick.batter_id} name={pick.batter_name} size="lg" />
             <div className="drawer-title-block">
               <span className={`pill ${confidence.className}`}>{confidence.label}</span>
-              <h2>{pick.batter_name ?? 'Unknown batter'}</h2>
+              <h2 id="pick-detail-title">{pick.batter_name ?? 'Unknown batter'}</h2>
               <p className="team-matchup-inline">
                 <TeamBadge team={pick.team} />
                 <span>vs</span>

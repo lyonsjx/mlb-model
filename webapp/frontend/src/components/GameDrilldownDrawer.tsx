@@ -30,6 +30,10 @@ export default function GameDrilldownDrawer({
   useEffect(() => {
     if (!game) return undefined
 
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose()
@@ -37,7 +41,11 @@ export default function GameDrilldownDrawer({
     }
 
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previousBodyOverflow
+      previouslyFocused?.focus()
+    }
   }, [game, onClose])
 
   if (!game) {
@@ -46,10 +54,10 @@ export default function GameDrilldownDrawer({
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
-      <aside className="detail-drawer wide-drawer" role="dialog" aria-modal="true" aria-label="Game pick details" onClick={(event) => event.stopPropagation()}>
+      <aside className="detail-drawer wide-drawer" role="dialog" aria-modal="true" aria-labelledby="game-detail-title" onClick={(event) => event.stopPropagation()}>
         <div className="drawer-header">
           <div>
-            <h2>{renderMatchup(game.matchup)}</h2>
+            <h2 id="game-detail-title">{renderMatchup(game.matchup)}</h2>
             <p className="muted">First pitch {formatTime(game.first_pitch_time_utc)}</p>
           </div>
           <button autoFocus className="icon-button secondary-button" onClick={onClose} aria-label="Close game details" type="button">

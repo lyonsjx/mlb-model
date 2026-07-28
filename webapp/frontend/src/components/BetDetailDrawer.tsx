@@ -453,6 +453,10 @@ export default function BetDetailDrawer({
   useEffect(() => {
     if (!bet) return undefined
 
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose()
@@ -460,7 +464,11 @@ export default function BetDetailDrawer({
     }
 
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previousBodyOverflow
+      previouslyFocused?.focus()
+    }
   }, [bet, onClose])
 
   const modelBet = bet as Partial<PerformanceBetDetail> | null
@@ -500,13 +508,13 @@ export default function BetDetailDrawer({
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
-      <aside className="detail-drawer bet-story-drawer" role="dialog" aria-modal="true" aria-label="Bet details" onClick={(event) => event.stopPropagation()}>
+      <aside className="detail-drawer bet-story-drawer" role="dialog" aria-modal="true" aria-labelledby="bet-detail-title" onClick={(event) => event.stopPropagation()}>
         <div className="bet-story-header">
           <div className="bet-story-player">
             <PlayerHeadshot playerId={bet.batter_id} name={bet.batter_name} size="lg" />
             <div>
               <span className={resultBadgeClass(bet.result)}>{bet.result || bet.status}</span>
-              <h2>{bet.batter_name || 'Saved bet'}</h2>
+              <h2 id="bet-detail-title">{bet.batter_name || 'Saved bet'}</h2>
               <p>
                 <TeamBadge team={bet.team} /> <span>vs</span> <TeamBadge team={bet.opponent} />
               </p>
