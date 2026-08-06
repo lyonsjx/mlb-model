@@ -138,6 +138,11 @@ function tierRationale(pick: PickRow) {
   return 'Radar: track this row until price or context improves.'
 }
 
+function targetPriceLabel(pick: PickRow) {
+  if (pick.target_american_odds === undefined || pick.target_american_odds === null) return null
+  return `Target ${formatOdds(pick.target_american_odds)}`
+}
+
 function portfolioLabel(pick: PickRow) {
   const teamPick = Number(pick.portfolio_team_game_pick_number)
   const gamePick = Number(pick.portfolio_game_pick_number)
@@ -721,7 +726,12 @@ export default function RecommendedPicksPage({
                     <div className="pick-board-price">
                       <span>{pick.sportsbook ?? pick.best_book ?? 'Book TBD'}</span>
                       <strong>{formatOdds(pick.american_odds ?? pick.best_odds)}</strong>
-                      <small>{pick.suggested_units?.toFixed(2) ?? '0.00'}u · {formatCurrency(pick.suggested_stake_dollars)}</small>
+                      {targetPriceLabel(pick) ? <small>{targetPriceLabel(pick)}</small> : null}
+                      {tierLabel(pick).toLowerCase().includes('recommended') ? (
+                        <small>{pick.suggested_units?.toFixed(2) ?? '0.00'}u · {formatCurrency(pick.suggested_stake_dollars)}</small>
+                      ) : (
+                        <small>{tierLabel(pick).toLowerCase().includes('watchlist') ? 'Review only' : 'Wait for target'}</small>
+                      )}
                     </div>
 
                     <div className="pick-board-metrics">
@@ -796,6 +806,7 @@ export default function RecommendedPicksPage({
                       <th>Opponent</th>
                       <th>Book</th>
                       <th>Odds</th>
+                      <th>Target</th>
                       <th>Blended</th>
                       <th>Model</th>
                       <th>Implied</th>
@@ -813,6 +824,7 @@ export default function RecommendedPicksPage({
                         <td data-label="Opponent"><TeamBadge team={pick.opponent} /></td>
                         <td data-label="Book">{pick.sportsbook ?? 'Unknown book'}</td>
                         <td data-label="Odds">{formatOdds(pick.american_odds)}</td>
+                        <td data-label="Target">{targetPriceLabel(pick) ?? '—'}</td>
                         <td data-label="Blended">{formatPercent(pickProbability(pick))}</td>
                         <td data-label="Model">{formatPercent(pick.calibrated_hit_probability_pct)}</td>
                         <td data-label="Implied">{formatPercent(pick.sportsbook_implied_probability_pct)}</td>
@@ -854,7 +866,7 @@ export default function RecommendedPicksPage({
                   <span>vs</span>
                   <TeamBadge team={row.opponent} />
                 </div>
-                <strong>{formatOdds(row.best_odds ?? row.american_odds)}</strong>
+                <strong title="Current best odds">Now {formatOdds(row.best_odds ?? row.american_odds)}</strong>
                 <span>{row.price_target ?? row.radar_reason ?? 'Watch price'}</span>
                 <em className={radarStatusClass(row.radar_status)}>{row.radar_status ?? 'Radar'}</em>
               </button>
