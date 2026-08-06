@@ -402,6 +402,7 @@ function App() {
     const showFullScreen = (options.showFullScreen ?? !hasExistingOverview) && !hasExistingOverview
     const preservePicksOnEmpty = options.preservePicksOnEmpty ?? false
     const activePageForLoad = refreshGuardRef.current.activePage
+    const shouldLoadBetLog = showFullScreen || ['bankroll', 'bet-tracking'].includes(activePageForLoad)
     const shouldLoadPerformance = ['performance', 'bankroll', 'bet-tracking'].includes(activePageForLoad)
     const shouldLoadPlayerOptions = activePageForLoad === 'bet-tracking'
     let shellHasLoaded = hasExistingOverview
@@ -439,7 +440,9 @@ function App() {
 
       const secondaryPayloadPromises = () => [
         loadJson<PipelineStatus>('/api/pipeline/status', 'Pipeline status'),
-        loadJson<BetLogPayload>('/api/bet-log', 'Bet log'),
+        shouldLoadBetLog
+          ? loadJson<BetLogPayload>('/api/bet-log', 'Bet log')
+          : Promise.resolve({} as LoadResult<BetLogPayload>),
         loadJson<LineupCoveragePayload>('/api/lineup-coverage', 'Lineup coverage'),
         loadJson<LineupWatchPayload>('/api/lineup-watch', 'Lineup watch'),
         loadJson<AlertsPayload>('/api/alerts', 'Alerts'),
@@ -509,7 +512,7 @@ function App() {
       )
       const loadFailures = [
         panelFailure(statusResult, Boolean(pipelineStatus)),
-        panelFailure(betLogResult, betRows.length > 0),
+        shouldLoadBetLog ? panelFailure(betLogResult, betRows.length > 0) : null,
         panelFailure(lineupCoverageResult, Boolean(lineupCoverage?.rows?.length)),
         panelFailure(lineupWatchResult, Boolean(lineupWatch?.rows?.length)),
         panelFailure(alertsResult, Boolean(alertsPayload)),
@@ -690,7 +693,7 @@ function App() {
       const guard = refreshGuardRef.current
       if (guard.isLoading || guard.isRefreshing || guard.isRunningPipeline) return
       if (focusedElementIsEditable()) return
-      if (['bet-tracking', 'bankroll', 'settings'].includes(guard.activePage)) return
+      if (['performance', 'bet-tracking', 'bankroll', 'settings'].includes(guard.activePage)) return
       void loadDashboard({ showFullScreen: false, preservePicksOnEmpty: true })
     }
 

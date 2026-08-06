@@ -7,6 +7,18 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 class FrontendDisplayContractsTest(unittest.TestCase):
+    def test_background_refresh_skips_expensive_history_payloads(self):
+        source = (PROJECT_ROOT / "webapp/frontend/src/App.tsx").read_text()
+
+        self.assertIn(
+            "const shouldLoadBetLog = showFullScreen || ['bankroll', 'bet-tracking'].includes(activePageForLoad)",
+            source,
+        )
+        self.assertIn(
+            "['performance', 'bet-tracking', 'bankroll', 'settings'].includes(guard.activePage)",
+            source,
+        )
+
     def test_bet_detail_model_tile_uses_blended_probability_snapshot(self):
         source = (PROJECT_ROOT / "webapp/frontend/src/components/BetDetailDrawer.tsx").read_text()
 
