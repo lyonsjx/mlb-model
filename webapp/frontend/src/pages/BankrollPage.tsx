@@ -280,7 +280,7 @@ function BankrollCurveChart({ rows, startingBankroll }: { rows: BankrollPoint[];
   return (
     <div className="bankroll-chart-shell is-large" onMouseLeave={() => setActivePoint(null)}>
       <svg className="bankroll-curve-svg" role="img" viewBox={`0 0 ${width} ${height}`}>
-
+        <title>Bankroll balance over time</title>
         <defs>
           <linearGradient id="bankrollCurveArea" x1="0" x2="0" y1="0" y2="1">
             <stop offset="0%" stopColor="#175cd3" stopOpacity="0.11" />

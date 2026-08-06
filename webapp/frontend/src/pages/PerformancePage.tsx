@@ -153,6 +153,7 @@ function PerformanceProfitChart({ rows, bets }: { rows: PerformanceGroupRow[]; b
   return (
     <div className="performance-curve-shell" onMouseLeave={() => setActivePoint(null)} onPointerDown={() => setActivePoint(null)}>
       <svg className="performance-curve-svg" role="img" viewBox={`0 0 ${width} ${height}`}>
+        <title>Cumulative settled profit and loss over time</title>
         {ticks.map((tick, index) => {
           const y = yFor(tick)
           return (

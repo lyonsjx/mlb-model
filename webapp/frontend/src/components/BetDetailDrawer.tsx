@@ -275,6 +275,7 @@ function SprayChart({
     <div className="spray-analysis-card" aria-label="Batted ball spray chart">
       <div className="spray-field-panel">
         <svg className="spray-chart" viewBox="0 0 250 250" role="img">
+          <title>Batted ball spray chart</title>
           <defs>
             <clipPath id={outfieldClipId}>
               <path d={field.outfieldOuter} />

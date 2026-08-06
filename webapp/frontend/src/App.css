@@ -2080,6 +2080,12 @@ code {
   pointer-events: all;
 }
 
+.performance-curve-hit-target:focus-visible + .performance-curve-dot {
+  fill: var(--accent);
+  stroke: #ffffff;
+  stroke-width: 3;
+}
+
 .performance-curve-tooltip {
   position: absolute;
   left: var(--tooltip-left);
@@ -6457,6 +6463,12 @@ code {
   cursor: pointer;
   fill: transparent;
   outline: none;
+}
+
+.overview-mini-chart-hit-target:focus-visible + .overview-mini-chart-dot {
+  fill: var(--accent);
+  stroke: #ffffff;
+  stroke-width: 3;
 }
 
 .overview-mini-chart-dot {
