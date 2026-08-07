@@ -8112,7 +8112,7 @@ input[type='range']::-moz-range-thumb {
   }
 
   .app-layout:has(.bet-tracking-page.has-expanded-mobile-slip) .mobile-nav-overflow {
-    bottom: calc(100% + 230px);
+    bottom: calc(100% + min(44dvh, 360px) + 24px);
     max-height: min(32dvh, 210px);
   }
 
@@ -8772,6 +8772,14 @@ input[type='range']::-moz-range-thumb {
     right: 10px;
     bottom: calc(154px + env(safe-area-inset-bottom));
     width: auto;
+  }
+
+  .app-layout:has(.bet-tracking-page.has-mobile-slip) .toast-stack {
+    bottom: calc(232px + env(safe-area-inset-bottom));
+  }
+
+  .app-layout:has(.bet-tracking-page.has-expanded-mobile-slip) .toast-stack {
+    bottom: calc(110px + min(44dvh, 360px) + env(safe-area-inset-bottom));
   }
 
   .drawer-backdrop {
