@@ -165,6 +165,61 @@ class ProjectSmokeTest(unittest.TestCase):
 
         self.assertEqual(df["value"].tolist(), ["artifact"])
 
+    def test_scheduler_flags_can_be_enabled_without_railway_environment(self):
+        tracked_names = [
+            "RAILWAY_ENVIRONMENT",
+            "RAILWAY_PROJECT_ID",
+            "ENABLE_APP_SCHEDULERS",
+            "ENABLE_LINEUP_SCHEDULER",
+            "ENABLE_RESULTS_CATCHUP_SCHEDULER",
+            "ENABLE_WEEKLY_MODEL_RETRAIN_SCHEDULER",
+        ]
+        original_env = {name: os.environ.get(name) for name in tracked_names}
+
+        try:
+            for name in tracked_names:
+                os.environ.pop(name, None)
+
+            self.assertFalse(api.lineup_scheduler_should_run())
+            self.assertFalse(api.results_catchup_should_run())
+            self.assertFalse(api.weekly_model_retrain_should_run())
+
+            os.environ["ENABLE_LINEUP_SCHEDULER"] = "true"
+            os.environ["ENABLE_RESULTS_CATCHUP_SCHEDULER"] = "true"
+            os.environ["ENABLE_WEEKLY_MODEL_RETRAIN_SCHEDULER"] = "true"
+
+            self.assertTrue(api.lineup_scheduler_should_run())
+            self.assertTrue(api.results_catchup_should_run())
+            self.assertTrue(api.weekly_model_retrain_should_run())
+        finally:
+            for name, value in original_env.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+    def test_self_hosted_mode_requires_durable_artifact_storage_by_default(self):
+        tracked_names = ["RAILWAY_ENVIRONMENT", "SELF_HOSTED", "REQUIRE_DURABLE_ARTIFACT_STORAGE"]
+        original_env = {name: os.environ.get(name) for name in tracked_names}
+
+        try:
+            for name in tracked_names:
+                os.environ.pop(name, None)
+
+            self.assertFalse(api.durable_artifact_storage_required())
+
+            os.environ["SELF_HOSTED"] = "true"
+            self.assertTrue(api.durable_artifact_storage_required())
+
+            os.environ["REQUIRE_DURABLE_ARTIFACT_STORAGE"] = "false"
+            self.assertFalse(api.durable_artifact_storage_required())
+        finally:
+            for name, value in original_env.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
     def test_automation_health_uses_edge_board_freshness_for_pick_refresh_warning(self):
         original_read_csv = api.read_csv
         original_get_file_status = api.get_file_status

@@ -1,0 +1,64 @@
+name: mlb-model
+
+services:
+  postgres:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-mlb_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.selfhost}
+      POSTGRES_DB: ${POSTGRES_DB:-mlb_model}
+      TZ: ${TZ:-America/Toronto}
+    volumes:
+      - ${MLB_APP_STORAGE:-./selfhost/runtime}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        GIT_COMMIT_SHA: ${GIT_COMMIT_SHA:-selfhost}
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env.selfhost
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${APP_HOST_PORT:-8081}:8000"
+    volumes:
+      - ${MLB_APP_STORAGE:-./selfhost/runtime}/data:/app/data
+      - ${MLB_APP_STORAGE:-./selfhost/runtime}/reports:/app/reports
+      - ${MLB_APP_STORAGE:-./selfhost/runtime}/logs:/app/logs
+      - ${MLB_APP_STORAGE:-./selfhost/runtime}/models:/app/models
+      - ${MLB_APP_STORAGE:-./selfhost/runtime}/config:/app/config
+      - ${MLB_APP_STORAGE:-./selfhost/runtime}/backups:/app/backups
+    command: >
+      sh -c "exec uvicorn webapp.backend.main:app --host 0.0.0.0 --port $${PORT:-8000}"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/api/health' % os.getenv('PORT', '8000'), timeout=5).read()\"",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

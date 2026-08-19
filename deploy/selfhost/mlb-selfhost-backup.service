@@ -1,0 +1,15 @@
+[Unit]
+Description=MLB model self-host backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/apps/mlb/app
+Environment=APP_ROOT=/srv/apps/mlb
+Environment=REPO_ROOT=/srv/apps/mlb/app
+Environment=ENV_FILE=/srv/apps/mlb/app/.env.selfhost
+Environment=COMPOSE_FILE=/srv/apps/mlb/app/docker-compose.yml
+Environment=MLB_APP_STORAGE=/srv/apps/mlb/runtime
+Environment=MLB_BACKUP_ROOT=/srv/apps/backups/mlb
+ExecStart=/srv/apps/mlb/app/scripts/selfhost_backup.sh

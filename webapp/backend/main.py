@@ -1807,6 +1807,11 @@ def env_flag_enabled(name: str, default: bool = False) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def app_schedulers_enabled_by_default() -> bool:
+    railway_runtime = bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
+    return env_flag_enabled("ENABLE_APP_SCHEDULERS", railway_runtime)
+
+
 def get_lineup_scheduler_interval_seconds() -> int:
     configured_value = os.getenv("LINEUP_CHECK_INTERVAL_SECONDS", "900")
 
@@ -1819,7 +1824,7 @@ def get_lineup_scheduler_interval_seconds() -> int:
 
 
 def lineup_scheduler_should_run() -> bool:
-    default_enabled = bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
+    default_enabled = app_schedulers_enabled_by_default()
     return env_flag_enabled("ENABLE_LINEUP_SCHEDULER", default_enabled)
 
 
@@ -1922,7 +1927,7 @@ def get_results_catchup_interval_seconds() -> int:
 
 
 def results_catchup_should_run() -> bool:
-    default_enabled = bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
+    default_enabled = app_schedulers_enabled_by_default()
     return env_flag_enabled("ENABLE_RESULTS_CATCHUP_SCHEDULER", default_enabled)
 
 
@@ -2012,7 +2017,7 @@ def get_weekly_model_retrain_interval_seconds() -> int:
 
 
 def weekly_model_retrain_should_run() -> bool:
-    default_enabled = bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
+    default_enabled = app_schedulers_enabled_by_default()
     return env_flag_enabled("ENABLE_WEEKLY_MODEL_RETRAIN_SCHEDULER", default_enabled)
 
 
@@ -2290,8 +2295,17 @@ def build_lineup_watch_rows(coverage_df: pd.DataFrame) -> list[dict[str, Any]]:
 
 
 def deployment_metadata() -> dict[str, Any]:
+    environment_name = os.getenv("APP_ENV")
+    if not environment_name:
+        if env_flag_enabled("SELF_HOSTED"):
+            environment_name = "self-hosted"
+        elif os.getenv("RAILWAY_ENVIRONMENT"):
+            environment_name = "railway"
+        else:
+            environment_name = "local"
+
     return {
-        "environment": "railway" if os.getenv("RAILWAY_ENVIRONMENT") else "local",
+        "environment": environment_name,
         "project_id": os.getenv("RAILWAY_PROJECT_ID"),
         "service_id": os.getenv("RAILWAY_SERVICE_ID"),
         "service_name": os.getenv("RAILWAY_SERVICE_NAME"),
@@ -2308,7 +2322,8 @@ def deployment_metadata() -> dict[str, Any]:
 
 
 def durable_artifact_storage_required() -> bool:
-    return bool(os.getenv("RAILWAY_ENVIRONMENT"))
+    default_required = bool(os.getenv("RAILWAY_ENVIRONMENT") or env_flag_enabled("SELF_HOSTED"))
+    return env_flag_enabled("REQUIRE_DURABLE_ARTIFACT_STORAGE", default_required)
 
 
 def upsert_artifact_text_safely(
