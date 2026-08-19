@@ -4,7 +4,7 @@ This guide migrates the current Railway deployment to the Linux server that alre
 
 ## Architecture
 
-- `postgres`: local PostgreSQL 16 container with no published host port.
+- `postgres`: local PostgreSQL 18 container with no published host port. Match or exceed the Railway Postgres major version before restoring a Railway dump.
 - `app`: one FastAPI/Uvicorn container that also serves the built React dashboard from `webapp/frontend/dist`.
 - External access: Tailscale Serve on the Linux host proxies HTTPS to the chosen MLB loopback port, for example `127.0.0.1:8081`.
 - No router port forwarding, public IP, public DNS, public database listener, Caddy, or Nginx required.

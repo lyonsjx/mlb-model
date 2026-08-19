@@ -2,7 +2,7 @@ name: mlb-model
 
 services:
   postgres:
-    image: postgres:16-bookworm
+    image: postgres:18-bookworm
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-mlb_app}
