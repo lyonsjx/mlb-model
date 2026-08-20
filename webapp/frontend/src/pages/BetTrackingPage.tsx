@@ -318,6 +318,16 @@ function normalizeBetLogRowsForSave(rows: BetLogRow[]) {
   }))
 }
 
+type BetLogMutationPayload = {
+  summary?: BetSummary
+  rows?: BetLogRow[]
+}
+
+type DashboardRefreshOptions = {
+  showFullScreen?: boolean
+  preservePicksOnEmpty?: boolean
+}
+
 export default function BetTrackingPage({
   picks,
   playerOptions,
@@ -326,6 +336,7 @@ export default function BetTrackingPage({
   leagueBenchmarks,
   recommendationRules,
   onRefresh,
+  onBetLogSaved,
 }: {
   picks: PickRow[]
   playerOptions: PlayerOption[]
@@ -333,7 +344,8 @@ export default function BetTrackingPage({
   betSummary: BetSummary
   leagueBenchmarks?: LeagueBenchmarksPayload | null
   recommendationRules?: RecommendationRulesPayload | null
-  onRefresh: () => Promise<void>
+  onRefresh: (options?: DashboardRefreshOptions) => Promise<void>
+  onBetLogSaved?: (payload: BetLogMutationPayload) => void
 }) {
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
   const [betDate, setBetDate] = useState(getLocalDateString())
@@ -823,6 +835,8 @@ export default function BetTrackingPage({
         throw new Error(await responseErrorMessage(response, 'Manual add failed'))
       }
 
+      const payload = (await response.json()) as BetLogMutationPayload
+      onBetLogSaved?.(payload)
       showFeedback(`Added manual bet for ${row.batter_name}.`, 'success')
       setManualBet((currentBet) => ({
         ...currentBet,
@@ -835,7 +849,7 @@ export default function BetTrackingPage({
       setManualPlayerSearch('')
       setManualOddsInput('+100')
       setIsManualBetOpen(false)
-      await onRefresh()
+      void onRefresh({ showFullScreen: false, preservePicksOnEmpty: true })
     } catch (error) {
       showFeedback(error instanceof Error ? error.message : 'Unknown manual add error', 'danger')
     } finally {
@@ -932,7 +946,10 @@ export default function BetTrackingPage({
         throw new Error(await responseErrorMessage(response, 'Add bets failed'))
       }
 
-      const payload = await response.json()
+      const payload = (await response.json()) as BetLogMutationPayload & {
+        skipped_duplicate_rows?: number
+      }
+      onBetLogSaved?.(payload)
       const skippedCount = Number(payload.skipped_duplicate_rows ?? 0)
       setSelectedKeys([])
       setNotes('')
@@ -942,7 +959,7 @@ export default function BetTrackingPage({
           : `Added ${rowsToAdd.length} open bets.`,
         'success',
       )
-      await onRefresh()
+      void onRefresh({ showFullScreen: false, preservePicksOnEmpty: true })
     } catch (error) {
       showFeedback(error instanceof Error ? error.message : 'Unknown add-bets error', 'danger')
     } finally {
@@ -964,7 +981,8 @@ export default function BetTrackingPage({
         throw new Error(await responseErrorMessage(response, 'Settlement failed'))
       }
 
-      const payload = await response.json()
+      const payload = (await response.json()) as BetLogMutationPayload
+      onBetLogSaved?.(payload)
       const summary = payload.summary
       showFeedback(
         summary
@@ -972,7 +990,7 @@ export default function BetTrackingPage({
           : 'Settlement complete.',
         'success',
       )
-      await onRefresh()
+      void onRefresh({ showFullScreen: false, preservePicksOnEmpty: true })
     } catch (error) {
       showFeedback(error instanceof Error ? error.message : 'Unknown settlement error', 'danger')
     } finally {
@@ -1097,9 +1115,11 @@ export default function BetTrackingPage({
         throw new Error(await responseErrorMessage(response, 'Save bet log failed'))
       }
 
+      const payload = (await response.json()) as BetLogMutationPayload
+      onBetLogSaved?.(payload)
       showFeedback('Bet log changes saved.', 'success')
       setIsEditMode(false)
-      await onRefresh()
+      void onRefresh({ showFullScreen: false, preservePicksOnEmpty: true })
     } catch (error) {
       showFeedback(error instanceof Error ? error.message : 'Unknown bet-log save error', 'danger')
     } finally {
@@ -1140,10 +1160,12 @@ export default function BetTrackingPage({
         throw new Error(await responseErrorMessage(response, 'Delete bets failed'))
       }
 
+      const payload = (await response.json()) as BetLogMutationPayload
+      onBetLogSaved?.(payload)
       showFeedback(`Deleted ${deleteIndexes.length} bet(s).`, 'success')
       setPendingDeleteConfirmCount(null)
       setIsEditMode(false)
-      await onRefresh()
+      void onRefresh({ showFullScreen: false, preservePicksOnEmpty: true })
     } catch (error) {
       showFeedback(error instanceof Error ? error.message : 'Unknown delete-bets error', 'danger')
     } finally {

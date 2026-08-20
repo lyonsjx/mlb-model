@@ -15,7 +15,11 @@ export function isAbortLikeError(error: unknown) {
 export function apiFetch(path: string, init: ApiFetchInit = {}) {
   const { timeoutMs = DEFAULT_API_TIMEOUT_MS, ...fetchInit } = init
   const controller = new AbortController()
-  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs)
+  let didTimeout = false
+  const timeoutId = window.setTimeout(() => {
+    didTimeout = true
+    controller.abort()
+  }, timeoutMs)
   const abortFromCaller = () => controller.abort()
 
   if (fetchInit.signal) {
@@ -30,6 +34,11 @@ export function apiFetch(path: string, init: ApiFetchInit = {}) {
     ...fetchInit,
     credentials: 'include',
     signal: controller.signal,
+  }).catch((error) => {
+    if (didTimeout && isAbortLikeError(error)) {
+      throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`)
+    }
+    throw error
   }).finally(() => {
     window.clearTimeout(timeoutId)
     fetchInit.signal?.removeEventListener('abort', abortFromCaller)

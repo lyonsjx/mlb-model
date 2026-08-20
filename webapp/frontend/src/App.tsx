@@ -15,6 +15,7 @@ import type {
   AuthStatus,
   AlertsPayload,
   AutomationStatusPayload,
+  BetSummary,
   BetLogRow,
   DeploymentPayload,
   FileStatusPayload,
@@ -91,7 +92,13 @@ function summarizeLoadFailures(errors: string[]) {
 }
 
 type BetLogPayload = {
+  summary?: BetSummary
   rows?: BetLogRow[]
+}
+
+type DashboardRefreshOptions = {
+  showFullScreen?: boolean
+  preservePicksOnEmpty?: boolean
 }
 
 type PipelineJobsPayload = {
@@ -307,6 +314,21 @@ function App() {
   const performanceLoadInFlightRef = useRef(false)
   const playerOptionsLoadInFlightRef = useRef(false)
 
+  function applyBetLogPayload(payload: BetLogPayload) {
+    if (payload.rows) {
+      setBetRows(payload.rows)
+    }
+
+    if (payload.summary) {
+      setOverview((currentOverview) => (
+        currentOverview ? { ...currentOverview, bet_summary: payload.summary as BetSummary } : currentOverview
+      ))
+      setPerformance((currentPerformance) => (
+        currentPerformance ? { ...currentPerformance, summary: payload.summary as BetSummary } : currentPerformance
+      ))
+    }
+  }
+
   async function loadAuthStatus() {
     const response = await apiFetch('/api/auth/status')
     if (!response.ok) {
@@ -341,6 +363,11 @@ function App() {
         setPickRadarRows(payload.radar_rows ?? [])
       }
     } catch (loadError) {
+      if (isAbortLikeError(loadError)) {
+        console.debug('Recommended picks refresh was interrupted.')
+        return
+      }
+
       const message = loadError instanceof Error ? loadError.message : 'Unknown recommended picks error'
       console.error(message)
       setPickBoardExplainer({
@@ -370,7 +397,7 @@ function App() {
       const result = await loadJson<PerformancePayload>('/api/performance', 'Performance')
       if (result.data) {
         setPerformance(result.data)
-      } else if (showToast && result.error) {
+      } else if (showToast && result.error && !result.transient) {
         setRefreshError(result.error)
       }
     } finally {
@@ -386,7 +413,7 @@ function App() {
       const result = await loadJson<PlayerOptionsPayload>('/api/player-options', 'Player options')
       if (result.data) {
         setPlayerOptions(result.data.rows ?? [])
-      } else if (showToast && result.error) {
+      } else if (showToast && result.error && !result.transient) {
         setRefreshError(result.error)
       }
     } finally {
@@ -394,7 +421,7 @@ function App() {
     }
   }
 
-  async function loadDashboard(options: { showFullScreen?: boolean; preservePicksOnEmpty?: boolean } = {}) {
+  async function loadDashboard(options: DashboardRefreshOptions = {}) {
     if (dashboardLoadInFlightRef.current) return
     dashboardLoadInFlightRef.current = true
 
@@ -507,29 +534,29 @@ function App() {
         ])
       }
 
-      const panelFailure = <T,>(result: LoadResult<T>, hasCurrentData: boolean) => (
-        result.error && (!result.transient || !hasCurrentData) ? result.error : null
+      const panelFailure = <T,>(result: LoadResult<T>) => (
+        result.error && !result.transient ? result.error : null
       )
       const loadFailures = [
-        panelFailure(statusResult, Boolean(pipelineStatus)),
-        shouldLoadBetLog ? panelFailure(betLogResult, betRows.length > 0) : null,
-        panelFailure(lineupCoverageResult, Boolean(lineupCoverage?.rows?.length)),
-        panelFailure(lineupWatchResult, Boolean(lineupWatch?.rows?.length)),
-        panelFailure(alertsResult, Boolean(alertsPayload)),
-        panelFailure(automationStatusResult, Boolean(automationStatus)),
-        panelFailure(deploymentResult, Boolean(deployment)),
-        panelFailure(pipelineJobsResult, pipelineJobs.length > 0),
-        panelFailure(fileStatusResult, Boolean(fileStatus)),
-        panelFailure(preferencesResult, Boolean(preferences)),
-        shouldLoadPerformance ? panelFailure(performanceResult, Boolean(performance)) : null,
-        shouldLoadPlayerOptions ? panelFailure(playerOptionsResult, playerOptions.length > 0) : null,
+        panelFailure(statusResult),
+        shouldLoadBetLog ? panelFailure(betLogResult) : null,
+        panelFailure(lineupCoverageResult),
+        panelFailure(lineupWatchResult),
+        panelFailure(alertsResult),
+        panelFailure(automationStatusResult),
+        panelFailure(deploymentResult),
+        panelFailure(pipelineJobsResult),
+        panelFailure(fileStatusResult),
+        panelFailure(preferencesResult),
+        shouldLoadPerformance ? panelFailure(performanceResult) : null,
+        shouldLoadPlayerOptions ? panelFailure(playerOptionsResult) : null,
       ].filter((failure): failure is string => Boolean(failure))
 
       if (overviewResult.data) {
         setOverview(overviewResult.data)
       } else if (!hasExistingOverview) {
         throw new Error(overviewResult.error ?? 'Overview API failed')
-      } else if (overviewResult.error && (!overviewResult.transient || !hasExistingOverview)) {
+      } else if (overviewResult.error && !overviewResult.transient) {
         loadFailures.unshift(overviewResult.error)
       }
 
@@ -538,7 +565,7 @@ function App() {
       }
 
       if (betLogResult.data) {
-        setBetRows(betLogResult.data.rows ?? [])
+        applyBetLogPayload(betLogResult.data)
       }
 
       if (lineupCoverageResult.data) {
@@ -576,6 +603,8 @@ function App() {
       const message = loadError instanceof Error ? loadError.message : 'Unknown error'
       if (showFullScreen && !shellHasLoaded) {
         setError(message)
+      } else if (isAbortLikeError(loadError)) {
+        console.debug('Background dashboard refresh was interrupted.')
       } else {
         console.error(message)
         setRefreshError(message)
@@ -864,6 +893,7 @@ function App() {
               leagueBenchmarks={leagueBenchmarks}
               recommendationRules={preferences?.recommendation_rules}
               onRefresh={loadDashboard}
+              onBetLogSaved={applyBetLogPayload}
             />
           ) : null}
 
