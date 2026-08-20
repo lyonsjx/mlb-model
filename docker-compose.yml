@@ -10,7 +10,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-mlb_model}
       TZ: ${TZ:-America/Toronto}
     volumes:
-      - ${MLB_APP_STORAGE:-./selfhost/runtime}/postgres:/var/lib/postgresql/data
+      - ${MLB_APP_STORAGE:-./selfhost/runtime}/postgres:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 10s
