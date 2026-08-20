@@ -13,13 +13,15 @@ FROM python:3.12-slim AS app
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+ENV PIP_DEFAULT_TIMEOUT=120
+ENV PIP_RETRIES=8
 ARG GIT_COMMIT_SHA=unknown
 ENV GIT_COMMIT_SHA=$GIT_COMMIT_SHA
 
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --retries 8 --timeout 120 -r requirements.txt
 
 COPY . .
 COPY --from=frontend-builder /app/webapp/frontend/dist ./webapp/frontend/dist
