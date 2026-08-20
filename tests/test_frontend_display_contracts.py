@@ -55,6 +55,23 @@ class FrontendDisplayContractsTest(unittest.TestCase):
         self.assertNotIn('"by_team_game"', function_source)
         self.assertNotIn('"by_strategy_team"', function_source)
 
+    def test_weekly_retrain_scheduler_does_not_shadow_utc_timezone(self):
+        source = (PROJECT_ROOT / "webapp/backend/main.py").read_text()
+        match = re.search(
+            r"def weekly_model_retrain_scheduler_loop\(interval_seconds: int, initial_delay_seconds: int\) -> None:(.*?)\n\ndef ",
+            source,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        function_source = match.group(1)
+
+        self.assertIn("local_timezone = get_weekly_model_retrain_timezone()", function_source)
+        self.assertNotRegex(
+            function_source,
+            re.compile(r"^\s+timezone = get_weekly_model_retrain_timezone\(\)", re.MULTILINE),
+        )
+        self.assertIn("datetime.now(timezone.utc)", function_source)
+
 
 if __name__ == "__main__":
     unittest.main()

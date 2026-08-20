@@ -2121,8 +2121,8 @@ def weekly_model_retrain_scheduler_loop(interval_seconds: int, initial_delay_sec
     while True:
         try:
             scheduled_hour, scheduled_minute, configured_timezone = get_weekly_model_retrain_schedule()
-            timezone = get_weekly_model_retrain_timezone()
-            now_local = datetime.now(timezone)
+            local_timezone = get_weekly_model_retrain_timezone()
+            now_local = datetime.now(local_timezone)
             week_key = model_retrain_week_key(now_local)
             state = get_weekly_model_retrain_scheduler_state()
             last_run_week = state.get("model_retrain_last_run_week")
