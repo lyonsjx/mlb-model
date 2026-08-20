@@ -286,7 +286,14 @@ def check_api(env: dict[str, str], quick: bool, max_api_seconds: float) -> list[
         status_code, payload, error, elapsed = fetch_json(f"{base_url}{path}", headers, timeout=max_api_seconds)
         if status_code == 200 and payload is not None:
             status = "PASS" if elapsed <= max_api_seconds else "WARN"
-            checks.append(Check(status, f"api {name}", f"{elapsed:.2f}s"))
+            detail = f"{elapsed:.2f}s"
+            if name == "health":
+                deployment = payload.get("deployment", {})
+                git_sha = deployment.get("git_commit_sha") if isinstance(deployment, dict) else None
+                if not git_sha or git_sha == "selfhost":
+                    status = "WARN"
+                    detail = f"{detail}, git_commit_sha={git_sha or 'missing'}"
+            checks.append(Check(status, f"api {name}", detail))
         else:
             checks.append(Check("FAIL", f"api {name}", f"HTTP {status_code or 'n/a'} {error}".strip()))
 

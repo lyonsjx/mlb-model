@@ -50,7 +50,9 @@ git fetch origin "${BRANCH}"
 git checkout "${BRANCH}"
 git pull --ff-only origin "${BRANCH}"
 new_sha="$(git rev-parse --short HEAD)"
+export GIT_COMMIT_SHA="$(git rev-parse HEAD)"
 echo "Deploying commit: ${new_sha}"
+echo "Build metadata SHA: ${GIT_COMMIT_SHA}"
 
 echo "Rendering docker compose config"
 compose config >/tmp/mlb-compose-config.txt
