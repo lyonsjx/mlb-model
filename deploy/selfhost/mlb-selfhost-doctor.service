@@ -1,0 +1,13 @@
+[Unit]
+Description=MLB model self-host doctor
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/apps/mlb/app
+Environment=REPO_ROOT=/srv/apps/mlb/app
+Environment=ENV_FILE=/srv/apps/mlb/app/.env.selfhost
+Environment=COMPOSE_FILE=/srv/apps/mlb/app/docker-compose.yml
+Environment=SELFHOST_DOCTOR_MAX_API_SECONDS=15
+ExecStart=/usr/bin/python3 /srv/apps/mlb/app/scripts/selfhost_doctor.py --quick

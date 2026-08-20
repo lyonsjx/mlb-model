@@ -183,6 +183,26 @@ Run app migrations against the restored DB:
 docker compose --env-file .env.selfhost run --rm app python scripts/migrate_database.py
 ```
 
+## Self-Host Doctor
+
+The doctor script checks the pieces that matter after cutover: env flags, Docker health, disk space, backup recency, and core API endpoints.
+
+Quick check:
+
+```bash
+cd /srv/apps/mlb/app
+python3 scripts/selfhost_doctor.py --quick
+```
+
+Full check, including the heavier performance endpoint:
+
+```bash
+cd /srv/apps/mlb/app
+python3 scripts/selfhost_doctor.py
+```
+
+The script exits non-zero only on failures. Warnings are meant for things that deserve attention but may be acceptable during a shadow run, such as disabled scheduler flags before final cutover.
+
 ## Data Verification
 
 Verify important app tables locally:
@@ -330,6 +350,15 @@ cd /srv/apps/mlb/app
 ./scripts/selfhost_backup.sh
 ```
 
+Non-destructive restore drill against the newest backup:
+
+```bash
+cd /srv/apps/mlb/app
+./scripts/selfhost_restore_check.sh
+```
+
+That command restores the dump into a temporary database, checks core table counts, then drops the temporary database. It does not modify the production database.
+
 Install the systemd timer:
 
 ```bash
@@ -341,6 +370,22 @@ systemctl list-timers mlb-selfhost-backup.timer
 ```
 
 Backups land under `/srv/apps/backups/mlb/YYYYMMDDTHHMMSSZ/`.
+
+Optional health timer:
+
+```bash
+sudo cp deploy/selfhost/mlb-selfhost-doctor.service /etc/systemd/system/
+sudo cp deploy/selfhost/mlb-selfhost-doctor.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now mlb-selfhost-doctor.timer
+systemctl list-timers mlb-selfhost-doctor.timer
+```
+
+The health timer writes to systemd logs. Check it with:
+
+```bash
+journalctl -u mlb-selfhost-doctor.service -n 120 --no-pager
+```
 
 ## Restore From a Self-Hosted Backup
 
@@ -459,3 +504,18 @@ docker compose --env-file .env.selfhost exec app python scripts/run_weekly_model
 # Sync latest reports into Postgres artifacts
 docker compose --env-file .env.selfhost exec app python scripts/sync_dashboard_artifacts.py --include-user-state
 ```
+
+## Repeatable Self-Host Deploys
+
+After pushing to `codex/self-host-mlb`, deploy from the Linux host with:
+
+```bash
+cd /srv/apps/mlb/app
+./scripts/selfhost_deploy.sh
+```
+
+The deploy helper refuses a dirty worktree, fast-forwards the branch, rebuilds the app container, waits for `/api/health`, and runs the quick self-host doctor. It only operates inside `/srv/apps/mlb/app` and does not touch the Fitness app.
+
+## Railway Retirement Readiness
+
+Use [docs/selfhost_retirement_checklist.md](docs/selfhost_retirement_checklist.md) before shutting Railway down. The short version: pass the doctor, prove a backup restore, shadow one full slate on the Linux host, then pause Railway schedulers before deleting anything.

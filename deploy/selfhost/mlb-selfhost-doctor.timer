@@ -1,0 +1,11 @@
+[Unit]
+Description=Run MLB model self-host doctor regularly
+
+[Timer]
+OnBootSec=5m
+OnUnitActiveSec=30m
+Persistent=true
+RandomizedDelaySec=3m
+
+[Install]
+WantedBy=timers.target
