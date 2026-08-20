@@ -21,7 +21,9 @@ ENV GIT_COMMIT_SHA=$GIT_COMMIT_SHA
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir --retries 8 --timeout 120 -r requirements.txt
+RUN grep -v '^pybaseball==' requirements.txt > /tmp/requirements-without-pybaseball.txt \
+  && pip install --no-cache-dir --retries 8 --timeout 120 -r /tmp/requirements-without-pybaseball.txt \
+  && pip install --no-cache-dir --retries 8 --timeout 120 --no-deps pybaseball==2.2.7
 
 COPY . .
 COPY --from=frontend-builder /app/webapp/frontend/dist ./webapp/frontend/dist
