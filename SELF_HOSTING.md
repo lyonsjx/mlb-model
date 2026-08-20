@@ -39,7 +39,7 @@ This guide migrates the current Railway deployment to the Linux server that alre
 
 The Compose file bind-mounts:
 
-- `postgres/`: PostgreSQL data parent directory. PostgreSQL 18 stores cluster files in a major-versioned subdirectory inside this mount.
+- PostgreSQL is persisted in the Compose-managed `postgres_data` Docker volume for the `mlb-model` project. This keeps the Postgres 18 layout isolated from host bind-mount edge cases.
 - `data/`: odds CSVs, bet logs, user bet state, SGO/lineup state inputs.
 - `reports/`: generated prediction, recommendation, evaluation, calibration, and audit artifacts.
 - `logs/`: scheduler state, run ledgers, command logs.
