@@ -39,6 +39,22 @@ class FrontendDisplayContractsTest(unittest.TestCase):
         )
         self.assertNotIn("value={formatPercent(modelProbability)}", source)
 
+    def test_performance_endpoint_skips_bet_log_enrichment_on_read(self):
+        source = (PROJECT_ROOT / "webapp/backend/main.py").read_text()
+        match = re.search(
+            r"def build_performance_payload\(username: str\) -> dict\[str, Any\]:(.*?)\n\ndef ",
+            source,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        function_source = match.group(1)
+
+        self.assertIn("normalize_bet_log_df(read_bet_log(username))", function_source)
+        self.assertNotIn("enrich_bet_log_model_context", function_source)
+        self.assertNotIn('"by_game"', function_source)
+        self.assertNotIn('"by_team_game"', function_source)
+        self.assertNotIn('"by_strategy_team"', function_source)
+
 
 if __name__ == "__main__":
     unittest.main()

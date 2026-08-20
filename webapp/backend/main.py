@@ -2804,24 +2804,41 @@ def build_bet_clv_rows(bet_log_df: pd.DataFrame, edge_df: pd.DataFrame) -> pd.Da
 
     bets_df = normalize_bet_log_df(bet_log_df).copy()
     edge_lookup = prepare_clv_edge_lookup(edge_df)
+    edge_by_key: dict[tuple[str, str, str, str, str, float], dict[str, Any]] = {}
+    if len(edge_lookup) > 0:
+        for _, edge_row in edge_lookup.iterrows():
+            line_value = pd.to_numeric(pd.Series([edge_row.get("_clv_line")]), errors="coerce").iloc[0]
+            if pd.isna(line_value):
+                continue
+            key = (
+                str(edge_row.get("_clv_date") or ""),
+                str(edge_row.get("_clv_player") or ""),
+                str(edge_row.get("_clv_team") or ""),
+                str(edge_row.get("_clv_book") or ""),
+                str(edge_row.get("_clv_market") or ""),
+                round(float(line_value), 3),
+            )
+            edge_by_key.setdefault(key, edge_row.to_dict())
+
     rows = []
 
     for index, bet in bets_df.iterrows():
         opening_implied = american_odds_to_implied_probability_pct(bet.get("american_odds"))
         match_date = clv_match_date(bet)
         match_line = pd.to_numeric(pd.Series([bet.get("line")]), errors="coerce").iloc[0]
-        match_df = pd.DataFrame()
-        if len(edge_lookup) > 0 and not pd.isna(match_line):
-            match_df = edge_lookup[
-                (edge_lookup["_clv_date"] == match_date)
-                & (edge_lookup["_clv_player"] == clv_player_key(bet))
-                & (edge_lookup["_clv_team"] == str(bet.get("team") or "").strip().upper())
-                & (edge_lookup["_clv_book"] == str(bet.get("sportsbook") or "").strip().lower())
-                & (edge_lookup["_clv_market"] == normalize_market_value(bet.get("market")))
-                & (edge_lookup["_clv_line"] == round(float(match_line), 3))
-            ].copy()
-
-        latest_row = match_df.iloc[0].to_dict() if len(match_df) else {}
+        latest_row: dict[str, Any] = {}
+        if not pd.isna(match_line):
+            latest_row = edge_by_key.get(
+                (
+                    match_date,
+                    clv_player_key(bet),
+                    str(bet.get("team") or "").strip().upper(),
+                    str(bet.get("sportsbook") or "").strip().lower(),
+                    normalize_market_value(bet.get("market")),
+                    round(float(match_line), 3),
+                ),
+                {},
+            )
         latest_implied = clean_value(latest_row.get("sportsbook_implied_probability_pct"))
         clv_value = None
         if opening_implied is not None and latest_implied is not None:
@@ -2907,35 +2924,32 @@ def build_bet_detail_rows(
 
     working_bets = normalize_bet_log_df(bet_log_df)
     clv_lookup = clv_df.set_index("row_index") if clv_df is not None and len(clv_df) else pd.DataFrame()
+    evaluation_by_full_key: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    evaluation_by_base_key: dict[tuple[str, str, str], dict[str, Any]] = {}
     if len(evaluation_df) > 0:
         evaluation_lookup = evaluation_df.copy()
         for column in ["batter_id", "american_odds"]:
             if column in evaluation_lookup.columns:
                 evaluation_lookup[column] = evaluation_lookup[column].astype(str)
-    else:
-        evaluation_lookup = pd.DataFrame()
+        for _, eval_row in evaluation_lookup.iterrows():
+            batter_id = str(eval_row.get("batter_id") or "")
+            team = str(eval_row.get("team") or "")
+            game_date = str(eval_row.get("game_date") or "")
+            sportsbook = str(eval_row.get("sportsbook") or "").lower()
+            eval_dict = eval_row.to_dict()
+            evaluation_by_base_key.setdefault((batter_id, team, game_date), eval_dict)
+            evaluation_by_full_key.setdefault((batter_id, team, game_date, sportsbook), eval_dict)
 
     rows = []
     for index, bet in working_bets.iterrows():
-        matched_eval = pd.DataFrame()
-        if len(evaluation_lookup) > 0:
-            matched_eval = evaluation_lookup[
-                (evaluation_lookup.get("batter_id", pd.Series(dtype=str)).astype(str) == str(bet.get("batter_id")))
-                & (evaluation_lookup.get("team", pd.Series(dtype=str)).astype(str) == str(bet.get("team")))
-            ].copy()
-            if bet.get("game_date"):
-                matched_eval = matched_eval[
-                    matched_eval.get("game_date", pd.Series(dtype=str)).astype(str) == str(bet.get("game_date"))
-                ].copy()
-            if len(matched_eval) > 1 and bet.get("sportsbook"):
-                sportsbook_match_df = matched_eval[
-                    matched_eval.get("sportsbook", pd.Series(dtype=str)).astype(str).str.lower()
-                    == str(bet.get("sportsbook")).lower()
-                ].copy()
-                if len(sportsbook_match_df) > 0:
-                    matched_eval = sportsbook_match_df
-
-        eval_row = matched_eval.iloc[0].to_dict() if len(matched_eval) else {}
+        bet_batter_id = str(bet.get("batter_id") or "")
+        bet_team = str(bet.get("team") or "")
+        bet_game_date = str(bet.get("game_date") or "")
+        bet_sportsbook = str(bet.get("sportsbook") or "").lower()
+        eval_row = evaluation_by_full_key.get(
+            (bet_batter_id, bet_team, bet_game_date, bet_sportsbook),
+            evaluation_by_base_key.get((bet_batter_id, bet_team, bet_game_date), {}),
+        )
         clv_row = clv_lookup.loc[index].to_dict() if len(clv_lookup) and index in clv_lookup.index else {}
 
         def model_value(field: str):
@@ -2967,7 +2981,9 @@ def build_bet_detail_rows(
 
 
 def build_performance_payload(username: str) -> dict[str, Any]:
-    bet_log_df = enrich_bet_log_model_context(read_bet_log(username))
+    # Performance is a read-heavy page. Bet-log writers/settlement enrich rows
+    # before saving, so avoid re-scanning historical prediction files here.
+    bet_log_df = normalize_bet_log_df(read_bet_log(username))
     evaluation_df = read_csv(LATEST_FILES["evaluation_results_csv"])
     evaluation_history_df = read_csv(LATEST_FILES["evaluation_history_csv"])
     edge_df = read_csv(LATEST_FILES["edge_report_csv"])
@@ -2987,9 +3003,6 @@ def build_performance_payload(username: str) -> dict[str, Any]:
         "by_book": summarize_group_performance(bet_log_df, "sportsbook"),
         "by_team": summarize_group_performance(bet_log_df, "team"),
         "by_strategy": summarize_strategy_performance(bet_log_df),
-        "by_game": summarize_game_performance(bet_log_df),
-        "by_team_game": summarize_team_game_performance(bet_log_df),
-        "by_strategy_team": summarize_strategy_team_performance(bet_log_df),
         "clv_summary": summarize_clv_rows(clv_df),
         "clv_by_strategy": summarize_clv_group(clv_df, "strategy_mode"),
         "evaluation_history": dataframe_to_records(evaluation_history_df.tail(30)) if len(evaluation_history_df) else [],
