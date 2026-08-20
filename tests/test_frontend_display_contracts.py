@@ -7,7 +7,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 class FrontendDisplayContractsTest(unittest.TestCase):
-    def test_background_refresh_skips_expensive_history_payloads(self):
+    def test_bet_tracking_skips_expensive_history_payloads(self):
         source = (PROJECT_ROOT / "webapp/frontend/src/App.tsx").read_text()
 
         self.assertIn(
@@ -15,7 +15,11 @@ class FrontendDisplayContractsTest(unittest.TestCase):
             source,
         )
         self.assertIn(
-            "['performance', 'bet-tracking', 'bankroll', 'settings'].includes(guard.activePage)",
+            "const shouldLoadPerformance = ['performance', 'bankroll'].includes(activePageForLoad)",
+            source,
+        )
+        self.assertIn(
+            "if (['performance', 'bankroll'].includes(activePage))",
             source,
         )
 

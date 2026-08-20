@@ -8236,7 +8236,10 @@ def update_bankroll(settings: BankrollSettings, request: Request = None):
 
 @app.get("/api/bet-log")
 def bet_log(request: Request = None):
-    df = enrich_bet_log_model_context(read_bet_log(current_username(request)))
+    # Keep routine page loads cheap. Bet-log writes, settlement, and the
+    # backfill script enrich rows before persistence; doing historical context
+    # lookup on every GET is too expensive for self-hosted hardware.
+    df = normalize_bet_log_df(read_bet_log(current_username(request)))
     return {
         "summary": summarize_bet_log(df),
         "rows": dataframe_to_records(df),

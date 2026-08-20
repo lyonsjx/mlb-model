@@ -403,7 +403,7 @@ function App() {
     const preservePicksOnEmpty = options.preservePicksOnEmpty ?? false
     const activePageForLoad = refreshGuardRef.current.activePage
     const shouldLoadBetLog = showFullScreen || ['bankroll', 'bet-tracking'].includes(activePageForLoad)
-    const shouldLoadPerformance = ['performance', 'bankroll', 'bet-tracking'].includes(activePageForLoad)
+    const shouldLoadPerformance = ['performance', 'bankroll'].includes(activePageForLoad)
     const shouldLoadPlayerOptions = activePageForLoad === 'bet-tracking'
     let shellHasLoaded = hasExistingOverview
 
@@ -666,7 +666,7 @@ function App() {
     const authReady = !authStatus?.auth_required || authStatus.authenticated
     if (!authReady || !overview) return
 
-    if (['performance', 'bankroll', 'bet-tracking'].includes(activePage)) {
+    if (['performance', 'bankroll'].includes(activePage)) {
       void loadPerformancePayload()
     }
 
