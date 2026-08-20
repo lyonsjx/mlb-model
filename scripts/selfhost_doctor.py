@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -252,6 +253,46 @@ def check_disk(paths: list[Path]) -> list[Check]:
     return checks
 
 
+def check_outbound_dns(env_file: Path, compose_file: Path) -> list[Check]:
+    hosts = [
+        "github.com",
+        "statsapi.mlb.com",
+        "api.sportsgameodds.com",
+        "api.the-odds-api.com",
+    ]
+    checks: list[Check] = []
+
+    host_results: list[str] = []
+    host_failed = False
+    for host in hosts:
+        try:
+            host_results.append(f"{host}={socket.gethostbyname(host)}")
+        except OSError as error:
+            host_failed = True
+            host_results.append(f"{host}=ERROR:{error}")
+    checks.append(Check("FAIL" if host_failed else "PASS", "host outbound DNS", "; ".join(host_results)))
+
+    python_script = (
+        "import socket\n"
+        f"hosts = {hosts!r}\n"
+        "failed = False\n"
+        "for host in hosts:\n"
+        "    try:\n"
+        "        print(f'{host}={socket.gethostbyname(host)}')\n"
+        "    except OSError as exc:\n"
+        "        failed = True\n"
+        "        print(f'{host}=ERROR:{exc}')\n"
+        "raise SystemExit(1 if failed else 0)\n"
+    )
+    rc, stdout, stderr = run_command(
+        compose_command(env_file, compose_file, "exec", "-T", "app", "python", "-c", python_script),
+        timeout=20,
+    )
+    detail = "; ".join(line.strip() for line in stdout.splitlines() if line.strip()) or stderr or f"exit {rc}"
+    checks.append(Check("PASS" if rc == 0 else "FAIL", "app outbound DNS", detail))
+    return checks
+
+
 def check_backup(backup_root: Path, max_age_hours: float) -> list[Check]:
     dump = latest_backup_dump(backup_root)
     if dump is None:
@@ -351,6 +392,7 @@ def main() -> int:
     checks.extend(check_environment(args.repo_root, args.env_file, env))
     checks.extend(check_compose(args.env_file, args.compose_file))
     checks.extend(check_disk([storage, backup_root]))
+    checks.extend(check_outbound_dns(args.env_file, args.compose_file))
     checks.extend(check_backup(backup_root, args.backup_max_age_hours))
     checks.extend(check_api(env, quick=args.quick, max_api_seconds=args.max_api_seconds))
 
