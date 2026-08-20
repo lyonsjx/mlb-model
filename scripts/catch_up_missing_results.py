@@ -100,10 +100,6 @@ def catch_up_missing_results(game_date: str, only_if_missing_results: bool = Fal
     print(f"Existing raw_statcast rows: {existing_raw_rows}")
     print(f"Existing game_batter_results rows: {existing_result_rows}")
 
-    if only_if_missing_results and existing_result_rows > 0:
-        print("Completed batter results already exist. Catch-up is not needed.")
-        return 0
-
     if existing_result_rows == 0:
         run_step(
             f"Importing Statcast rows for {game_date}",
@@ -120,6 +116,8 @@ def catch_up_missing_results(game_date: str, only_if_missing_results: bool = Fal
             "Rebuilding derived result and feature tables",
             python_command(["scripts/rebuild_derived_tables.py"]),
         )
+    elif only_if_missing_results:
+        print("Completed batter results already exist. Skipping import/rebuild; settling bet logs.")
 
     refreshed_result_rows = dated_row_count("game_batter_results", game_date)
     print(f"Post-rebuild game_batter_results rows: {refreshed_result_rows}")
