@@ -76,6 +76,7 @@ for attempt in {1..40}; do
 done
 
 echo "Running quick self-host doctor"
-python3 scripts/selfhost_doctor.py --quick
+doctor_api_seconds="${SELFHOST_DEPLOY_DOCTOR_MAX_API_SECONDS:-35}"
+python3 scripts/selfhost_doctor.py --quick --max-api-seconds "${doctor_api_seconds}"
 
 echo "Self-host deploy complete: ${previous_sha} -> ${new_sha}"

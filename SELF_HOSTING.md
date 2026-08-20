@@ -514,7 +514,7 @@ cd /srv/apps/mlb/app
 ./scripts/selfhost_deploy.sh
 ```
 
-The deploy helper refuses a dirty worktree, fast-forwards the branch, stamps the Docker build with the current git SHA, rebuilds the app container, waits for `/api/health`, and runs the quick self-host doctor. It only operates inside `/srv/apps/mlb/app` and does not touch the Fitness app.
+The deploy helper refuses a dirty worktree, fast-forwards the branch, stamps the Docker build with the current git SHA, rebuilds the app container, waits for `/api/health`, and runs the quick self-host doctor with a longer first-request timeout for cold API caches. It only operates inside `/srv/apps/mlb/app` and does not touch the Fitness app.
 
 ## Railway Retirement Readiness
 
