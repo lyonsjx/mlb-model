@@ -75,6 +75,28 @@ for attempt in {1..40}; do
   sleep 3
 done
 
+app_container_id="$(compose ps -q app)"
+if [[ -n "${app_container_id}" ]]; then
+  echo "Waiting for Docker app health"
+  for attempt in {1..30}; do
+    app_health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "${app_container_id}")"
+    if [[ "${app_health}" == "healthy" || "${app_health}" == "running" ]]; then
+      echo "Docker app health is ${app_health}"
+      break
+    fi
+    if [[ "${app_health}" == "unhealthy" ]]; then
+      echo "Docker app health is unhealthy" >&2
+      compose logs --tail=120 app >&2 || true
+      exit 1
+    fi
+    if [[ "${attempt}" == "30" ]]; then
+      echo "Docker app health is still ${app_health}; continuing to doctor for API-level detail" >&2
+      break
+    fi
+    sleep 3
+  done
+fi
+
 echo "Running quick self-host doctor"
 doctor_api_seconds="${SELFHOST_DEPLOY_DOCTOR_MAX_API_SECONDS:-35}"
 python3 scripts/selfhost_doctor.py --quick --max-api-seconds "${doctor_api_seconds}"

@@ -222,6 +222,9 @@ def check_compose(env_file: Path, compose_file: Path) -> list[Check]:
         detail = f"state={state or 'unknown'}"
         if health:
             detail += f", health={health}"
+            if health.lower() == "starting" and ok:
+                checks.append(Check("WARN", f"{service} container", detail))
+                continue
             ok = ok and health.lower() in {"healthy", ""}
         checks.append(Check("PASS" if ok else "FAIL", f"{service} container", detail))
 
