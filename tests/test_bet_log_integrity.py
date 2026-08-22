@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 
@@ -188,6 +189,71 @@ class BetLogWriteEnrichmentRegressionTest(unittest.TestCase):
             source,
             "add_bets() must enrich bet rows before persisting",
         )
+
+    def test_add_bets_only_enriches_new_rows(self):
+        """
+        The interactive add path must not re-enrich the full historical log.
+        On self-hosted hardware, topping up hundreds of old rows can push the
+        mobile request past the client timeout even though the write succeeds.
+        """
+
+        def row(**overrides):
+            data = {
+                "bet_date": "2026-08-21",
+                "game_date": "2026-08-21",
+                "batter_id": "100",
+                "batter_name": "Existing Batter",
+                "team": "TOR",
+                "opponent": "NYY",
+                "sportsbook": "betmgm",
+                "market": "over_hits",
+                "line": 0.5,
+                "american_odds": -120,
+                "stake_units": 1,
+                "stake_dollars": 10,
+                "status": "Pending",
+                "result": "Pending",
+                "profit_loss_dollars": 0,
+                "strategy_mode": "balanced",
+            }
+            data.update(overrides)
+            return data
+
+        existing_df = api.normalize_bet_log_df(pd.DataFrame([row()]))
+        payload = api.BetLogUpdate(
+            rows=[
+                api.BetLogRow(**row()),
+                api.BetLogRow(**row(batter_id="101", batter_name="New Batter One")),
+                api.BetLogRow(**row(batter_id="102", batter_name="New Batter Two")),
+            ]
+        )
+        enrich_call_lengths: list[int] = []
+        saved_frames: list[pd.DataFrame] = []
+
+        def fake_enrich(df: pd.DataFrame) -> pd.DataFrame:
+            enrich_call_lengths.append(len(df))
+            enriched = df.copy()
+            if len(enriched) > 0:
+                enriched["prediction_model_variant"] = "test-enriched"
+            return api.normalize_bet_log_df(enriched)
+
+        def fake_save(df: pd.DataFrame, username: str | None = None) -> None:
+            saved_frames.append(api.normalize_bet_log_df(df))
+
+        with patch.object(api, "current_username", return_value="test-user"), patch.object(
+            api, "read_bet_log", return_value=existing_df
+        ), patch.object(api, "enrich_bet_log_model_context", side_effect=fake_enrich), patch.object(
+            api, "save_bet_log", side_effect=fake_save
+        ):
+            result = api.add_bets(payload)
+
+        self.assertEqual(enrich_call_lengths, [2])
+        self.assertEqual(result["added_rows"], 2)
+        self.assertEqual(result["skipped_duplicate_rows"], 1)
+        self.assertEqual(len(saved_frames), 1)
+        self.assertEqual(len(saved_frames[0]), 3)
+        new_rows = saved_frames[0][saved_frames[0]["batter_id"].astype(str).isin({"101", "102"})]
+        self.assertTrue((new_rows["prediction_model_variant"] == "test-enriched").all())
 
     def test_update_bet_log_handler_calls_enrichment(self):
         import inspect

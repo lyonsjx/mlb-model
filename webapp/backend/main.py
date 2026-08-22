@@ -8381,12 +8381,12 @@ def add_bets(payload: BetLogUpdate, request: Request = None):
         rows_to_add.append(row)
 
     filtered_new_df = pd.DataFrame(rows_to_add, columns=BET_LOG_COLUMNS)
+    # Keep the interactive add path fast: only newly added rows need model
+    # context before persistence. Full-log top-up belongs to PUT, settlement,
+    # and the explicit backfill script; doing it here makes mobile bet slips
+    # wait on hundreds of historical rows.
+    filtered_new_df = enrich_bet_log_model_context(filtered_new_df)
     combined_df = normalize_bet_log_df(pd.concat([existing_df, filtered_new_df], ignore_index=True))
-    # Enrich with model-context fields before persisting. Rows that already
-    # have context are skipped by enrich_bet_log_model_context(); rows without
-    # are backfilled from reports/batter_hit_predictions_with_odds_<date>.csv
-    # when the source data is still on disk.
-    combined_df = enrich_bet_log_model_context(combined_df)
     save_bet_log(combined_df, username)
     return {
         "status": "saved",
