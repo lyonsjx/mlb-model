@@ -263,6 +263,7 @@ _evidence_enrichment_cache_lock = threading.Lock()
 STATIC_ARTIFACT_CACHE_TTL_SECONDS = 15
 BET_LOG_ENRICHMENT_CACHE_TTL_SECONDS = 15
 PIPELINE_STATUS_CACHE_TTL_SECONDS = 30
+DATABASE_FRESHNESS_CACHE_TTL_SECONDS = 30
 MUTABLE_ARTIFACT_KEYS = {
     "bet_log_csv",
     "bankroll_settings_json",
@@ -279,6 +280,8 @@ _bet_log_enrichment_cache: dict[str, tuple[float, pd.DataFrame]] = {}
 _bet_log_enrichment_cache_lock = threading.Lock()
 _pipeline_status_cache: tuple[float, dict[str, Any]] | None = None
 _pipeline_status_cache_lock = threading.Lock()
+_database_freshness_cache: tuple[float, dict[str, Any]] | None = None
+_database_freshness_cache_lock = threading.Lock()
 
 ARTIFACT_KEYS_BY_PATH = {
     str(LATEST_FILES["recommended_picks_csv"]): "recommended_picks_csv",
@@ -1359,6 +1362,16 @@ def expected_completed_results_date() -> str:
 
 
 def database_freshness_payload() -> dict[str, Any]:
+    global _database_freshness_cache
+
+    now = time.monotonic()
+    with _database_freshness_cache_lock:
+        if (
+            _database_freshness_cache is not None
+            and now - _database_freshness_cache[0] <= DATABASE_FRESHNESS_CACHE_TTL_SECONDS
+        ):
+            return _database_freshness_cache[1].copy()
+
     expected_date = expected_completed_results_date()
     query = text(
         """
@@ -1371,7 +1384,7 @@ def database_freshness_payload() -> dict[str, Any]:
         with engine.connect() as conn:
             row = conn.execute(query).mappings().one()
     except Exception as error:
-        return {
+        payload = {
             "available": False,
             "expected_completed_results_date": expected_date,
             "status": "unknown",
@@ -1380,32 +1393,36 @@ def database_freshness_payload() -> dict[str, Any]:
             "raw_statcast_latest_date": None,
             "game_batter_results_latest_date": None,
         }
-
-    raw_latest = str(row["raw_statcast_latest_date"]) if row["raw_statcast_latest_date"] else None
-    results_latest = str(row["game_batter_results_latest_date"]) if row["game_batter_results_latest_date"] else None
-    stale_sources = [
-        label
-        for label, latest in [
-            ("raw Statcast", raw_latest),
-            ("batter results", results_latest),
+    else:
+        raw_latest = str(row["raw_statcast_latest_date"]) if row["raw_statcast_latest_date"] else None
+        results_latest = str(row["game_batter_results_latest_date"]) if row["game_batter_results_latest_date"] else None
+        stale_sources = [
+            label
+            for label, latest in [
+                ("raw Statcast", raw_latest),
+                ("batter results", results_latest),
+            ]
+            if latest is None or latest < expected_date
         ]
-        if latest is None or latest < expected_date
-    ]
 
-    status = "fresh" if not stale_sources else "stale"
-    return {
-        "available": True,
-        "expected_completed_results_date": expected_date,
-        "status": status,
-        "headline": "Results database is current" if status == "fresh" else "Results database is behind",
-        "detail": (
-            f"Latest completed slate expected: {expected_date}."
-            if status == "fresh"
-            else f"{', '.join(stale_sources)} lag the expected completed slate ({expected_date})."
-        ),
-        "raw_statcast_latest_date": raw_latest,
-        "game_batter_results_latest_date": results_latest,
-    }
+        status = "fresh" if not stale_sources else "stale"
+        payload = {
+            "available": True,
+            "expected_completed_results_date": expected_date,
+            "status": status,
+            "headline": "Results database is current" if status == "fresh" else "Results database is behind",
+            "detail": (
+                f"Latest completed slate expected: {expected_date}."
+                if status == "fresh"
+                else f"{', '.join(stale_sources)} lag the expected completed slate ({expected_date})."
+            ),
+            "raw_statcast_latest_date": raw_latest,
+            "game_batter_results_latest_date": results_latest,
+        }
+
+    with _database_freshness_cache_lock:
+        _database_freshness_cache = (now, payload.copy())
+    return payload
 
 
 def filter_to_game_date(df: pd.DataFrame, game_date: str | None = None) -> pd.DataFrame:

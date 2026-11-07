@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import os
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -100,6 +100,44 @@ class ProjectSmokeTest(unittest.TestCase):
             df = api.read_csv(empty_path)
 
         self.assertTrue(df.empty)
+
+    def test_database_freshness_query_is_short_lived_cached(self):
+        original_cache = api._database_freshness_cache
+        original_connect = api.engine.connect
+        calls = []
+
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def execute(self, _query):
+                calls.append("query")
+                return self
+
+            def mappings(self):
+                return self
+
+            def one(self):
+                return {
+                    "raw_statcast_latest_date": date.today(),
+                    "game_batter_results_latest_date": date.today(),
+                }
+
+        try:
+            api._database_freshness_cache = None
+            api.engine.connect = lambda: FakeConnection()
+
+            first = api.database_freshness_payload()
+            second = api.database_freshness_payload()
+
+            self.assertEqual(first, second)
+            self.assertEqual(calls, ["query"])
+        finally:
+            api.engine.connect = original_connect
+            api._database_freshness_cache = original_cache
 
     def test_read_csv_caches_static_artifact_text_until_invalidated(self):
         with TemporaryDirectory() as temp_dir:
