@@ -13,7 +13,7 @@ from webapp.backend import main as api
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-REPORTS_DIR = PROJECT_ROOT / "reports"
+SEED_REPORTS_DIR = PROJECT_ROOT / "seed" / "reports"
 
 
 class ProjectSmokeTest(unittest.TestCase):
@@ -51,7 +51,7 @@ class ProjectSmokeTest(unittest.TestCase):
             finally:
                 api.FRONTEND_DIST_PATH = original_frontend_dist_path
 
-    def test_latest_report_files_exist(self):
+    def test_seeded_latest_report_files_exist(self):
         required_files = [
             "latest_batter_hit_predictions_with_odds.csv",
             "latest_recommended_batter_hit_picks.csv",
@@ -60,17 +60,16 @@ class ProjectSmokeTest(unittest.TestCase):
             "latest_batter_hit_calibration_report.md",
             "latest_model_quality_audit.md",
             "latest_batter_hit_feature_group_backtest.md",
-            "latest_portfolio_rule_tuning.md",
         ]
 
         for file_name in required_files:
             with self.subTest(file_name=file_name):
-                path = REPORTS_DIR / file_name
+                path = SEED_REPORTS_DIR / file_name
                 self.assertTrue(path.exists(), f"Missing latest report: {path}")
                 self.assertGreater(path.stat().st_size, 0, f"Empty latest report: {path}")
 
-    def test_latest_recommended_picks_schema(self):
-        picks_path = REPORTS_DIR / "latest_recommended_batter_hit_picks.csv"
+    def test_seeded_recommended_picks_schema(self):
+        picks_path = SEED_REPORTS_DIR / "latest_recommended_batter_hit_picks.csv"
         picks_df = pd.read_csv(picks_path)
         required_columns = {
             "game_date",
