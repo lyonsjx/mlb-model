@@ -9832,6 +9832,65 @@ input[type='range']::-moz-range-thumb {
   border-right: 1px solid var(--border-soft);
 }
 
+/* The advanced picks view is intentionally a dense, scrollable table. Keep it
+   tabular on phones so its column headers and frozen player column remain
+   useful instead of being caught by the general card-table mobile treatment. */
+@media (max-width: 760px) {
+  .table-card.table-container-scroll {
+    -webkit-overflow-scrolling: touch;
+    background: #ffffff;
+    border: 1px solid var(--surface-border);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .table-card.table-container-scroll table {
+    display: table;
+    min-width: 900px !important;
+    width: max-content;
+  }
+
+  .table-card.table-container-scroll thead {
+    clip: auto;
+    display: table-header-group;
+    height: auto;
+    overflow: visible;
+    position: static;
+    white-space: normal;
+    width: auto;
+  }
+
+  .table-card.table-container-scroll tbody {
+    display: table-row-group;
+  }
+
+  .table-card.table-container-scroll tr {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    display: table-row;
+    overflow: visible;
+  }
+
+  .table-card.table-container-scroll th,
+  .table-card.table-container-scroll td {
+    display: table-cell;
+    min-height: 0;
+    padding: 10px 12px;
+    white-space: nowrap;
+  }
+
+  .table-card.table-container-scroll td::before,
+  .table-card.table-container-scroll td:empty::after {
+    content: none;
+  }
+
+  .table-card.table-container-scroll th.sticky-col {
+    z-index: 3;
+  }
+}
+
 /* Micro-Animations for Page Entry */
 .app-shell > section, 
 .app-shell > .recommended-board-layout,
