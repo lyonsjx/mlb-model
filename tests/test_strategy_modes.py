@@ -293,6 +293,54 @@ class StrategyModeTest(unittest.TestCase):
         self.assertEqual(int(official_df.iloc[0]["available_books_count"]), 2)
         self.assertIn("fanduel -115 edge 2.0%", str(official_df.iloc[0]["other_books"]))
 
+    def test_recommendation_portfolio_dedupes_name_variants_for_same_batter_id(self):
+        source_df = pd.DataFrame(
+            [
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": "1",
+                    "batter_name": "J. Player",
+                    "team": "SEA",
+                    "opponent": "LAA",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "draftkings",
+                    "american_odds": -120,
+                    "model_edge_pct": 2.0,
+                    "blended_hit_probability_pct": 62.0,
+                    "sportsbook_implied_probability_pct": 55.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+                {
+                    "game_date": "2026-05-03",
+                    "batter_id": "1",
+                    "batter_name": "Jordan Player Jr.",
+                    "team": "SEA",
+                    "opponent": "LAA",
+                    "market": "over_hits",
+                    "line": 0.5,
+                    "sportsbook": "fanduel",
+                    "american_odds": -115,
+                    "model_edge_pct": 2.1,
+                    "blended_hit_probability_pct": 62.0,
+                    "sportsbook_implied_probability_pct": 55.0,
+                    "data_quality_flag": "complete_matchup",
+                    "event_matchup_matches_prediction": True,
+                    "missing_batter_features": False,
+                    "missing_pitcher_features": False,
+                },
+            ]
+        )
+
+        official_df, _ = build_strategy_recommendation_portfolio(source_df, {"strategy_mode": "balanced"})
+
+        self.assertEqual(len(official_df), 1)
+        self.assertEqual(official_df.iloc[0]["batter_name"], "Jordan Player Jr.")
+        self.assertEqual(int(official_df.iloc[0]["available_books_count"]), 2)
+
     def test_strategy_filter_applies_tuned_edge_and_probability_gates(self):
         source_df = pd.DataFrame(
             [

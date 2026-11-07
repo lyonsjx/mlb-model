@@ -4053,11 +4053,20 @@ def dedupe_strategy_pick_rows(candidate_df: pd.DataFrame) -> pd.DataFrame:
         return candidate_df.iloc[0:0].copy()
     working_df = candidate_df.copy()
     working_df["_gate_edge_pct"] = gate_edge_series(working_df)
+    # A stable batter ID is the authoritative player key.  Display names can
+    # legitimately change between odds sources (suffixes, punctuation, or a
+    # refreshed roster feed) and must not create correlated duplicate plays.
+    def player_key(row: pd.Series) -> str:
+        value = clean_value(row.get("batter_id"))
+        if value is None or not str(value).strip():
+            value = clean_value(row.get("batter_name"))
+        return str(value or "").strip().lower()
+
+    working_df["_dedupe_player_key"] = working_df.apply(player_key, axis=1)
 
     group_columns = [
         "game_date",
-        "batter_id",
-        "batter_name",
+        "_dedupe_player_key",
         "team",
         "opponent",
         "market",
@@ -4093,7 +4102,7 @@ def dedupe_strategy_pick_rows(candidate_df: pd.DataFrame) -> pd.DataFrame:
     return (
         pd.DataFrame(best_rows)
         .sort_values("_gate_edge_pct", ascending=False)
-        .drop(columns=["_gate_edge_pct"], errors="ignore")
+        .drop(columns=["_gate_edge_pct", "_dedupe_player_key"], errors="ignore")
         .reset_index(drop=True)
     )
 
