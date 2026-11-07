@@ -310,6 +310,7 @@ export type PickBoardExplainer = {
   recommended_count?: number
   watchlist_count?: number
   radar_bet_count?: number
+  price_target_count?: number
   strategy_mode?: string
   blockers?: PickBoardBlocker[]
   top_edge_rows?: GameTopEdgeRow[]

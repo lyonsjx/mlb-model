@@ -130,6 +130,16 @@ class StrategyModeTest(unittest.TestCase):
         self.assertEqual(radar_rows[0]["radar_status"], "Wait for price")
         self.assertEqual(radar_rows[0]["target_american_odds"], -163)
 
+    def test_empty_board_explainer_exposes_price_targets_separately_from_radar_bets(self):
+        explainer = build_pick_board_explainer(
+            pd.DataFrame(),
+            pd.DataFrame(),
+            price_target_count=3,
+        )
+
+        self.assertEqual(explainer["price_target_count"], 3)
+        self.assertEqual(explainer["radar_bet_count"], 0)
+
     def test_watchlist_filters_stale_odds_rows(self):
         source_df = pd.DataFrame(
             [

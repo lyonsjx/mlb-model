@@ -239,8 +239,8 @@ function NoPicksExplainer({
           <strong>{Number(explainer.watchlist_count ?? 0).toLocaleString()}</strong>
         </div>
         <div>
-          <span>Radar</span>
-          <strong>{Number(explainer.radar_bet_count ?? 0).toLocaleString()}</strong>
+          <span>Price targets</span>
+          <strong>{Number(explainer.price_target_count ?? 0).toLocaleString()}</strong>
         </div>
         <div>
           <span>Next scan</span>
@@ -373,6 +373,10 @@ export default function RecommendedPicksPage({
     () => filterLowerTierDuplicates(normalizedRadarTargetPicks, radarTargetExcludedContexts),
     [normalizedRadarTargetPicks, radarTargetExcludedContexts],
   )
+  const priceTargetRadarRows = useMemo(
+    () => displayRadarTargetPicks.filter((pick) => pick.radar_status === 'Wait for price'),
+    [displayRadarTargetPicks],
+  )
   const allPickRows = useMemo(
     () => [...picks, ...displayWatchlistPicks, ...displayRadarBetPicks, ...displayRadarTargetPicks],
     [picks, displayWatchlistPicks, displayRadarBetPicks, displayRadarTargetPicks],
@@ -439,7 +443,7 @@ export default function RecommendedPicksPage({
   const radarEmptyBody = displayRadarBetPicks.length
     ? 'Check your filters—radar rows are hidden.'
     : 'No radar rows. These appear when a row just needs a better price.'
-  const topRadarRows = normalizedRadarTargetPicks.slice(0, 8)
+  const topRadarRows = priceTargetRadarRows.slice(0, 8)
   const allFilteredPicks = [...filteredPicks, ...filteredWatchlist, ...filteredRadarBets]
     .sort((a, b) => (b.model_edge_pct ?? -999) - (a.model_edge_pct ?? -999))
 
@@ -453,7 +457,7 @@ export default function RecommendedPicksPage({
           : allFilteredPicks
 
   const boardStatusText = allPickRows.length
-    ? `${picks.length} ${picks.length === 1 ? 'play is' : 'plays are'} ready now. ${displayWatchlistPicks.length} ${displayWatchlistPicks.length === 1 ? 'needs' : 'need'} a manual look. ${displayRadarBetPicks.length} ${displayRadarBetPicks.length === 1 ? 'price target is' : 'price targets are'} worth tracking.`
+    ? `${picks.length} ${picks.length === 1 ? 'play is' : 'plays are'} ready now. ${displayWatchlistPicks.length} ${displayWatchlistPicks.length === 1 ? 'needs' : 'need'} a manual look. ${priceTargetRadarRows.length} ${priceTargetRadarRows.length === 1 ? 'price target is' : 'price targets are'} worth tracking.`
     : 'No board is loaded yet. Generate picks after lineups and odds refresh to populate this page.'
   const shouldShowBoardExplainer =
     activePickTab === 'recommended' && !filteredPicks.length && !picks.length
@@ -836,7 +840,7 @@ export default function RecommendedPicksPage({
             <h2>Price Targets</h2>
             <p>Near-misses and better-price candidates from the radar.</p>
           </div>
-          <span className="status-badge">{normalizedRadarTargetPicks.length} tracked</span>
+          <span className="status-badge">{priceTargetRadarRows.length} tracked</span>
         </div>
 
         {topRadarRows.length ? (

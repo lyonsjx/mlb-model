@@ -7016,6 +7016,7 @@ def build_pick_board_explainer(
     preferences: dict[str, Any] | None = None,
     watchlist_count: int = 0,
     radar_bet_count: int = 0,
+    price_target_count: int = 0,
     pre_book_filter_recommended_count: int | None = None,
     file_statuses: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -7034,6 +7035,7 @@ def build_pick_board_explainer(
             "recommended_count": recommended_count,
             "watchlist_count": int(watchlist_count),
             "radar_bet_count": int(radar_bet_count),
+            "price_target_count": int(price_target_count),
             "strategy_mode": thresholds["strategy_mode"],
             "blockers": [],
             "top_edge_rows": [],
@@ -7049,6 +7051,7 @@ def build_pick_board_explainer(
             "recommended_count": recommended_count,
             "watchlist_count": int(watchlist_count),
             "radar_bet_count": int(radar_bet_count),
+            "price_target_count": int(price_target_count),
             "strategy_mode": thresholds["strategy_mode"],
             "blockers": pick_blocker_summary(edge_df, preferences),
             "top_edge_rows": build_game_blocker_rows(edge_df, limit=6, preferences=preferences),
@@ -7080,6 +7083,7 @@ def build_pick_board_explainer(
         "recommended_count": recommended_count,
         "watchlist_count": int(watchlist_count),
         "radar_bet_count": int(radar_bet_count),
+        "price_target_count": int(price_target_count),
         "strategy_mode": thresholds["strategy_mode"],
         "blockers": pick_blocker_summary(edge_df, preferences),
         "top_edge_rows": build_game_blocker_rows(edge_df, limit=6, preferences=preferences),
@@ -7570,6 +7574,10 @@ def build_recommended_picks_payload(request: Request = None):
     radar_rows = build_pick_radar_rows(edge_df, preferences)
     radar_bet_rows = build_pick_radar_bet_rows(edge_df, username, preferences, radar_rows)
     radar_bet_rows = filter_pick_records_excluding_contexts(radar_bet_rows, secondary_contexts)
+    price_target_count = sum(
+        str(row.get("radar_status", "")).strip().lower() == "wait for price"
+        for row in radar_rows
+    )
     benchmark_target_date = current_mlb_date_string()
     if "game_date" in edge_df.columns:
         game_dates = edge_df["game_date"].dropna()
@@ -7587,6 +7595,7 @@ def build_recommended_picks_payload(request: Request = None):
             preferences,
             watchlist_count=len(watchlist_rows),
             radar_bet_count=len(radar_bet_rows),
+            price_target_count=price_target_count,
             pre_book_filter_recommended_count=pre_book_filter_recommended_count,
             file_statuses=file_statuses,
         ),
