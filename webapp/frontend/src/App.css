@@ -28,7 +28,7 @@
   --red: #b42318;
   --red-bg: #fef3f2;
   --blue-bg: #eff8ff;
-  --focus-ring: rgba(21, 112, 239, 0.16);
+  --focus-ring: #175cd3;
   --shadow-subtle: 0 1px 2px rgba(16, 24, 40, 0.06);
   --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.06), 0 8px 22px rgba(16, 24, 40, 0.04);
   --shadow-lifted: 0 10px 26px rgba(16, 24, 40, 0.1);
@@ -7159,6 +7159,17 @@ textarea:focus {
   box-shadow:
     0 0 0 3px rgba(21, 112, 239, 0.12),
     0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+/* Keep the focus indicator visible for keyboard users after the field focus
+   styling above has been applied. */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 input[type='checkbox'] {
